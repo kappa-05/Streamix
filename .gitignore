@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+apps/frontend/node_modules/
+
+# Expo & Builds
+.expo/
+apps/frontend/.expo/
+apps/frontend/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+state/
+
+# Environment & OS
+.env
+.env.*
+!.env.example
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local authentication database and backups
+iptv_auth.sqlite3
+backups/
+*.backup
+server.py.before_safari_debug
+server.py.backup-*
