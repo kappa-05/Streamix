@@ -51,6 +51,7 @@ export function usePlayerCore({
   const h264FallbackAttemptedRef = useRef(false);
   const liveFallbackAttemptedRef = useRef(false);
   const liveFormatFallbackAttemptedRef = useRef(false);
+  const liveTranscodeFallbackAttemptedRef = useRef(false);
   const mediaRecoveryAttemptedRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
   const resumeSeekAppliedRef = useRef(false);
@@ -457,6 +458,7 @@ export function usePlayerCore({
             !liveFallbackAttemptedRef.current
           ) {
             liveFallbackAttemptedRef.current = true;
+            liveTranscodeFallbackAttemptedRef.current = true;
             console.info(`[Live] Audio ${audioCodec} rilevato: attivo remux audio AAC tramite FFmpeg.`);
             const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
             setTimeout(() => {
@@ -480,6 +482,23 @@ export function usePlayerCore({
           if (mpegtsRef.current !== player) return;
 
           addDiagnosticError(`MPEG-TS ${String(errType || 'errore')}: ${String(errDetail || 'dettaglio non disponibile')}`);
+          // Codec rifiutato dal browser (es. HEVC o AC3: "Can't play type" /
+          // MediaMSEError) oppure flusso illeggibile: prima di arrendersi,
+          // passa alla transcodifica server, che converte video non-H.264 in
+          // H.264 e audio non-AAC in AAC. Il ripiego scatta una sola volta
+          // per canale; se fallisce anche quello, l'errore è definitivo.
+          if (isLive && !liveTranscodeFallbackAttemptedRef.current && !cleanUrl.includes('/api/live_transcode')) {
+            liveTranscodeFallbackAttemptedRef.current = true;
+            const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
+            console.info('[Live] MPEG-TS non riproducibile dal browser, passo alla transcodifica server.');
+            isSwitchingRef.current = true;
+            setTimeout(() => {
+              isSwitchingRef.current = false;
+              recordFallback();
+              loadStreamRef.current?.(transcodedUrl);
+            }, 250);
+            return;
+          }
           if (isLive && !liveFormatFallbackAttemptedRef.current && !cleanUrl.includes('/api/live_transcode')) {
             const altM3u8 = targetUrl.replace(/\.ts(\?.*)?$/i, '.m3u8$1');
             if (altM3u8 !== targetUrl) {
@@ -494,11 +513,27 @@ export function usePlayerCore({
             }
           }
           setIsBuffering(false);
-          setTerminalError('Errore durante la lettura del flusso MPEG-TS. Prova a riavviare il canale.');
+          setTerminalError(cleanUrl.includes('/api/live_transcode')
+            ? 'Il canale usa un formato che il browser non riesce a riprodurre nemmeno con la transcodifica.'
+            : 'Errore durante la lettura del flusso MPEG-TS. Prova a riavviare il canale.');
         });
         return;
       } catch (e) {
-        console.warn('mpegts failed, trying direct HLS:', e);
+        console.warn('mpegts failed, trying live transcode fallback:', e);
+        // Il lettore MPEG-TS non si è avviato (codec rifiutato dal browser):
+        // per i live passa subito alla transcodifica server, che converte
+        // in H.264/AAC. Per gli altri casi resta il percorso HTML5 diretto.
+        if (isLive && !liveTranscodeFallbackAttemptedRef.current && !cleanUrl.includes('/api/live_transcode')) {
+          liveTranscodeFallbackAttemptedRef.current = true;
+          const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
+          isSwitchingRef.current = true;
+          setTimeout(() => {
+            isSwitchingRef.current = false;
+            recordFallback();
+            loadStreamRef.current?.(transcodedUrl);
+          }, 250);
+          return;
+        }
       }
     }
 
@@ -529,6 +564,7 @@ export function usePlayerCore({
       h264FallbackAttemptedRef.current = false;
       liveFallbackAttemptedRef.current = false;
       liveFormatFallbackAttemptedRef.current = false;
+      liveTranscodeFallbackAttemptedRef.current = false;
       mediaRecoveryAttemptedRef.current = false;
       pendingSeekRef.current = Number.isFinite(stream.initialSeekTime) && (stream.initialSeekTime || 0) > 0
         ? Number(stream.initialSeekTime)
@@ -1037,6 +1073,7 @@ export function usePlayerCore({
       h264FallbackAttemptedRef.current = false;
       liveFallbackAttemptedRef.current = false;
       liveFormatFallbackAttemptedRef.current = false;
+      liveTranscodeFallbackAttemptedRef.current = false;
       mediaRecoveryAttemptedRef.current = false;
       isSwitchingRef.current = false;
       loadStream(stream.streamUrl);

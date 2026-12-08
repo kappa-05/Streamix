@@ -58,6 +58,113 @@ except Exception:
 API_CACHE = {}
 API_CACHE_LOCK = threading.Lock()
 API_CACHE_TTL = 180
+API_CACHE_MAX_ENTRIES = 500
+
+
+def _api_cache_put(target_url, entry):
+    """Insert into API_CACHE, evicting the oldest entry when full."""
+    with API_CACHE_LOCK:
+        if target_url not in API_CACHE and len(API_CACHE) >= API_CACHE_MAX_ENTRIES:
+            oldest = min(API_CACHE, key=lambda key: API_CACHE[key][0])
+            API_CACHE.pop(oldest, None)
+        API_CACHE[target_url] = entry
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not follow redirects automatically; the caller validates each hop."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    urllib.request.HTTPSHandler(context=SSL_UNVERIFIED_CTX),
+    _NoRedirectHandler(),
+)
+
+MAX_REDIRECTS = 5
+_REDIRECT_CODES = (301, 302, 303, 307, 308)
+
+
+def _resolve_redirect(current_url, location):
+    """Resolve a Location header and validate it; return (url, reason)."""
+    next_url = urllib.parse.urljoin(current_url, location)
+    allowed, reason = _validate_external_http_url(next_url)
+    if not allowed:
+        return None, reason
+    return next_url, None
+
+
+def _fetch_requests_validated(http_client, url, headers, timeout=20):
+    """GET with manual, SSRF-validated redirect following.
+
+    Returns (response, None) on success, or (None, reason) when a redirect
+    target is not allowed. The final response is left open for streaming.
+    """
+    current_url = url
+    for _ in range(MAX_REDIRECTS + 1):
+        resp = http_client.get(
+            current_url,
+            headers=headers,
+            stream=True,
+            timeout=timeout,
+            verify=False,
+            allow_redirects=False,
+        )
+        if resp.status_code not in _REDIRECT_CODES:
+            return resp, None
+        location = resp.headers.get('Location')
+        if not location:
+            return resp, None
+        next_url, reason = _resolve_redirect(current_url, location)
+        try:
+            resp.close()
+        except Exception:
+            pass
+        if next_url is None:
+            return None, reason
+        current_url = next_url
+    # Too many redirects: return the last 3xx response as-is.
+    resp = http_client.get(
+        current_url,
+        headers=headers,
+        stream=True,
+        timeout=timeout,
+        verify=False,
+        allow_redirects=False,
+    )
+    return resp, None
+
+
+def _urllib_open_validated(url, headers, timeout=30):
+    """Open with urllib, following only SSRF-validated redirects.
+
+    Returns (response, None) on success, or (None, reason) when a redirect
+    target is not allowed. Non-redirect HTTPError values are re-raised so
+    the existing fallback error handling keeps working.
+    """
+    current_url = url
+    for _ in range(MAX_REDIRECTS + 1):
+        req = urllib.request.Request(current_url, headers=headers)
+        try:
+            return _NO_REDIRECT_OPENER.open(req, timeout=timeout), None
+        except urllib.error.HTTPError as err:
+            if err.code not in _REDIRECT_CODES:
+                raise
+            location = err.headers.get('Location') if err.headers else None
+            try:
+                err.close()
+            except Exception:
+                pass
+            if not location:
+                raise
+            next_url, reason = _resolve_redirect(current_url, location)
+            if next_url is None:
+                return None, reason
+            current_url = next_url
+    req = urllib.request.Request(current_url, headers=headers)
+    return _NO_REDIRECT_OPENER.open(req, timeout=timeout), None
 
 PORT = int(os.environ.get('PORT', 8080))
 BACKEND_PUBLIC_URL = os.environ.get('BACKEND_PUBLIC_URL', '').rstrip('/')
@@ -1138,11 +1245,13 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             target_url = qs.get('url', [None])[0]
 
         if not target_url:
+            body = b'{"error": "Parametro url mancante"}'
             self.send_response(400)
             self.end_cors_headers()
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             if not is_head:
-                self.wfile.write(b'{"error": "Parametro url mancante"}')
+                self.wfile.write(body)
             return
 
         # Decode if percent-encoded
@@ -1220,25 +1329,43 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         try:
             http_client = GLOBAL_SESSION if GLOBAL_SESSION else requests
 
-            resp = http_client.get(
-                target_url,
-                headers=req_headers,
-                stream=True,
-                timeout=20,
-                verify=False,
-                allow_redirects=True
+            resp, unsafe_reason = _fetch_requests_validated(
+                http_client, target_url, req_headers, timeout=20
             )
+            if resp is None:
+                body = (
+                    '{"error":"Destinazione non consentita","detail":"%s"}'
+                    % (unsafe_reason or 'Redirect non consentito')
+                ).encode('utf-8')
+                self.send_response(403)
+                self.end_cors_headers()
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                if not is_head:
+                    self.wfile.write(body)
+                return
             # If IPTV server blocks the initial User-Agent with 403, retry with VLC User-Agent
             if resp.status_code == 403:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
                 req_headers['User-Agent'] = 'VLC/3.0.20 LibVLC/3.0.20'
-                resp = http_client.get(
-                    target_url,
-                    headers=req_headers,
-                    stream=True,
-                    timeout=20,
-                    verify=False,
-                    allow_redirects=True
+                resp, unsafe_reason = _fetch_requests_validated(
+                    http_client, target_url, req_headers, timeout=20
                 )
+                if resp is None:
+                    body = (
+                        '{"error":"Destinazione non consentita","detail":"%s"}'
+                        % (unsafe_reason or 'Redirect non consentito')
+                    ).encode('utf-8')
+                    self.send_response(403)
+                    self.end_cors_headers()
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    if not is_head:
+                        self.wfile.write(body)
+                    return
             actual_url = resp.url or target_url
             status_code = resp.status_code
             content_type = resp.headers.get('Content-Type', 'application/octet-stream')
@@ -1310,8 +1437,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             if is_api_request or 'application/json' in content_type.lower():
                 body_bytes = resp.content  # requests handles gzip/deflate automatically
                 if status_code == 200:
-                    with API_CACHE_LOCK:
-                        API_CACHE[target_url] = (time.time(), status_code, content_type, body_bytes)
+                    _api_cache_put(target_url, (time.time(), status_code, content_type, body_bytes))
 
                 self.send_response(status_code)
                 self.send_header('Access-Control-Allow-Origin', '*')
@@ -1436,8 +1562,19 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         except Exception as req_err:
             # Fallback to urllib if requests fails
             try:
-                req = urllib.request.Request(target_url, headers=req_headers)
-                resp = NO_PROXY_OPENER.open(req, timeout=30)
+                resp, unsafe_reason = _urllib_open_validated(target_url, req_headers, timeout=30)
+                if resp is None:
+                    body = (
+                        '{"error":"Destinazione non consentita","detail":"%s"}'
+                        % (unsafe_reason or 'Redirect non consentito')
+                    ).encode('utf-8')
+                    self.send_response(403)
+                    self.end_cors_headers()
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    if not is_head:
+                        self.wfile.write(body)
+                    return
                 actual_url = resp.geturl() or target_url
 
                 status_code = resp.status
@@ -1571,33 +1708,39 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
             except urllib.error.HTTPError as e:
                 client_status = 502 if e.code == 407 else e.code
+                err_body = {
+                    "error": f"Errore server IPTV ({e.code}): {e.reason}",
+                    "code": e.code,
+                    "upstream_reason": str(e.reason)
+                }
+                err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(client_status)
                 self.send_header('Access-Control-Allow-Origin', '*')
                 self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
                 if not is_head:
-                    err_body = {
-                        "error": f"Errore server IPTV ({e.code}): {e.reason}",
-                        "code": e.code,
-                        "upstream_reason": str(e.reason)
-                    }
-                    self.wfile.write(json.dumps(err_body).encode('utf-8'))
+                    self.wfile.write(err_bytes)
             except urllib.error.URLError as e:
+                err_body = {"error": f"Impossibile raggiungere il server IPTV: {str(e.reason)}", "code": 504}
+                err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(504)
                 self.send_header('Access-Control-Allow-Origin', '*')
                 self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
                 if not is_head:
-                    err_body = {"error": f"Impossibile raggiungere il server IPTV: {str(e.reason)}", "code": 504}
-                    self.wfile.write(json.dumps(err_body).encode('utf-8'))
+                    self.wfile.write(err_bytes)
             except Exception as e:
+                err_body = {"error": f"Errore Proxy: {str(e)}", "code": 500}
+                err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(500)
                 self.send_header('Access-Control-Allow-Origin', '*')
                 self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
                 if not is_head:
-                    err_body = {"error": f"Errore Proxy: {str(e)}", "code": 500}
-                    self.wfile.write(json.dumps(err_body).encode('utf-8'))
+                    self.wfile.write(err_bytes)
 
     def handle_live_transcode(self, is_head=False):
         """Remux a live stream while converting only its audio to AAC for browser MSE."""
@@ -1637,6 +1780,26 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(b'{"error":"FFmpeg non disponibile sul server"}')
             return
 
+        # Probe the video codec: browser MSE cannot decode HEVC/VP9/AV1/MPEG-2,
+        # so those must be transcoded to H.264. H.264 video is copied, as
+        # before. A failed probe keeps the old behaviour (video copy) so a
+        # probe hiccup never breaks channels that used to play.
+        transcode_video = False
+        try:
+            probe_res = HLS_STREAM_MGR.probe_stream(target_url, 0)
+            probe_is_hevc = probe_res[1] if len(probe_res) > 1 else False
+            probe_vcodec = (probe_res[4] or '') if len(probe_res) > 4 else ''
+            if probe_is_hevc or probe_vcodec.lower() in ('hevc', 'h265', 'vp9', 'av1', 'mpeg2video', 'vc1'):
+                transcode_video = True
+        except Exception:
+            transcode_video = False
+
+        video_args = (
+            ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
+             '-vf', 'format=yuv420p']
+            if transcode_video else ['-c:v', 'copy']
+        )
+
         if is_head:
             self.send_response(200)
             self.end_cors_headers(content_type='video/mp2t')
@@ -1661,7 +1824,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             '-i', target_url,
             '-map', '0:v:0?',
             '-map', '0:a:0?',
-            '-c:v', 'copy',
+            *video_args,
             '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000',
             '-max_interleave_delta', '1000000',
             '-muxdelay', '0', '-muxpreload', '0',
@@ -1764,11 +1927,13 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     target_url = remainder
 
         if not target_url:
+            body = b'{"error": "Parametro url mancante"}'
             self.send_response(400)
             self.end_cors_headers()
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             if not is_head:
-                self.wfile.write(b'{"error": "Parametro url mancante"}')
+                self.wfile.write(body)
             return
 
         if target_url.startswith('http%3A') or target_url.startswith('https%3A') or '%2F' in target_url:
@@ -1988,13 +2153,28 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
         target_url = qs.get('url', [None])[0]
-        track_idx = qs.get('track_index', ['0'])[0]
-        if not target_url:
+        track_index_raw = qs.get('track_index', ['0'])[0]
+        try:
+            track_idx = int(track_index_raw)
+            if track_idx < 0 or track_idx > 99:
+                raise ValueError('track_index fuori intervallo')
+        except (ValueError, TypeError):
+            body = b'WEBVTT\n\n'
             self.send_response(400)
             self.send_header('Access-Control-Allow-Origin', '*')
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
-            self.wfile.write(b'WEBVTT\n\n')
+            self.wfile.write(body)
+            return
+        if not target_url:
+            body = b'WEBVTT\n\n'
+            self.send_response(400)
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-Type', 'text/vtt; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
 
         if target_url.startswith(('http%3A', 'https%3A')) or '%2F' in target_url:
@@ -2005,11 +2185,13 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
         ffmpeg_path = find_ffmpeg()
         if not ffmpeg_path:
+            body = b'WEBVTT\n\n'
             self.send_response(200)
             self.send_header('Access-Control-Allow-Origin', '*')
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
-            self.wfile.write(b'WEBVTT\n\n')
+            self.wfile.write(body)
             return
 
         clean_env = os.environ.copy()
@@ -2040,11 +2222,13 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(vtt_data)
         except Exception:
+            body = b'WEBVTT\n\n'
             self.send_response(200)
             self.send_header('Access-Control-Allow-Origin', '*')
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
             self.end_headers()
-            self.wfile.write(b'WEBVTT\n\n')
+            self.wfile.write(body)
 
     def do_GET(self):
         if not self._origin_allowed():
@@ -2191,15 +2375,18 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         print(f"[HLS Segment Error]: {e}")
                         return
                 else:
+                    body = b'Segment generation in progress or failed'
                     self.send_response(503)
                     self.send_header('Access-Control-Allow-Origin', '*')
                     self.send_header('Content-Type', 'text/plain')
+                    self.send_header('Content-Length', str(len(body)))
                     self.end_headers()
-                    self.wfile.write(b'Segment generation in progress or failed')
+                    self.wfile.write(body)
                     return
 
             self.send_response(404)
             self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
 
@@ -2237,9 +2424,6 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
         # 5c. Live Version & Commit Status: /api/version or /version
         if path in ('/api/version', '/version'):
-            self.send_response(200)
-            self.end_cors_headers(content_type="application/json; charset=utf-8")
-            self.end_headers()
             version_info = {
                 "app": "IPTV Player V2",
                 "version": "2.7.0",
@@ -2258,7 +2442,12 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     "offline_app_shell_cache"
                 ]
             }
-            self.wfile.write(json.dumps(version_info, ensure_ascii=False, indent=2).encode('utf-8'))
+            version_bytes = json.dumps(version_info, ensure_ascii=False, indent=2).encode('utf-8')
+            self.send_response(200)
+            self.end_cors_headers(content_type="application/json; charset=utf-8")
+            self.send_header('Content-Length', str(len(version_bytes)))
+            self.end_headers()
+            self.wfile.write(version_bytes)
             return
 
         # 5d. PWA Manifest & Service Worker
@@ -2268,11 +2457,13 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 os.path.join(os.path.dirname(os.path.abspath(__file__)), 'expo-app', 'public', 'manifest.json'),
             ]:
                 if os.path.exists(m_candidate):
+                    with open(m_candidate, 'rb') as mf:
+                        manifest_bytes = mf.read()
                     self.send_response(200)
                     self.end_cors_headers(content_type="application/manifest+json; charset=utf-8")
+                    self.send_header('Content-Length', str(len(manifest_bytes)))
                     self.end_headers()
-                    with open(m_candidate, 'rb') as mf:
-                        self.wfile.write(mf.read())
+                    self.wfile.write(manifest_bytes)
                     return
 
         if path in ('/sw.js', '/service-worker.js'):
@@ -2281,13 +2472,15 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 os.path.join(os.path.dirname(os.path.abspath(__file__)), 'expo-app', 'public', 'sw.js'),
             ]:
                 if os.path.exists(sw_candidate):
+                    with open(sw_candidate, 'rb') as swf:
+                        sw_bytes = swf.read()
                     self.send_response(200)
                     self.send_header('Access-Control-Allow-Origin', '*')
                     self.send_header('Content-Type', 'application/javascript; charset=utf-8')
                     self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+                    self.send_header('Content-Length', str(len(sw_bytes)))
                     self.end_headers()
-                    with open(sw_candidate, 'rb') as swf:
-                        self.wfile.write(swf.read())
+                    self.wfile.write(sw_bytes)
                     return
 
         # Default: Serve static files from /public or /dist
