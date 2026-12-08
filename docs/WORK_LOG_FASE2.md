@@ -97,3 +97,67 @@ modale comparisse.
   dispositivo (fuori ambito di questo blocco).
 - Il boot gate attende solo `initApp` (lettura account locali); il
   caricamento dei cataloghi resta asincrono e non blocca il primo render.
+
+## Blocco 2 — Dettaglio errori backend
+
+**Data:** 2026-12-08. **Stato:** implementato e verificato, non committato.
+
+**Problema:** il frontend scartava il campo `detail` degli errori del
+backend. `fetchJSON` (`src/services/api.ts`) leggeva solo `error` o
+`message`; il backend restituisce invece `{"error": "...", "detail": "..."}`
+(es. `{"error": "Destinazione non consentita", "detail": "Destinazione IP
+non pubblica"}`) e l'utente vedeva solo il titolo. Stessa classe di bug in
+`App.tsx`: l'errore di caricamento cataloghi era sempre il testo generico
+fisso ("Impossibile caricare i contenuti…").
+
+**Modifiche:**
+- `apps/frontend/src/services/api.ts`: nuova classe `ApiError extends Error`
+  con campi `status` e `detail`; `fetchJSON` ora costruisce l'errore dal
+  corpo JSON del backend (titolo + dettaglio). Il `message` è
+  `"titolo\ndettaglio"` quando il dettaglio è presente, altrimenti resta
+  il solo titolo (comportamento invariato senza `detail`). Nuovo helper
+  `sanitizeDetail`: maschera eventuali credenziali negli URL e tronca a
+  300 caratteri (i valori attuali del backend sono testi fissi e sicuri).
+  Anche `loadM3U` ora legge il corpo JSON d'errore del proxy (stesso
+  difetto: prima mostrava solo `HTTP <status>`).
+- `apps/frontend/App.tsx`: `loadCategoriesAndStreams` mostra il messaggio
+  specifico dell'errore (`e.message`, titolo + dettaglio); il testo
+  generico resta solo come fallback quando non c'è un messaggio specifico.
+- `apps/frontend/src/components/LoginModal.tsx`: l'errorBox rende titolo e
+  dettaglio in modo distinto (titolo rosso, dettaglio più piccolo in grigio
+  sotto); senza dettaglio mostra solo il titolo come prima. Nessun cambio
+  a branding, logo, testi o layout.
+
+**File modificati:**
+- `apps/frontend/src/services/api.ts`
+- `apps/frontend/App.tsx`
+- `apps/frontend/src/components/LoginModal.tsx`
+
+**Test / verifiche:**
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK.
+- Verifica headless (Chromium, export servito su :8081, backend reale su
+  :8080; script `/tmp/fase2-b2/cdp-test.mjs`, screenshot in `/tmp/fase2-b2/`):
+  - login Xtream con host rifiutato dal guard SSRF (403 con detail) →
+    errorBox con titolo "Destinazione non consentita" + dettaglio
+    "Nome host locale non consentito" come elemento distinto;
+  - caricamento cataloghi con account mockato verso host rifiutato →
+    stato vuoto con titolo + dettaglio (verificato aprendo il tab
+    "Canali Live": la Home non mostra `contentError`);
+  - login Xtream con errore backend SENZA detail (500 "Errore Proxy") →
+    solo il titolo, una riga, nessun dettaglio;
+  - login M3U con URL rifiutato (403 con detail) → titolo + dettaglio.
+  Zero errori console.
+
+**Limiti noti:**
+- Sulla tab Home il fallimento del caricamento cataloghi resta invisibile:
+  `loadHomeCatalog` inghiotte gli errori in silenzio e la Home non mostra
+  `contentError` (comportamento preesistente, non toccato da questo blocco).
+  Il messaggio specifico ora è visibile aprendo un tab Live/VOD/Serie.
+- Il controllo "senza detail" dipende dall'ambiente di test: il backend
+  locale in questa VM non può raggiungere upstream pubblici (il DNS della
+  VM risolve gli host pubblici in CGNAT e l'egress blocca il resto), quindi
+  il 500 senza detail è stato ottenuto via `http://8.8.8.8:53`; il testo
+  del titolo in quel caso contiene il messaggio dell'egress della sandbox,
+  ma la struttura verificata (titolo solo, nessuna riga di dettaglio) è
+  quella del codice.

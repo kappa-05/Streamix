@@ -294,7 +294,10 @@ export default function App() {
     } catch (e: any) {
       console.warn('Failed to load data:', e.message);
       if (requestId === contentRequestId.current) {
-        setContentError('Impossibile caricare i contenuti. Verifica la playlist o riprova.');
+        // Mostra il messaggio specifico dell'errore (titolo + dettaglio
+        // del backend, quando presenti); il testo generico resta solo
+        // come fallback quando non c'è un messaggio specifico.
+        setContentError(e?.message || 'Impossibile caricare i contenuti. Verifica la playlist o riprova.');
       }
     } finally {
       if (requestId === contentRequestId.current) {

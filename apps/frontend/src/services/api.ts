@@ -4,6 +4,52 @@ import { M3UParser } from './m3uParser';
 import { StorageService } from './storage';
 import { backendUrl } from '../config/runtime';
 
+/**
+ * Errore di una chiamata API al backend.
+ *
+ * `message` = titolo + (se presente) riga di dettaglio, così le UI che
+ * mostrano solo `e.message` vedono comunque il dettaglio; `detail`
+ * resta anche come campo separato per chi vuole renderlo in modo distinto
+ * (es. titolo in evidenza e dettaglio in piccolo sotto).
+ */
+export class ApiError extends Error {
+  status?: number;
+  detail?: string;
+  constructor(message: string, opts?: { status?: number; detail?: string }) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts?.status;
+    this.detail = opts?.detail;
+  }
+}
+
+/**
+ * Rende sicuro un `detail` del backend prima di mostrarlo all'utente:
+ * i valori attuali sono testi fissi (es. "Destinazione IP non pubblica"),
+ * ma se in futuro un dettaglio contenesse un URL con credenziali o un
+ * testo lunghissimo, qui viene mascherato e troncato.
+ */
+function sanitizeDetail(detail: unknown): string | undefined {
+  if (typeof detail !== 'string') return undefined;
+  let clean = detail.trim();
+  if (!clean) return undefined;
+  // Mai mostrare credenziali: maschera user:password negli URL.
+  clean = clean.replace(/:\/\/[^/\s:@]+:[^/\s@]+@/g, '://…@');
+  if (clean.length > 300) clean = clean.slice(0, 300).trimEnd() + '…';
+  return clean;
+}
+
+/** Costruisce un ApiError da un corpo d'errore JSON del backend. */
+function errorFromBody(errData: any, fallback: string, status?: number): ApiError {
+  const title =
+    (typeof errData?.error === 'string' && errData.error.trim()) ||
+    (typeof errData?.message === 'string' && errData.message.trim()) ||
+    fallback;
+  const detail = sanitizeDetail(errData?.detail);
+  const message = detail ? `${title}\n${detail}` : title;
+  return new ApiError(message, { status, detail });
+}
+
 export class XtreamAPI {
   static normalizeHost(host: string): string {
     let clean = (host || '').trim();
@@ -127,13 +173,12 @@ export class XtreamAPI {
       });
 
       if (!response.ok) {
-        let errorDetail = `Errore HTTP ${response.status}`;
+        let err: ApiError | null = null;
         try {
           const errData = await response.json();
-          if (errData?.error) errorDetail = errData.error;
-          else if (errData?.message) errorDetail = errData.message;
+          err = errorFromBody(errData, `Errore HTTP ${response.status}`, response.status);
         } catch {}
-        throw new Error(errorDetail);
+        throw err || new ApiError(`Errore HTTP ${response.status}`, { status: response.status });
       }
 
       const data = await response.json();
@@ -230,7 +275,17 @@ export class XtreamAPI {
       const response = await fetch(finalUrl, { signal: controller.signal });
       clearTimeout(timer);
       if (!response.ok) {
-        throw new Error(`Errore caricamento M3U: HTTP ${response.status}`);
+        // Il proxy può restituire un JSON con error + detail (es. 403
+        // "Destinazione non consentita"): leggilo come fa fetchJSON,
+        // altrimenti il motivo del rifiuto andrebbe perso.
+        let err: Error | null = null;
+        try {
+          const errData = await response.json();
+          if (errData && (errData.error || errData.message || errData.detail)) {
+            err = errorFromBody(errData, `Errore caricamento M3U: HTTP ${response.status}`, response.status);
+          }
+        } catch {}
+        throw err || new Error(`Errore caricamento M3U: HTTP ${response.status}`);
       }
       text = await response.text();
     } catch (err: any) {

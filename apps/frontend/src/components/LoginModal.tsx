@@ -186,7 +186,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             {error && (
               <View style={styles.errorBox}>
                 <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
-                <Text style={styles.errorBoxText}>{error}</Text>
+                <View style={styles.errorBoxTexts}>
+                  <Text style={styles.errorBoxText}>{error.split('\n')[0]}</Text>
+                  {error.includes('\n') && (
+                    <Text style={styles.errorBoxDetailText}>{error.split('\n').slice(1).join('\n')}</Text>
+                  )}
+                </View>
               </View>
             )}
 
@@ -477,6 +482,14 @@ const styles = StyleSheet.create({
     color: colors.accentRed,
     fontSize: 12,
     flex: 1
+  },
+  errorBoxTexts: {
+    flex: 1
+  },
+  errorBoxDetailText: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2
   },
   inputGroup: {
     marginBottom: 10
