@@ -296,3 +296,160 @@ valutazione del rischio. Il default (variabile assente) resta sicuro.
 - Il contesto TLS degli opener urllib è fissato all'import: cambiare
   `STREAMIX_INSECURE_TLS` richiede il riavvio del backend (come per
   le altre variabili d'ambiente lette all'avvio).
+
+## Blocco 5 — HLS senza ritrascodifica quando non serve (2026-12-08)
+
+### Problema
+Nel gestore HLS (`HLSStreamManager._ensure_background_worker` in
+`services/backend/server.py`) `need_video_transcode = True` era
+hardcoded: ogni flusso HLS veniva sempre ritrascodificato in video
+(h264_nvenc o libx264, con scaling forzato a 1920x1080 e bitrate fissi),
+anche quando la sorgente era già H.264 e bastava copiare il video.
+Spreco di CPU e peggioramento di qualità e latenza. La chiave di
+variante (`_get_variant_key`) prevedeva già una modalità `copy`, ma il
+worker la ignorava.
+
+### Modifiche
+- `services/backend/server.py`
+  - Nuovo helper `HLSStreamManager._needs_video_transcode(sess)`: la
+    copia è usata SOLO quando il probe ha identificato positivamente
+    video H.264 (`h264`/`avc`) in `yuv420p` 8-bit e non è attivo
+    `force_h264`. Tutto il resto mantiene il comportamento precedente
+    (transcodifica): codec sconosciuto (probe fallito o ffprobe
+    assente), codec non-H.264, pixel format 10-bit/4:2:2/4:4:4,
+    `is_hevc` attivo, `force_h264` esplicito. Un problema di probe non
+    rompe mai flussi che oggi funzionano.
+  - `_ensure_background_worker`: `need_video_transcode` ora viene dal
+    helper invece di `True`. In modalità copy il comando ffmpeg usa
+    `-c:v copy` e salta scaling, `pix_fmt`, preset, bitrate video e
+    keyframe forcing; l'audio continua a essere convertito in AAC
+    come prima (`-c:a aac -b:a 192k -ac 2 -ar 48000`).
+  - `_get_variant_key`: la modalità (`h264`/`copy`) ora usa lo stesso
+    helper del worker, così chiave di variante e comando ffmpeg non
+    possono divergere; stessa sorgente -> stessa decisione. Le sessioni
+    sono effimere (nuovo `sid` a ogni master.m3u8, directory temporanee
+    rimosse alla chiusura), quindi non esistono segmenti vecchi da
+    invalidare.
+  - `get_vod_master_m3u8`: la playlist master dichiara la risoluzione
+    della sorgente (da `video_info`) quando il video viene copiato;
+    resta `1920x1080` quando viene ritrascodificato (lo scaler porta
+    lì) o quando la risoluzione non è nota.
+- `services/backend/tests/test_http_endpoints.py`
+  - Nuova classe `HlsVideoCopyTests` (7 test): tabella di decisione di
+    `_needs_video_transcode` (13 casi); comando ffmpeg catturato con
+    `Popen` mockato — sorgente H.264 -> `-c:v copy`, nessuno scaler/
+    preset/bitrate video, audio sempre AAC, master con
+    `RESOLUTION=640x360`; sorgente HEVC -> `libx264` con scaler
+    `1920:1080`; codec sconosciuto, H.264 10-bit e `force_h264` su
+    sorgente H.264 -> transcodifica; chiave di variante coerente con
+    la decisione del worker.
+
+### Test
+- `python3 -m py_compile services/backend/server.py`: OK.
+- `python3 -m unittest discover -s services/backend/tests -v`: OK,
+  47/47 (40 preesistenti + 7 nuovi HLS).
+- Smoke test live con flussi generati reali (H.264 640x360 e HEVC
+  640x360, 12 s, AAC, serviti via HTTP locale con supporto Range):
+  `/api/version` -> 200; `/api/hls/master.m3u8` senza url -> 404;
+  sorgente H.264 -> segmento `seg_0000.m4s` 640x360 h264 (copy,
+  riga di comando del worker verificata dal vivo: `-c:v copy`),
+  master con `RESOLUTION=640x360`; sorgente HEVC -> segmento
+  1920x1080 h264 (riga di comando verificata dal vivo:
+  `-c:v libx264`), master con `RESOLUTION=1920x1080`.
+
+### Limiti
+- In modalità copy i keyframe sono quelli della sorgente: se una
+  sorgente H.264 ha keyframe molto radi (GOP lungo), i segmenti da 6 s
+  possono non iniziare tutti su un keyframe. Le sorgenti IPTV hanno in
+  genere GOP di 2-4 s; in caso di problemi si può forzare la
+  transcodifica con `force_h264=1` / `h264=1` sulla master.m3u8.
+- La stringa `codecs="avc1.640028,mp4a.40.2"` della playlist master
+  resta un'approssimazione (profilo High level 4.0) anche per video
+  copiati con profilo diverso; i player la tollerano, come già oggi.
+- Il probe aggiunge fino a ~8 s (timeout ffprobe) alla prima richiesta
+  della master.m3u8 quando il flusso è lento, come già prima di
+  questo blocco (il probe esisteva già per durata/codec/tracce).
+
+## Blocco 6 — Rate limiting (2026-12-08)
+
+### Problema
+Il backend (`http.server` stdlib) non aveva alcun rate limiting: un
+singolo client poteva tempestare proxy, HLS, transcode e API senza
+limiti (DoS, abuso del proxy aperto, consumo di CPU FFmpeg).
+
+### Modifiche
+- `services/backend/server.py`
+  - Nuova classe `_RateLimiter`: finestra scorrevole per IP e per
+    categoria, solo stdlib (`collections.deque` + `threading.Lock`,
+    orologio monotono). Richiesta ammessa se meno di `limit` timestamp
+    nella finestra; altrimenti 429 con `Retry-After` (secondi finché
+    la richiesta più vecchia esce dalla finestra) e body JSON
+    `{"error": "Troppe richieste", "detail": ..., "retry_after": N}`.
+  - Categorie: `stream` (proxy + HLS, i più usati in riproduzione),
+    `compute` (transcode, live_transcode, media_info, subtitles — i
+    più costosi: FFmpeg/probe), `default` (tutto il resto).
+    Esenti: preflight OPTIONS, `/`, `/healthz`, `/api/version`.
+  - Limiti di default (per IP, per finestra di 60 s): stream 300,
+    compute 60, default 600. Generosi di proposito: un singolo utente
+    che cambia canale o guarda HLS (un segmento ogni ~6 s) resta
+    molto al di sotto; il limite frena solo abusi e burst anomali.
+  - IP client: di default l'IP di connessione TCP. `X-Forwarded-For`
+    viene considerato SOLO con `STREAMIX_TRUST_PROXY=1`, cioè quando
+    il backend è direttamente dietro un reverse proxy fidato (es.
+    Render) che riscrive l'header; altrimenti chiunque potrebbe
+    falsificare il proprio IP (o far bloccare altri). Il primo
+    elemento dell'header viene accettato solo se è un IP valido.
+  - Memoria limitata: i bucket inattivi vengono potati a ogni accesso
+    e, quando i bucket tracciati superano `STREAMIX_RATE_LIMIT_MAX_CLIENTS`
+    (default 10000), vengono eliminati prima quelli scaduti e poi il
+    meno recentemente attivo. Ogni bucket contiene al massimo `limit`
+    timestamp.
+  - Configurazione via ambiente: `STREAMIX_RATE_LIMIT_ENABLED`
+    (default 1), `STREAMIX_RATE_LIMIT_WINDOW` (60),
+    `STREAMIX_RATE_LIMIT_STREAM` (300), `STREAMIX_RATE_LIMIT_COMPUTE`
+    (60), `STREAMIX_RATE_LIMIT_DEFAULT` (600),
+    `STREAMIX_RATE_LIMIT_MAX_CLIENTS` (10000), `STREAMIX_TRUST_PROXY`
+    (default 0). Valori non numerici o <= 0 tornano al default, così
+    un refuso non disattiva il limite né blocca tutto. Il banner di
+    avvio stampa limiti e stato (o l'avviso se disattivato).
+  - Il controllo avviene in `do_GET`/`do_HEAD` dopo il controllo
+    Origin (un 403 per Origin non consentita non consuma budget) e
+    prima del routing; le richieste senza Origin (player nativi, curl)
+    sono limitate allo stesso modo, per IP.
+- `services/backend/.env.example`: tutte le variabili documentate.
+- `services/backend/tests/test_http_endpoints.py`
+  - Nuova classe `RateLimitTests` (11 test): parsing delle variabili
+    (fallback su valori invalidi), risoluzione IP (peer di default,
+    XFF solo con trust), tabella delle categorie, burst oltre soglia
+    -> 429 con `Retry-After` e body JSON, sotto soglia -> 200/400,
+    azzeramento dopo la finestra (finestra di 2 s in test), esenzione
+    di `/healthz` e `/api/version`, indipendenza dei bucket per
+    categoria, eviction con cap sui client tracciati.
+  - `HttpEndpointTests.setUp` ora azzera anche il limiter, così ogni
+    test parte con contatori puliti.
+
+### Test
+- `python3 -m py_compile services/backend/server.py`: OK.
+- `python3 -m unittest discover -s services/backend/tests -v`: OK,
+  58/58 (47 preesistenti + 11 nuovi).
+- Smoke test live con curl (porta effimera 43901, limiti ridotti
+  `STREAMIX_RATE_LIMIT_STREAM=5`, finestra 60 s per osservare il
+  limite): burst di 7 GET `/api/proxy` -> 400, 400, 400, 400, 400,
+  429, 429; la risposta 429 ha `Retry-After: 60` e body JSON
+  `{"error": "Troppe richieste", ..., "retry_after": 60}`;
+  `/api/version` e `/healthz` (esenti) -> 200 anche a limite
+  esaurito. Banner di avvio: `Rate limiting: stream 5/60s, compute
+  60/60s, default 600/60s per IP`. Con limiti di default (porta
+  43903): banner `stream 300/60s, compute 60/60s, default 600/60s`,
+  `/api/version` -> 200, `/api/proxy` -> 400.
+
+### Limiti
+- Il limiter è in-memory per processo: con più istanze del backend
+  (scaling orizzontale) ogni istanza ha i propri contatori; non è un
+  limite globale distribuito.
+- Dietro un proxy/NAT condiviso molti utenti reali condividono lo
+  stesso IP visto dal backend: con `STREAMIX_TRUST_PROXY=1` va usato
+  solo se il proxy riscrive davvero `X-Forwarded-For` con l'IP del
+  client, altrimenti il limite si applica all'IP del proxy per tutti.
+- Un attaccante che ruota IP (botnet) non è fermato da un limiter
+  per-IP: serve in più un limite globale o un WAF a monte.

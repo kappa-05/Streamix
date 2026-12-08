@@ -6,6 +6,7 @@ The Expo application is deployed separately. This service owns only API,
 proxy, HLS, subtitle and FFmpeg endpoints.
 """
 
+import collections
 import sys
 import os
 import json
@@ -233,6 +234,179 @@ ALLOWED_ORIGINS = {
 def backend_url(path):
     """Return an absolute public backend URL when deployment configured one."""
     return f"{BACKEND_PUBLIC_URL}{path}" if BACKEND_PUBLIC_URL else path
+
+
+# ---------------------------------------------------------------------------
+# Rate limiting (Blocco 6, Fase 1)
+# ---------------------------------------------------------------------------
+# The backend is a stdlib http.server with no built-in protection: without
+# limits a single client can hammer the proxy, HLS and FFmpeg endpoints
+# (DoS, open-proxy abuse, CPU exhaustion). The limiter below is in-memory
+# and stdlib-only (sliding window per client IP, per endpoint category).
+# Limits are generous on purpose: a single user zapping channels or
+# watching HLS (one segment every ~6 s) stays far below them. See
+# docs/WORK_LOG_FASE1.md (Blocco 6).
+
+def _parse_env_bool(value, default=True):
+    """Parse an on/off env var: '1'/'true'/'yes'/'on' mean True,
+    '0'/'false'/'no'/'off' mean False, anything else (or empty) is default."""
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in ('1', 'true', 'yes', 'on'):
+        return True
+    if text in ('0', 'false', 'no', 'off'):
+        return False
+    return default
+
+
+def _parse_rate_limit_int(value, default):
+    """Parse a rate-limit env var: positive integers only. Anything else
+    (missing, non-numeric, <= 0) falls back to the default, so a typo can
+    never disable the limit or block every request."""
+    try:
+        parsed = int(str(value).strip())
+    except (TypeError, ValueError, AttributeError):
+        return default
+    return parsed if parsed > 0 else default
+
+
+RATE_LIMIT_ENABLED = _parse_env_bool(
+    os.environ.get('STREAMIX_RATE_LIMIT_ENABLED', '1'), default=True)
+RATE_LIMIT_WINDOW = _parse_rate_limit_int(
+    os.environ.get('STREAMIX_RATE_LIMIT_WINDOW', '60'), 60)
+RATE_LIMIT_STREAM = _parse_rate_limit_int(
+    os.environ.get('STREAMIX_RATE_LIMIT_STREAM', '300'), 300)
+RATE_LIMIT_COMPUTE = _parse_rate_limit_int(
+    os.environ.get('STREAMIX_RATE_LIMIT_COMPUTE', '60'), 60)
+RATE_LIMIT_DEFAULT = _parse_rate_limit_int(
+    os.environ.get('STREAMIX_RATE_LIMIT_DEFAULT', '600'), 600)
+RATE_LIMIT_MAX_CLIENTS = _parse_rate_limit_int(
+    os.environ.get('STREAMIX_RATE_LIMIT_MAX_CLIENTS', '10000'), 10000)
+
+# X-Forwarded-For is trusted ONLY behind an explicitly configured reverse
+# proxy (e.g. Render): otherwise any client could spoof its IP and evade
+# the limiter (or get someone else blocked). Default: the TCP peer IP.
+TRUST_PROXY = _parse_env_bool(
+    os.environ.get('STREAMIX_TRUST_PROXY', '0'), default=False)
+
+RATE_LIMITS = {
+    'stream': RATE_LIMIT_STREAM,
+    'compute': RATE_LIMIT_COMPUTE,
+    'default': RATE_LIMIT_DEFAULT,
+}
+
+
+class _RateLimiter:
+    """Thread-safe sliding-window rate limiter, keyed by (client IP, category).
+
+    Each bucket is a deque of request timestamps (monotonic clock). A
+    request is allowed when fewer than `limit` timestamps fall inside the
+    window; otherwise it is rejected with the seconds until the oldest
+    entry leaves the window (Retry-After). Buckets are pruned lazily on
+    access and evicted when the number of tracked buckets exceeds
+    `max_buckets`, so memory stays bounded even under an IP-spoofing flood.
+    """
+
+    def __init__(self, window, limits, max_buckets):
+        self.window = window
+        self.limits = dict(limits)
+        self.max_buckets = max_buckets
+        self._buckets = {}
+        self._lock = threading.Lock()
+
+    def _prune(self, key, now):
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            return
+        cutoff = now - self.window
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+
+    def _evict_if_needed(self, now):
+        if len(self._buckets) < self.max_buckets:
+            return
+        # Drop buckets with no request inside the window first.
+        expired = [key for key, bucket in self._buckets.items()
+                   if not bucket or bucket[-1] <= now - self.window]
+        for key in expired:
+            del self._buckets[key]
+        if len(self._buckets) < self.max_buckets:
+            return
+        # Still full: drop the least recently active bucket.
+        oldest_key = min(
+            self._buckets,
+            key=lambda k: self._buckets[k][-1] if self._buckets[k] else 0)
+        del self._buckets[oldest_key]
+
+    def allow(self, client_ip, category):
+        """Return (allowed, retry_after_seconds)."""
+        limit = self.limits.get(category, self.limits.get('default'))
+        if limit is None:
+            return True, 0
+        key = (client_ip, category)
+        now = time.monotonic()
+        with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket is None:
+                self._evict_if_needed(now)
+                bucket = collections.deque()
+                self._buckets[key] = bucket
+            else:
+                self._prune(key, now)
+            if len(bucket) < limit:
+                bucket.append(now)
+                return True, 0
+            retry_after = int(math.ceil(self.window - (now - bucket[0])))
+            return False, max(retry_after, 1)
+
+    def reset(self):
+        """Drop all tracked buckets (used by tests)."""
+        with self._lock:
+            self._buckets.clear()
+
+
+RATE_LIMITER = _RateLimiter(RATE_LIMIT_WINDOW, RATE_LIMITS,
+                            RATE_LIMIT_MAX_CLIENTS)
+
+
+def _rate_limit_category(path, method):
+    """Rate-limit bucket for a request, or None when the request is exempt.
+
+    OPTIONS preflights are cheap and carry no upstream work, so they are
+    never counted. / and /healthz (health checks, load-balancer probes)
+    and /api/version (static metadata) are exempt as well.
+    """
+    if method == 'OPTIONS':
+        return None
+    route = urllib.parse.urlparse(path).path
+    if route in ('/', '/healthz', '/api/version', '/version'):
+        return None
+    if route in ('/api/transcode', '/api/live_transcode',
+                 '/api/media_info', '/api/subtitles'):
+        return 'compute'
+    if route == '/api/proxy' or route.startswith('/api/hls/'):
+        return 'stream'
+    return 'default'
+
+
+def _resolve_client_ip(headers, peer_ip, trust_proxy):
+    """Client IP for rate limiting. By default the TCP peer address: the
+    backend also runs standalone (local dev, Windows) where X-Forwarded-For
+    is client-controlled and must not be trusted. Only when TRUST_PROXY is
+    set (backend directly behind a trusted reverse proxy such as Render,
+    which overwrites the header) is the first X-Forwarded-For entry used,
+    and only when it parses as an IP address."""
+    if trust_proxy and headers is not None:
+        forwarded = headers.get('X-Forwarded-For', '')
+        if forwarded:
+            first = forwarded.split(',')[0].strip()
+            try:
+                ipaddress.ip_address(first)
+                return first
+            except ValueError:
+                pass
+    return peer_ip
 
 
 def _validate_external_http_url(url):
@@ -736,10 +910,21 @@ class HLSStreamManager:
 
         # Codec declaration: always AVC/AAC for 100% universal browser compatibility
         codecs = 'codecs="avc1.640028,mp4a.40.2"'
+        # The worker scales transcoded video to 1920x1080; copied video keeps
+        # the source resolution, so declare the probed one when copying.
+        resolution = '1920x1080'
+        if not self._needs_video_transcode({
+            'force_h264': force_h264, 'video_codec': video_codec,
+            'is_hevc': is_hevc, 'video_info': video_info or {},
+        }):
+            w = int((video_info or {}).get('width') or 0)
+            h = int((video_info or {}).get('height') or 0)
+            if w > 0 and h > 0:
+                resolution = f'{w}x{h}'
         stream_inf = [
             '#EXT-X-STREAM-INF:BANDWIDTH=10000000',
             'AVERAGE-BANDWIDTH=6000000',
-            'RESOLUTION=1920x1080',
+            f'RESOLUTION={resolution}',
             codecs
         ]
         if has_subs:
@@ -751,13 +936,33 @@ class HLSStreamManager:
         m3u8_bytes = ("\n".join(lines) + "\n").encode('utf-8')
         return sid, m3u8_bytes
 
+    def _needs_video_transcode(self, sess):
+        """Decide whether the HLS worker must transcode video to H.264.
+
+        Video copy is used ONLY when the probe positively identified H.264
+        video in 8-bit yuv420p -- the only pixel format every browser MSE
+        stack decodes -- and no force_h264 request is active. Everything
+        else keeps the previous behaviour (transcode): unknown codec
+        (probe failed or ffprobe missing), non-H.264 codec, 10-bit or
+        4:2:2/4:4:4 pixel formats, and explicit force_h264. A probe hiccup
+        therefore never breaks streams that used to play.
+        """
+        if sess.get('force_h264', False):
+            return True
+        video_codec = (sess.get('video_codec') or '').lower()
+        if video_codec not in ('h264', 'avc'):
+            return True
+        if sess.get('is_hevc', False):
+            return True
+        pix_fmt = ((sess.get('video_info') or {}).get('pix_fmt') or '').lower()
+        if pix_fmt and pix_fmt != 'yuv420p':
+            return True
+        return False
+
     def _get_variant_key(self, sess, audio_track):
         """Return a stable cache/worker key for one audio + video rendition."""
         video_codec = (sess.get('video_codec') or '').lower()
-        video_mode = 'h264' if (
-            (sess.get('force_h264', False) or sess.get('is_hevc', False))
-            and video_codec not in ('h264', 'avc')
-        ) else 'copy'
+        video_mode = 'h264' if self._needs_video_transcode(sess) else 'copy'
         raw_key = f"audio={int(audio_track)}|video={video_mode}|codec={video_codec}"
         return hashlib.sha256(raw_key.encode('utf-8')).hexdigest()[:12]
 
@@ -947,7 +1152,11 @@ class HLSStreamManager:
                 "-map", f"0:a:{target_audio_track}?" if target_audio_track >= 0 else "0:a?",
             ])
 
-            need_video_transcode = True
+            # Transcode only when the source is not already browser-playable
+            # H.264 (see _needs_video_transcode). H.264 sources are copied:
+            # no re-encode, no scaling, no video bitrate/preset -- audio is
+            # still converted to AAC as before.
+            need_video_transcode = self._needs_video_transcode(sess)
             if need_video_transcode:
                 if getattr(self, 'has_nvenc', False):
                     cmd.extend([
@@ -1200,6 +1409,36 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         origin = self.headers.get('Origin', '').rstrip('/')
         return not origin or origin in ALLOWED_ORIGINS
 
+    def _client_ip(self):
+        return _resolve_client_ip(self.headers, self.client_address[0],
+                                  TRUST_PROXY)
+
+    def _check_rate_limit(self):
+        """Enforce the per-IP rate limit. Returns True when the request may
+        proceed; otherwise sends 429 with Retry-After and a JSON body and
+        returns False. Exempt routes never reach the limiter."""
+        if not RATE_LIMIT_ENABLED:
+            return True
+        category = _rate_limit_category(self.path, self.command)
+        if category is None:
+            return True
+        allowed, retry_after = RATE_LIMITER.allow(self._client_ip(), category)
+        if allowed:
+            return True
+        body = json.dumps({
+            'error': 'Troppe richieste',
+            'detail': 'Limite di richieste superato, riprova tra poco.',
+            'retry_after': retry_after,
+        }, ensure_ascii=False).encode('utf-8')
+        self.send_response(429)
+        self.end_cors_headers(content_type='application/json; charset=utf-8')
+        self.send_header('Retry-After', str(retry_after))
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(body)
+        return False
+
     def _send_allow_origin(self):
         """Send Access-Control-Allow-Origin echoing the request Origin, but
         only when it is in ALLOWED_ORIGINS. Otherwise send nothing: a
@@ -1254,6 +1493,8 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
     def do_HEAD(self):
         if not self._origin_allowed():
             self.send_error(403, 'Origin non autorizzata')
+            return
+        if not self._check_rate_limit():
             return
 
         parsed = urllib.parse.urlparse(self.path)
@@ -2302,6 +2543,8 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         if not self._origin_allowed():
             self.send_error(403, 'Origin non autorizzata')
             return
+        if not self._check_rate_limit():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
@@ -2607,6 +2850,12 @@ def run_server():
         if INSECURE_TLS:
             print(">> ATTENZIONE: verifica TLS DISATTIVATA (STREAMIX_INSECURE_TLS=1):", flush=True)
             print(">> il proxy accetta qualsiasi certificato (rischio man-in-the-middle).", flush=True)
+        if RATE_LIMIT_ENABLED:
+            print(f">> Rate limiting: stream {RATE_LIMIT_STREAM}/{RATE_LIMIT_WINDOW}s, "
+                  f"compute {RATE_LIMIT_COMPUTE}/{RATE_LIMIT_WINDOW}s, "
+                  f"default {RATE_LIMIT_DEFAULT}/{RATE_LIMIT_WINDOW}s per IP", flush=True)
+        else:
+            print(">> ATTENZIONE: rate limiting DISATTIVATO (STREAMIX_RATE_LIMIT_ENABLED=0).", flush=True)
         print("=" * 60)
         httpd.serve_forever()
     except OSError as e:

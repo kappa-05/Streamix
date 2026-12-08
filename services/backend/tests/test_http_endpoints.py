@@ -22,6 +22,7 @@ import time
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -162,6 +163,7 @@ class HttpEndpointTests(unittest.TestCase):
 
     def setUp(self):
         server.API_CACHE.clear()
+        server.RATE_LIMITER.reset()
         self.upstream_b.hits.clear()
 
     # -- helpers ---------------------------------------------------------
@@ -413,6 +415,299 @@ class HttpEndpointTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertIn('Content-Length', headers)
         self.assertEqual(int(headers['Content-Length']), len(body))
+
+
+class _FakeProc:
+    """Stands in for the ffmpeg worker process started by Popen."""
+
+    def __init__(self, cmd):
+        self.cmd = cmd
+
+    def poll(self):
+        return None  # pretend the worker is still running
+
+    def terminate(self):
+        pass
+
+    def kill(self):
+        pass
+
+    def wait(self, timeout=None):
+        return 0
+
+
+class HlsVideoCopyTests(unittest.TestCase):
+    """HLS worker must copy H.264 video and transcode anything else.
+
+    The ffmpeg command is captured by patching subprocess.Popen only for
+    the duration of each _ensure_background_worker() call; no real
+    ffmpeg process is started.
+    """
+
+    def setUp(self):
+        self.mgr = server.HLS_STREAM_MGR
+        self._created_sids = []
+        self._orig_nvenc = self.mgr.has_nvenc
+        self.mgr.has_nvenc = False  # force the libx264 branch: deterministic
+        self.captured_cmds = []
+
+    def tearDown(self):
+        self.mgr.has_nvenc = self._orig_nvenc
+        for sid in self._created_sids:
+            self.mgr._kill_session(sid)
+
+    def _fake_popen(self, cmd, **kwargs):
+        self.captured_cmds.append(list(cmd))
+        return _FakeProc(cmd)
+
+    def _make_session(self, video_codec='', is_hevc=False, force_h264=False,
+                      video_info=None):
+        _sid, body = self.mgr.get_vod_master_m3u8(
+            'http://127.0.0.1:9/fake.mp4', 60.0, seg_duration=6.0,
+            is_hevc=is_hevc, force_h264=force_h264,
+            video_codec=video_codec, video_info=video_info or {})
+        self._created_sids.append(_sid)
+        return _sid, body
+
+    def _run_worker(self, sid):
+        sess = self.mgr.sessions[sid]
+        sdir = self.mgr._get_variant_dir(sess, 0)
+        with mock.patch.object(server.subprocess, 'Popen',
+                               side_effect=self._fake_popen):
+            self.mgr._ensure_background_worker(
+                sid, sess['target_url'], sdir, start_seg=0, audio_track=0)
+        self.assertEqual(len(self.captured_cmds), 1,
+                         'worker should start ffmpeg exactly once')
+        return self.captured_cmds[-1]
+
+    @staticmethod
+    def _codec_arg(cmd):
+        idx = cmd.index('-c:v')
+        return cmd[idx + 1]
+
+    # -- decision helper ---------------------------------------------------
+    def test_needs_video_transcode_decision_table(self):
+        cases = [
+            ({'video_codec': 'h264', 'video_info': {'pix_fmt': 'yuv420p'}}, False),
+            ({'video_codec': 'h264', 'video_info': {}}, False),
+            ({'video_codec': 'avc', 'video_info': {}}, False),
+            ({'video_codec': 'H264', 'video_info': {}}, False),
+            ({'video_codec': 'hevc', 'is_hevc': True, 'video_info': {}}, True),
+            ({'video_codec': 'vp9', 'video_info': {}}, True),
+            ({'video_codec': 'av1', 'video_info': {}}, True),
+            ({'video_codec': '', 'video_info': {}}, True),
+            ({}, True),
+            ({'video_codec': 'h264', 'force_h264': True, 'video_info': {}}, True),
+            ({'video_codec': 'h264', 'video_info': {'pix_fmt': 'yuv420p10le'}}, True),
+            ({'video_codec': 'h264', 'video_info': {'pix_fmt': 'yuv422p'}}, True),
+            ({'video_codec': 'h264', 'is_hevc': True, 'video_info': {}}, True),
+        ]
+        for sess, expected in cases:
+            with self.subTest(sess=sess):
+                self.assertEqual(self.mgr._needs_video_transcode(sess), expected)
+
+    # -- worker command ----------------------------------------------------
+    def test_h264_source_is_copied(self):
+        sid, body = self._make_session(
+            video_codec='h264',
+            video_info={'width': 640, 'height': 360, 'pix_fmt': 'yuv420p'})
+        cmd = self._run_worker(sid)
+        self.assertEqual(self._codec_arg(cmd), 'copy')
+        for banned in ('-vf', '-preset', '-pix_fmt', '-b:v', '-maxrate',
+                       '-bufsize', '-crf', '-tune', 'libx264', 'h264_nvenc'):
+            self.assertNotIn(banned, cmd, f'{banned} must not appear in copy mode')
+        # Audio is still converted to AAC as before.
+        self.assertEqual(cmd[cmd.index('-c:a') + 1], 'aac')
+        # The master playlist declares the source resolution when copying.
+        self.assertIn(b'RESOLUTION=640x360', body)
+
+    def test_hevc_source_is_transcoded(self):
+        sid, body = self._make_session(
+            video_codec='hevc', is_hevc=True,
+            video_info={'width': 3840, 'height': 2160, 'pix_fmt': 'yuv420p'})
+        cmd = self._run_worker(sid)
+        self.assertEqual(self._codec_arg(cmd), 'libx264')
+        self.assertIn('-vf', cmd)
+        self.assertIn('scale=1920:1080', ' '.join(cmd))
+        self.assertIn('-preset', cmd)
+        self.assertIn(b'RESOLUTION=1920x1080', body)
+
+    def test_unknown_codec_falls_back_to_transcode(self):
+        sid, _body = self._make_session(video_codec='')
+        cmd = self._run_worker(sid)
+        self.assertEqual(self._codec_arg(cmd), 'libx264')
+
+    def test_h264_10bit_falls_back_to_transcode(self):
+        sid, _body = self._make_session(
+            video_codec='h264', video_info={'pix_fmt': 'yuv420p10le'})
+        cmd = self._run_worker(sid)
+        self.assertEqual(self._codec_arg(cmd), 'libx264')
+
+    def test_force_h264_transcodes_even_h264_source(self):
+        sid, _body = self._make_session(video_codec='h264', force_h264=True)
+        cmd = self._run_worker(sid)
+        self.assertEqual(self._codec_arg(cmd), 'libx264')
+
+    # -- variant key follows the same decision ------------------------------
+    def test_variant_key_matches_worker_decision(self):
+        sid_copy, _ = self._make_session(video_codec='h264')
+        sid_trans, _ = self._make_session(video_codec='hevc', is_hevc=True)
+        key_copy = self.mgr._get_variant_key(self.mgr.sessions[sid_copy], 0)
+        key_trans = self.mgr._get_variant_key(self.mgr.sessions[sid_trans], 0)
+        self.assertNotEqual(key_copy, key_trans)
+        sid_copy2, _ = self._make_session(video_codec='h264')
+        key_copy2 = self.mgr._get_variant_key(self.mgr.sessions[sid_copy2], 0)
+        self.assertEqual(key_copy, key_copy2)
+
+
+class RateLimitTests(unittest.TestCase):
+    """Rate limiting (Blocco 6): burst -> 429, window reset, exemptions.
+
+    Runs its own backend instance so the tiny test limits do not affect
+    the other test classes; the module-level RATE_LIMITER is swapped for
+    a small one in setUp and restored in tearDown.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.backend_port = _free_port()
+        cls.backend = server.ThreadingHTTPServer(
+            ('127.0.0.1', cls.backend_port), server.IPTVRequestHandler)
+        cls._thread = threading.Thread(target=cls.backend.serve_forever, daemon=True)
+        cls._thread.start()
+        time.sleep(0.2)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.backend.shutdown()
+        cls.backend.server_close()
+
+    def setUp(self):
+        self._original_limiter = server.RATE_LIMITER
+        # Tiny limits so a burst of a few requests trips the limiter fast;
+        # short window so the reset test does not take a minute.
+        server.RATE_LIMITER = server._RateLimiter(
+            window=2, limits={'stream': 3, 'compute': 2, 'default': 5},
+            max_buckets=100)
+
+    def tearDown(self):
+        server.RATE_LIMITER = self._original_limiter
+
+    def _request(self, method, path, headers=None):
+        conn = http.client.HTTPConnection('127.0.0.1', self.backend_port, timeout=15)
+        try:
+            conn.request(method, path, headers=headers or {})
+            resp = conn.getresponse()
+            body = resp.read()
+            return resp.status, dict(resp.getheaders()), body
+        finally:
+            conn.close()
+
+    # -- config parsing and helpers (unit) --------------------------------
+    def test_parse_rate_limit_int_falls_back_on_invalid_values(self):
+        for bad in (None, '', 'abc', '0', '-5', '12.5'):
+            self.assertEqual(server._parse_rate_limit_int(bad, 300), 300, repr(bad))
+        self.assertEqual(server._parse_rate_limit_int('42', 300), 42)
+        self.assertEqual(server._parse_rate_limit_int('  7 ', 300), 7)
+
+    def test_parse_env_bool(self):
+        for truthy in ('1', 'true', 'YES', 'on'):
+            self.assertTrue(server._parse_env_bool(truthy, default=False))
+        for falsy in ('0', 'false', 'No', 'off'):
+            self.assertFalse(server._parse_env_bool(falsy, default=True))
+        self.assertTrue(server._parse_env_bool('banana', default=True))
+        self.assertFalse(server._parse_env_bool(None, default=False))
+
+    def test_resolve_client_ip_uses_peer_by_default(self):
+        headers = {'X-Forwarded-For': '203.0.113.7, 198.51.100.2'}
+        self.assertEqual(
+            server._resolve_client_ip(headers, '127.0.0.1', False), '127.0.0.1')
+
+    def test_resolve_client_ip_trusts_xff_only_when_configured(self):
+        headers = {'X-Forwarded-For': '203.0.113.7, 198.51.100.2'}
+        self.assertEqual(
+            server._resolve_client_ip(headers, '127.0.0.1', True), '203.0.113.7')
+        # An unparseable first entry must not be trusted.
+        self.assertEqual(
+            server._resolve_client_ip({'X-Forwarded-For': 'not-an-ip'},
+                                      '127.0.0.1', True), '127.0.0.1')
+
+    def test_rate_limit_category(self):
+        cases = [
+            ('GET', '/healthz', None), ('GET', '/', None),
+            ('GET', '/api/version', None), ('GET', '/version', None),
+            ('OPTIONS', '/api/proxy', None),
+            ('GET', '/api/proxy', 'stream'),
+            ('GET', '/api/hls/master.m3u8?url=x', 'stream'),
+            ('HEAD', '/api/hls/abc/seg_0000.m4s', 'stream'),
+            ('GET', '/api/transcode', 'compute'),
+            ('GET', '/api/live_transcode', 'compute'),
+            ('GET', '/api/media_info', 'compute'),
+            ('GET', '/api/subtitles', 'compute'),
+            ('GET', '/api/tools', 'default'),
+            ('GET', '/sw.js', 'default'),
+        ]
+        for method, path, expected in cases:
+            with self.subTest(method=method, path=path):
+                self.assertEqual(
+                    server._rate_limit_category(path, method), expected)
+
+    # -- live behaviour ----------------------------------------------------
+    def test_requests_under_limit_succeed(self):
+        for _ in range(3):
+            status, _headers, _body = self._request('GET', '/api/proxy')
+            self.assertEqual(status, 400)  # missing url, but not rate limited
+
+    def test_burst_over_limit_returns_429_with_retry_after(self):
+        for _ in range(3):
+            status, _h, _b = self._request('GET', '/api/proxy')
+            self.assertEqual(status, 400)
+        status, headers, body = self._request('GET', '/api/proxy')
+        self.assertEqual(status, 429)
+        self.assertIn('Retry-After', headers)
+        retry_after = int(headers['Retry-After'])
+        self.assertGreaterEqual(retry_after, 1)
+        self.assertLessEqual(retry_after, 2)
+        payload = json.loads(body)
+        self.assertEqual(payload['error'], 'Troppe richieste')
+        self.assertEqual(payload['retry_after'], retry_after)
+        self.assertIn('Content-Length', headers)
+        self.assertEqual(int(headers['Content-Length']), len(body))
+
+    def test_counter_resets_after_window(self):
+        for _ in range(4):
+            self._request('GET', '/api/proxy')
+        status, _h, _b = self._request('GET', '/api/proxy')
+        self.assertEqual(status, 429)
+        time.sleep(2.3)
+        status, _h, _b = self._request('GET', '/api/proxy')
+        self.assertEqual(status, 400)  # counted again, no longer limited
+
+    def test_healthz_and_version_are_exempt(self):
+        for _ in range(10):
+            status, _h, _b = self._request('GET', '/healthz')
+            self.assertEqual(status, 200)
+            status, _h, _b = self._request('GET', '/api/version')
+            self.assertEqual(status, 200)
+
+    def test_buckets_are_independent_per_category(self):
+        # Exhaust the compute bucket (limit 2) with /api/media_info.
+        for _ in range(2):
+            status, _h, _b = self._request('GET', '/api/media_info')
+            self.assertEqual(status, 400)
+        status, _h, _b = self._request('GET', '/api/media_info')
+        self.assertEqual(status, 429)
+        # The stream bucket is untouched: proxy still answers.
+        status, _h, _b = self._request('GET', '/api/proxy')
+        self.assertEqual(status, 400)
+
+    def test_bucket_eviction_caps_tracked_clients(self):
+        limiter = server._RateLimiter(
+            window=60, limits={'stream': 100}, max_buckets=3)
+        for i in range(5):
+            allowed, _retry = limiter.allow(f'10.0.0.{i}', 'stream')
+            self.assertTrue(allowed)
+        self.assertLessEqual(len(limiter._buckets), 3)
 
 
 if __name__ == '__main__':
