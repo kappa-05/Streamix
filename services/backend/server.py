@@ -242,9 +242,9 @@ class HLSStreamManager:
         atexit.register(self.shutdown_all)
 
     def _get_session_lock(self, sid):
-        # Keep lock creation protected by the manager lock, but never hold the
-        # manager lock while waiting for FFmpeg or for a segment to be written.
         with self.lock:
+            if sid not in self.sessions:
+                return None
             lock = self.seg_locks.get(sid)
             if lock is None:
                 lock = threading.RLock()
@@ -260,11 +260,13 @@ class HLSStreamManager:
 
             for sid in session_ids:
                 session_lock = self._get_session_lock(sid)
+                if session_lock is None:
+                    continue
 
-                # Serialize idle cleanup with worker starts and seek restarts.
                 with session_lock:
                     idle_proc = None
                     idle_log = None
+                    expired = False
 
                     with self.lock:
                         data = self.sessions.get(sid)
@@ -273,27 +275,27 @@ class HLSStreamManager:
 
                         now = time.time()
 
-                        # Preserve the existing 10-minute session cleanup.
                         if now - data.get('last_seen', now) > 600:
-                            self._kill_session(sid)
-                            continue
+                            expired = True
+                        else:
+                            proc = data.get('proc')
+                            last_request = data.get(
+                                'last_request_at', data.get('last_seen', now)
+                            )
 
-                        proc = data.get('proc')
-                        last_request = data.get(
-                            'last_request_at', data.get('last_seen', now)
-                        )
+                            if (
+                                proc is not None
+                                and proc.poll() is None
+                                and now - last_request > self.worker_idle_timeout
+                            ):
+                                data['proc'] = None
+                                idle_proc = proc
+                                idle_log = data.get('log_file')
+                                data['log_file'] = None
 
-                        if (
-                            proc is not None
-                            and proc.poll() is None
-                            and now - last_request > self.worker_idle_timeout
-                        ):
-                            # Detach the worker before stopping it so that a
-                            # subsequent request can safely start a new one.
-                            data['proc'] = None
-                            idle_proc = proc
-                            idle_log = data.get('log_file')
-                            data['log_file'] = None
+                    if expired:
+                        self._kill_session(sid)
+                        continue
 
                     if idle_proc is not None:
                         try:
@@ -315,27 +317,49 @@ class HLSStreamManager:
                         print(f'[HLS] Worker inattivo arrestato: {sid}')
 
     def _kill_session(self, sid):
-        data = self.sessions.pop(sid, None)
-        if data:
+        session_lock = self._get_session_lock(sid)
+        if session_lock is None:
+            return
+
+        with session_lock:
+            with self.lock:
+                data = self.sessions.pop(sid, None)
+                self.seg_locks.pop(sid, None)
+
+            if not data:
+                return
+
             proc = data.get('proc')
-            if proc:
+            log_file = data.get('log_file')
+
+            if proc is not None:
                 try:
-                    proc.terminate()
-                    proc.wait(timeout=1)
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=2)
                 except Exception:
                     try:
                         proc.kill()
+                        proc.wait(timeout=2)
                     except Exception:
                         pass
+
+            if log_file:
+                try:
+                    log_file.close()
+                except Exception:
+                    pass
+
             sdir = data.get('dir')
             if sdir and os.path.isdir(sdir):
                 shutil.rmtree(sdir, ignore_errors=True)
-        self.seg_locks.pop(sid, None)
 
     def shutdown_all(self):
         with self.lock:
-            for sid in list(self.sessions.keys()):
-                self._kill_session(sid)
+            session_ids = list(self.sessions.keys())
+
+        for sid in session_ids:
+            self._kill_session(sid)
 
     def probe_stream(self, target_url, hint_duration=0):
         """
@@ -625,12 +649,20 @@ class HLSStreamManager:
         m3u8_bytes = ("\n".join(lines) + "\n").encode('utf-8')
 
         if target_url and sdir:
-            with self._get_session_lock(sid):
+            session_lock = self._get_session_lock(sid)
+            if session_lock is None:
+                return None
+
+            with session_lock:
                 with self.lock:
-                    proc = self.sessions.get(sid, {}).get('proc')
-                    current_audio = self.sessions.get(sid, {}).get('current_audio_track', 0)
-                    current_variant = self.sessions.get(sid, {}).get('current_variant_key')
+                    current = self.sessions.get(sid)
+                    if current is not sess:
+                        return None
+                    proc = current.get('proc')
+                    current_audio = current.get('current_audio_track', 0)
+                    current_variant = current.get('current_variant_key')
                     worker_alive = proc is not None and proc.poll() is None
+
                 if not worker_alive or current_audio != audio_track or current_variant != variant_key:
                     self._ensure_background_worker(
                         sid, target_url, sdir, start_seg=0, audio_track=audio_track
@@ -664,41 +696,52 @@ class HLSStreamManager:
         return ("\n".join(lines) + "\n").encode('utf-8')
 
     def _ensure_background_worker(self, sid, target_url, sdir, start_seg=0, audio_track=0):
-        with self.lock:
-            sess = self.sessions.get(sid)
-            if not sess:
-                return
-            proc = sess.get('proc')
-            cur_start = sess.get('current_start_seg', 0)
-            cur_audio = sess.get('current_audio_track', 0)
-            variant_key = self._get_variant_key(sess, audio_track)
-            cur_variant = sess.get('current_variant_key')
+        session_lock = self._get_session_lock(sid)
+        if session_lock is None:
+            return
 
-            # Reuse a worker only when both the requested position and the full
-            # audio/video rendition match. A force-H.264 retry must never inherit
-            # segments or a process created for the previous rendition.
-            if proc and proc.poll() is None and cur_audio == audio_track and cur_variant == variant_key:
-                if 0 <= (start_seg - cur_start) <= 5:
+        with session_lock:
+            with self.lock:
+                sess = self.sessions.get(sid)
+                if not sess:
                     return
 
-            if proc:
+                proc = sess.get('proc')
+                cur_start = sess.get('current_start_seg', 0)
+                cur_audio = sess.get('current_audio_track', 0)
+                variant_key = self._get_variant_key(sess, audio_track)
+                cur_variant = sess.get('current_variant_key')
+
+                if proc and proc.poll() is None and cur_audio == audio_track and cur_variant == variant_key:
+                    if 0 <= (start_seg - cur_start) <= 5:
+                        return
+
+                old_proc = proc
+                old_log = sess.get('log_file')
+                sess['proc'] = None
+                sess['log_file'] = None
+
+                seg_duration = sess.get('seg_duration', 6.0)
+                audio_tracks = list(sess.get('audio_tracks', []))
+
+            # Stop the previous process without holding the global lock.
+            if old_proc is not None:
                 try:
-                    proc.terminate()
-                    proc.wait(timeout=1)
+                    if old_proc.poll() is None:
+                        old_proc.terminate()
+                        old_proc.wait(timeout=2)
                 except Exception:
                     try:
-                        proc.kill()
+                        old_proc.kill()
+                        old_proc.wait(timeout=2)
                     except Exception:
                         pass
-                sess['proc'] = None
 
-            old_log = sess.get('log_file')
             if old_log:
                 try:
                     old_log.close()
                 except Exception:
                     pass
-                sess['log_file'] = None
 
             ffmpeg_path = find_ffmpeg()
             if not ffmpeg_path:
@@ -708,16 +751,9 @@ class HLSStreamManager:
             clean_env.pop('http_proxy', None)
             clean_env.pop('https_proxy', None)
 
-            seg_duration = sess.get('seg_duration', 6.0)
-            is_hevc = sess.get('is_hevc', False)
-            force_h264 = sess.get('force_h264', False)
-            video_codec = sess.get('video_codec', '')
-
-            # Detect best audio track:
-            # If default audio_track (0) requested, check if an Italian track is available
             target_audio_track = audio_track
             if target_audio_track == 0:
-                for a in sess.get('audio_tracks', []):
+                for a in audio_tracks:
                     l = (a.get('language') or '').lower()
                     t = (a.get('title') or '').lower()
                     if any(k in l or k in t for k in ('ita', 'it', 'italian', 'italiano')):
@@ -737,17 +773,11 @@ class HLSStreamManager:
                     "-reconnect_delay_max", "5",
                     "-probesize", "2097152",
                     "-analyzeduration", "5000000",
-                    # Generate missing presentation timestamps before the streams
-                    # enter the common VOD timeline.
                     "-fflags", "+genpts+discardcorrupt",
                     "-user_agent", "IPTVSmartersPlayer",
                     "-headers", "Accept: */*\r\n",
                 ])
 
-            # Seek before opening the input so FFmpeg can use HTTP range
-            # requests on VOD sources. Output-side seeking forced FFmpeg to read
-            # from the beginning and could leave distant seeks buffering for a
-            # very long time.
             if start_seg > 0:
                 seek_secs = start_seg * seg_duration
                 cmd.extend(["-ss", f"{seek_secs:.2f}"])
@@ -758,11 +788,6 @@ class HLSStreamManager:
                 "-map", f"0:a:{target_audio_track}?" if target_audio_track >= 0 else "0:a?",
             ])
 
-            # VOD HLS is consumed by AVPlayer as independent fMP4 fragments.
-            # Copying H.264 while rebuilding AAC leaves the two streams with
-            # different source clocks (and can retain B-frame DTS/PTS offsets),
-            # which causes persistent A/V drift after playback starts or seeks
-            # on iPhone.  Always encode both streams into one fresh timeline.
             need_video_transcode = True
             if need_video_transcode:
                 if getattr(self, 'has_nvenc', False):
@@ -801,9 +826,6 @@ class HLSStreamManager:
                 "-b:a", "192k",
                 "-ac", "2",
                 "-ar", "48000",
-                # Reset the newly decoded audio clock together with the newly
-                # encoded video clock.  This is deliberately done to both
-                # streams, unlike the previous audio-only first_pts workaround.
                 "-af", "aresample=async=1000,asetpts=PTS-STARTPTS,volume=1.25",
                 "-max_muxing_queue_size", "2048",
                 "-avoid_negative_ts", "make_zero",
@@ -817,11 +839,13 @@ class HLSStreamManager:
                 "-hls_segment_filename", "seg_%04d.m4s",
                 f"internal_{audio_track}_{start_seg}.m3u8"
             ])
+
+            log_f = None
+            new_proc = None
             try:
                 log_p = os.path.join(sdir, "ffmpeg.log")
                 log_f = open(log_p, "ab")
-                sess['log_file'] = log_f
-                sess['proc'] = subprocess.Popen(
+                new_proc = subprocess.Popen(
                     cmd,
                     cwd=sdir,
                     stdin=subprocess.DEVNULL,
@@ -829,10 +853,46 @@ class HLSStreamManager:
                     stderr=log_f,
                     env=clean_env
                 )
-                sess['current_start_seg'] = start_seg
-                sess['current_audio_track'] = audio_track
-                sess['current_variant_key'] = variant_key
+
+                with self.lock:
+                    if self.sessions.get(sid) is not sess:
+                        attach = False
+                    else:
+                        sess['log_file'] = log_f
+                        sess['proc'] = new_proc
+                        sess['current_start_seg'] = start_seg
+                        sess['current_audio_track'] = audio_track
+                        sess['current_variant_key'] = variant_key
+                        attach = True
+
+                if not attach:
+                    try:
+                        new_proc.terminate()
+                        new_proc.wait(timeout=2)
+                    except Exception:
+                        try:
+                            new_proc.kill()
+                            new_proc.wait(timeout=2)
+                        except Exception:
+                            pass
+                    log_f.close()
+
             except Exception as e:
+                if new_proc is not None:
+                    try:
+                        new_proc.terminate()
+                        new_proc.wait(timeout=2)
+                    except Exception:
+                        try:
+                            new_proc.kill()
+                            new_proc.wait(timeout=2)
+                        except Exception:
+                            pass
+                if log_f:
+                    try:
+                        log_f.close()
+                    except Exception:
+                        pass
                 print(f"[Worker Error] {e}")
 
     def get_or_create_segment(self, sid, seg_name, audio_track=0):
@@ -858,9 +918,14 @@ class HLSStreamManager:
             return None
 
         session_lock = self._get_session_lock(sid)
+        if session_lock is None:
+            return None
 
         if seg_name == 'init.mp4':
             with session_lock:
+                with self.lock:
+                    if self.sessions.get(sid) is not sess:
+                        return None
                 if os.path.isfile(seg_path) and os.path.getsize(seg_path) > 0:
                     return seg_path
                 with self.lock:
@@ -891,6 +956,9 @@ class HLSStreamManager:
         # restarts FFmpeg at the requested segment instead of waiting for it to
         # process every segment between the old and new positions.
         with session_lock:
+            with self.lock:
+                if self.sessions.get(sid) is not sess:
+                    return None
             if os.path.isfile(seg_path) and os.path.getsize(seg_path) > 0:
                 return seg_path
             with self.lock:
@@ -937,6 +1005,9 @@ class HLSStreamManager:
 
             if attempt == 0:
                 with session_lock:
+                    with self.lock:
+                        if self.sessions.get(sid) is not sess:
+                            return None
                     if os.path.isfile(seg_path) and os.path.getsize(seg_path) > 0:
                         return seg_path
                     self._ensure_background_worker(
@@ -991,7 +1062,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         origin = self.headers.get('Origin', '').rstrip('/')
         if origin in ALLOWED_ORIGINS:
             self.send_header('Access-Control-Allow-Origin', origin)
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', '*')
         self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
         self.send_header('Content-Type', content_type)
@@ -1002,25 +1073,47 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             return
         self.send_response(200)
         self.end_cors_headers()
+        self.send_header('Content-Length', '0')
         self.end_headers()
 
     def do_HEAD(self):
         if not self._origin_allowed():
             self.send_error(403, 'Origin non autorizzata')
             return
+
         parsed = urllib.parse.urlparse(self.path)
-        if parsed.path == '/api/proxy':
+        path = parsed.path
+
+        if path == '/api/hls/master.m3u8' or path.startswith('/api/hls/'):
+            self.send_response(200)
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+
+            if path.endswith('.m3u8'):
+                ct = 'application/vnd.apple.mpegurl'
+            elif path.endswith('.ts'):
+                ct = 'video/mp2t'
+            else:
+                ct = 'video/mp4'
+
+            self.send_header('Content-Type', ct)
+            self.send_header('Accept-Ranges', 'bytes')
+            self.end_headers()
+            return
+
+        if path == '/api/proxy':
             self.handle_proxy(is_head=True)
             return
-        if parsed.path == '/api/transcode':
+
+        if path == '/api/transcode':
             self.handle_transcode(is_head=True)
             return
-        if parsed.path == '/api/live_transcode':
+
+        if path == '/api/live_transcode':
             self.handle_live_transcode(is_head=True)
             return
+
         super().do_HEAD()
-
-
     def _deny_unsafe_target(self, target_url, is_head=False):
         allowed, reason = _validate_external_http_url(target_url)
         if allowed:
@@ -1088,7 +1181,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     if time.time() - c_time < API_CACHE_TTL:
                         self.send_response(c_status)
                         self.send_header('Access-Control-Allow-Origin', '*')
-                        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
                         self.send_header('Content-Type', c_type)
@@ -1198,7 +1291,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
                         self.send_response(200)
                         self.send_header('Access-Control-Allow-Origin', '*')
-                        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
                         self.send_header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
@@ -1222,7 +1315,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
                 self.send_response(status_code)
                 self.send_header('Access-Control-Allow-Origin', '*')
-                self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', '*')
                 self.send_header('Access-Control-Expose-Headers', '*')
                 self.send_header('Content-Type', content_type)
@@ -1278,7 +1371,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
             self.send_response(status_code)
             self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+            self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', '*')
             self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
             self.send_header('Content-Type', content_type)
@@ -1381,7 +1474,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         rewritten_bytes = rewritten_text.encode('utf-8')
                         self.send_response(200)
                         self.send_header('Access-Control-Allow-Origin', '*')
-                        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
                         self.send_header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
@@ -1395,7 +1488,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         content_type = 'video/mp2t'
                     self.send_response(status_code)
                     self.send_header('Access-Control-Allow-Origin', '*')
-                    self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                    self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                     self.send_header('Access-Control-Allow-Headers', '*')
                     self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
                     self.send_header('Content-Type', content_type)
@@ -1434,7 +1527,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                             pass
                     self.send_response(status_code)
                     self.send_header('Access-Control-Allow-Origin', '*')
-                    self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                    self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                     self.send_header('Access-Control-Allow-Headers', '*')
                     self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
                     self.send_header('Content-Type', content_type)
@@ -1453,7 +1546,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
                 self.send_response(status_code)
                 self.send_header('Access-Control-Allow-Origin', '*')
-                self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+                self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', '*')
                 self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
                 self.send_header('Content-Type', content_type)
@@ -1786,7 +1879,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
         self.send_response(status_code)
         self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
+        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', '*')
         self.send_header('Access-Control-Expose-Headers', 'Content-Type, Content-Length, Accept-Ranges, Content-Range')
         self.send_header('Content-Type', 'video/mp4')
@@ -1952,31 +2045,6 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.end_headers()
             self.wfile.write(b'WEBVTT\n\n')
-
-    def do_HEAD(self):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        if path == '/api/hls/master.m3u8' or path.startswith('/api/hls/'):
-            self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
-            if path.endswith('.m3u8'):
-                ct = 'application/vnd.apple.mpegurl'
-            elif path.endswith('.ts'):
-                ct = 'video/mp2t'
-            else:
-                ct = 'video/mp4'
-            self.send_header('Content-Type', ct)
-            self.send_header('Accept-Ranges', 'bytes')
-            self.end_headers()
-            return
-        if path == '/api/proxy':
-            self.handle_proxy(is_head=True)
-            return
-        if path == '/api/transcode':
-            self.handle_transcode(is_head=True)
-            return
-        super().do_HEAD()
 
     def do_GET(self):
         if not self._origin_allowed():
