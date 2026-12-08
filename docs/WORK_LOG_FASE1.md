@@ -181,3 +181,54 @@ Il ripiego verso la transcodifica esisteva già ma scattava solo su MEDIA_INFO
 - La transcodifica video H.264 via libx264 usa CPU; nessun benchmark fatto.
 - Non verificato con un flusso HEVC reale del fornitore (solo con flussi
   di test generati localmente).
+
+---
+
+## Blocco 3 — CORS: origine validata invece di `*` (2026-12-08)
+
+### Problema
+Molti handler del backend inviavano direttamente
+`Access-Control-Allow-Origin: *` (27 occorrenze: proxy, transcode,
+live_transcode, HLS master/media/segmenti, sottotitoli, HEAD, service
+worker, errori). Un sito qualsiasi poteva così leggere le risposte del
+proxy e dei media. `end_cors_headers` faceva già la cosa giusta
+(rimanda l'Origin solo se in `ALLOWED_ORIGINS`), ma gli handler dati
+non lo usavano.
+
+### Modifiche
+- `services/backend/server.py`
+  - Nuovo helper `_send_allow_origin()`: invia
+    `Access-Control-Allow-Origin` con l'Origin della richiesta solo se
+    è in `ALLOWED_ORIGINS`, altrimenti non invia nulla. Le 27
+    occorrenze di `*` negli handler dati sono state sostituite con
+    questo helper. Richieste senza header Origin (player nativi, curl)
+    continuano a funzionare, senza header ACAO.
+  - Override `send_header` indurito (difesa in profondità): un
+    eventuale `*` futuro viene rimandato come Origin solo se
+    consentito, altrimenti l'header viene omesso del tutto.
+  - Nessuna modifica ad `ALLOWED_ORIGINS` né ai controlli esistenti:
+    `do_GET`/`do_HEAD`/`do_OPTIONS` già rifiutano con 403 le Origin
+    non consentite all'ingresso, e tutti gli handler dati sono
+    raggiungibili solo da lì, quindi non servivano controlli aggiuntivi.
+- `services/backend/tests/test_http_endpoints.py`
+  - 8 nuovi test CORS: Origin consentita rimandata (mai `*`) su
+    `/api/version`, `/api/proxy` (400 e successo), OPTIONS, HEAD HLS,
+    errore sottotitoli; Origin non consentita → 403 senza header ACAO;
+    richiesta senza Origin → funziona e non ha header ACAO.
+
+### Test
+- `python3 -m py_compile services/backend/server.py`: OK.
+- `python3 -m unittest discover -s services/backend/tests -v`: OK,
+  32/32 (24 preesistenti + 8 nuovi CORS).
+- Smoke test live con curl su porta effimera: Origin consentita →
+  200/400 con ACAO uguale all'Origin; Origin non consentita → 403
+  senza ACAO; senza Origin → 200/400 senza ACAO; OPTIONS e HEAD HLS
+  coerenti. Nessun `*` come ACAO in nessuna risposta.
+
+### Limiti
+- `Access-Control-Allow-Headers: *` in `end_cors_headers` e in alcuni
+  handler è rimasto invariato: riguarda gli header ammessi, non
+  l'origine, ed è lo standard per richieste senza credenziali.
+- La lista `ALLOWED_ORIGINS` resta quella configurata via ambiente
+  (default: localhost:8081, localhost:19006, 127.0.0.1:8081): in
+  produzione va impostata con l'origine reale del frontend.

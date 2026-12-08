@@ -1148,11 +1148,27 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         origin = self.headers.get('Origin', '').rstrip('/')
         return not origin or origin in ALLOWED_ORIGINS
 
+    def _send_allow_origin(self):
+        """Send Access-Control-Allow-Origin echoing the request Origin, but
+        only when it is in ALLOWED_ORIGINS. Otherwise send nothing: a
+        wildcard would let any website read proxied/media responses, and
+        requests without Origin (native players, curl) do not need it."""
+        origin = self.headers.get('Origin', '').rstrip('/')
+        if origin in ALLOWED_ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
+
     def send_header(self, keyword, value):
         if keyword.lower() == 'access-control-allow-origin' and value == '*':
             origin = self.headers.get('Origin', '').rstrip('/')
             if origin in ALLOWED_ORIGINS:
                 value = origin
+            else:
+                # Never emit a wildcard: only an explicitly allowed origin
+                # is echoed. Requests without Origin (native players, curl)
+                # do not need the header, and a disallowed Origin must not
+                # receive '*' (defense in depth: do_GET/do_HEAD/do_OPTIONS
+                # already reject disallowed origins with 403).
+                return
         super().send_header(keyword, value)
 
     def end_headers(self):
@@ -1193,7 +1209,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
         if path == '/api/hls/master.m3u8' or path.startswith('/api/hls/'):
             self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
 
             if path.endswith('.m3u8'):
@@ -1289,7 +1305,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     c_time, c_status, c_type, c_body = cached_entry
                     if time.time() - c_time < API_CACHE_TTL:
                         self.send_response(c_status)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
@@ -1417,7 +1433,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         rewritten_bytes = rewritten_text.encode('utf-8')
 
                         self.send_response(200)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
@@ -1440,7 +1456,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     _api_cache_put(target_url, (time.time(), status_code, content_type, body_bytes))
 
                 self.send_response(status_code)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', '*')
                 self.send_header('Access-Control-Expose-Headers', '*')
@@ -1496,7 +1512,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     is_synthesized_range = False
 
             self.send_response(status_code)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', '*')
             self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
@@ -1610,7 +1626,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         rewritten_text = rewrite_m3u8(text, actual_url)
                         rewritten_bytes = rewritten_text.encode('utf-8')
                         self.send_response(200)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Access-Control-Allow-Headers', '*')
                         self.send_header('Access-Control-Expose-Headers', '*')
@@ -1624,7 +1640,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     if is_ts_binary:
                         content_type = 'video/mp2t'
                     self.send_response(status_code)
-                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self._send_allow_origin()
                     self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                     self.send_header('Access-Control-Allow-Headers', '*')
                     self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
@@ -1663,7 +1679,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         except Exception:
                             pass
                     self.send_response(status_code)
-                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self._send_allow_origin()
                     self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                     self.send_header('Access-Control-Allow-Headers', '*')
                     self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
@@ -1682,7 +1698,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                         content_type = 'video/mp4'
 
                 self.send_response(status_code)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                 self.send_header('Access-Control-Allow-Headers', '*')
                 self.send_header('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type')
@@ -1715,7 +1731,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 }
                 err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(client_status)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
@@ -1725,7 +1741,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 err_body = {"error": f"Impossibile raggiungere il server IPTV: {str(e.reason)}", "code": 504}
                 err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(504)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
@@ -1735,7 +1751,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 err_body = {"error": f"Errore Proxy: {str(e)}", "code": 500}
                 err_bytes = json.dumps(err_body).encode('utf-8')
                 self.send_response(500)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(err_bytes)))
                 self.end_headers()
@@ -1854,7 +1870,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
             self.close_connection = True
             self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', '*')
             self.send_header('Access-Control-Expose-Headers', 'Content-Type')
@@ -2043,7 +2059,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 r_end = None
 
         self.send_response(status_code)
-        self.send_header('Access-Control-Allow-Origin', '*')
+        self._send_allow_origin()
         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', '*')
         self.send_header('Access-Control-Expose-Headers', 'Content-Type, Content-Length, Accept-Ranges, Content-Range')
@@ -2161,7 +2177,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         except (ValueError, TypeError):
             body = b'WEBVTT\n\n'
             self.send_response(400)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
@@ -2170,7 +2186,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         if not target_url:
             body = b'WEBVTT\n\n'
             self.send_response(400)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
@@ -2187,7 +2203,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         if not ffmpeg_path:
             body = b'WEBVTT\n\n'
             self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
@@ -2214,7 +2230,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
             res = subprocess.run(cmd, capture_output=True, timeout=12.0, env=clean_env)
             vtt_data = res.stdout if (res.stdout and res.stdout.startswith(b'WEBVTT')) else b'WEBVTT\n\n'
             self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.send_header('Content-Length', str(len(vtt_data)))
@@ -2224,7 +2240,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
         except Exception:
             body = b'WEBVTT\n\n'
             self.send_response(200)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Content-Type', 'text/vtt; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
@@ -2273,7 +2289,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 if '.m3u8' in target_url.lower():
                     self.send_response(302)
                     self.send_header('Location', backend_url(f'/api/proxy?url={urllib.parse.quote(target_url, safe="")}'))
-                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self._send_allow_origin()
                     self.end_headers()
                     return
 
@@ -2295,7 +2311,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 )
 
                 self.send_response(200)
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self._send_allow_origin()
                 self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                 self.send_header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
                 self.send_header('Content-Length', str(len(m3u8_bytes)))
@@ -2321,7 +2337,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     media_bytes = HLS_STREAM_MGR.get_vod_media_m3u8(sid, audio_track=audio_track)
                     if media_bytes:
                         self.send_response(200)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
                         self.send_header('Content-Length', str(len(media_bytes)))
@@ -2339,7 +2355,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     sub_bytes = HLS_STREAM_MGR.get_subs_m3u8(sid, track_index=t_idx)
                     if sub_bytes:
                         self.send_response(200)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         self.send_header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
                         self.send_header('Content-Length', str(len(sub_bytes)))
@@ -2354,7 +2370,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     try:
                         file_size = os.path.getsize(seg_path)
                         self.send_response(200)
-                        self.send_header('Access-Control-Allow-Origin', '*')
+                        self._send_allow_origin()
                         self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
                         ct = 'video/mp2t' if res_name.endswith('.ts') else 'video/mp4'
                         self.send_header('Content-Type', ct)
@@ -2377,7 +2393,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                 else:
                     body = b'Segment generation in progress or failed'
                     self.send_response(503)
-                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self._send_allow_origin()
                     self.send_header('Content-Type', 'text/plain')
                     self.send_header('Content-Length', str(len(body)))
                     self.end_headers()
@@ -2385,7 +2401,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     return
 
             self.send_response(404)
-            self.send_header('Access-Control-Allow-Origin', '*')
+            self._send_allow_origin()
             self.send_header('Content-Length', '0')
             self.end_headers()
             return
@@ -2475,7 +2491,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
                     with open(sw_candidate, 'rb') as swf:
                         sw_bytes = swf.read()
                     self.send_response(200)
-                    self.send_header('Access-Control-Allow-Origin', '*')
+                    self._send_allow_origin()
                     self.send_header('Content-Type', 'application/javascript; charset=utf-8')
                     self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
                     self.send_header('Content-Length', str(len(sw_bytes)))

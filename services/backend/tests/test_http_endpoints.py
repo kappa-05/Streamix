@@ -180,6 +180,77 @@ class HttpEndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers.get('Content-Length'), '0')
 
+    # -- CORS: validated origin only, never a wildcard ------------------
+    ALLOWED_ORIGIN = 'http://localhost:8081'
+    DISALLOWED_ORIGIN = 'https://evil.example'
+
+    def test_allowed_origin_is_echoed_not_wildcard(self):
+        status, headers, _body = self._request(
+            'GET', '/api/version', {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+        status, headers, _body = self._request(
+            'GET', '/api/proxy', {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 400)
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+
+    def test_proxy_success_echoes_allowed_origin(self):
+        status, headers, body = self._request(
+            'GET', self._proxy_url(f'http://127.0.0.1:{self.port_a}/ok.json'),
+            {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {'ok': True})
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+
+    def test_disallowed_origin_gets_403_without_cors_header(self):
+        paths = [
+            ('GET', '/api/version'),
+            ('OPTIONS', '/api/proxy'),
+            ('GET', self._proxy_url(f'http://127.0.0.1:{self.port_a}/ok.json')),
+        ]
+        for method, path in paths:
+            status, headers, _body = self._request(
+                method, path, {'Origin': self.DISALLOWED_ORIGIN})
+            self.assertEqual(status, 403, f'{method} {path}')
+            self.assertNotIn('Access-Control-Allow-Origin', headers)
+
+    def test_request_without_origin_works_and_has_no_wildcard(self):
+        for path, expected in (('/api/version', 200), ('/api/proxy', 400)):
+            status, headers, _body = self._request('GET', path)
+            self.assertEqual(status, expected, path)
+            self.assertNotIn('Access-Control-Allow-Origin', headers)
+        status, headers, body = self._request(
+            'GET', self._proxy_url(f'http://127.0.0.1:{self.port_a}/ok.json'))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {'ok': True})
+        self.assertNotIn('Access-Control-Allow-Origin', headers)
+
+    def test_options_allowed_origin_echoed(self):
+        status, headers, _body = self._request(
+            'OPTIONS', '/api/proxy', {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+
+    def test_head_hls_echoes_allowed_origin_not_wildcard(self):
+        status, headers, _body = self._request(
+            'HEAD', '/api/hls/master.m3u8', {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+
+    def test_head_hls_without_origin_has_no_wildcard(self):
+        status, headers, _body = self._request('HEAD', '/api/hls/master.m3u8')
+        self.assertEqual(status, 200)
+        self.assertNotIn('Access-Control-Allow-Origin', headers)
+
+    def test_subtitles_error_echoes_allowed_origin(self):
+        target = f'http://127.0.0.1:{self.port_a}/video.mp4'
+        status, headers, body = self._request(
+            'GET', '/api/subtitles?url=' + urllib.parse.quote(target, safe='')
+            + '&track_index=abc', {'Origin': self.ALLOWED_ORIGIN})
+        self.assertEqual(status, 400)
+        self.assertTrue(body.startswith(b'WEBVTT'))
+        self.assertEqual(headers.get('Access-Control-Allow-Origin'), self.ALLOWED_ORIGIN)
+
     def test_proxy_missing_url_returns_400_with_content_length(self):
         status, headers, body = self._request('GET', '/api/proxy')
         self.assertEqual(status, 400)
