@@ -9,10 +9,13 @@ private address would be in production.
 
 Run with:  python3 -m unittest discover -s services/backend/tests -v
 """
+import contextlib
 import http.client
 import http.server
+import io
 import json
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -93,6 +96,20 @@ class _FakeClient:
 
     def get(self, url, **kwargs):
         self.calls.append(url)
+        return self.responses.pop(0)
+
+
+class _RecordingClient:
+    """Like _FakeClient, but also records the kwargs of every get() call."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+        self.kwargs = []
+
+    def get(self, url, **kwargs):
+        self.calls.append(url)
+        self.kwargs.append(kwargs)
         return self.responses.pop(0)
 
 
@@ -297,6 +314,68 @@ class HttpEndpointTests(unittest.TestCase):
         self.assertIsNone(resp)
         self.assertIsNotNone(reason)
         self.assertEqual(self.upstream_b.hits.get('/secret.json', 0), 0)
+
+    # -- TLS verification (Blocco 4) --------------------------------------
+    def test_parse_insecure_tls_accepts_only_explicit_truthy_values(self):
+        self.assertTrue(server._parse_insecure_tls('1'))
+        self.assertTrue(server._parse_insecure_tls('true'))
+        self.assertTrue(server._parse_insecure_tls('YES'))
+        self.assertTrue(server._parse_insecure_tls(' on '))
+        self.assertFalse(server._parse_insecure_tls(''))
+        self.assertFalse(server._parse_insecure_tls('0'))
+        self.assertFalse(server._parse_insecure_tls('false'))
+        self.assertFalse(server._parse_insecure_tls(None))
+
+    def test_tls_verify_is_true_by_default(self):
+        self.assertFalse(server.INSECURE_TLS)
+        self.assertTrue(server._tls_verify())
+
+    def test_fetch_requests_validated_verifies_tls_by_default(self):
+        client = _RecordingClient([_FakeResponse(200)])
+        resp, reason = server._fetch_requests_validated(
+            client, f'http://127.0.0.1:{self.port_a}/ok.json', {})
+        self.assertIsNone(reason)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(client.kwargs), 1)
+        self.assertIs(client.kwargs[0].get('verify'), True)
+
+    def test_fetch_requests_validated_insecure_opt_out(self):
+        original = server.INSECURE_TLS
+        server.INSECURE_TLS = True
+        try:
+            self.assertFalse(server._tls_verify())
+            client = _RecordingClient([_FakeResponse(200)])
+            with contextlib.redirect_stderr(io.StringIO()):
+                resp, reason = server._fetch_requests_validated(
+                    client, f'http://127.0.0.1:{self.port_a}/ok.json', {})
+            self.assertIsNone(reason)
+            self.assertEqual(resp.status_code, 200)
+            self.assertIs(client.kwargs[0].get('verify'), False)
+        finally:
+            server.INSECURE_TLS = original
+
+    def test_build_tls_context_verified_by_default(self):
+        ctx = server._build_tls_context(False)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_build_tls_context_unverified_only_with_opt_out(self):
+        ctx = server._build_tls_context(True)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_NONE)
+        self.assertFalse(ctx.check_hostname)
+
+    def test_default_ssl_context_verifies(self):
+        self.assertEqual(server.SSL_CONTEXT.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(server.SSL_CONTEXT.check_hostname)
+
+    def test_urllib_openers_use_verified_context(self):
+        for opener in (server.NO_PROXY_OPENER, server._NO_REDIRECT_OPENER):
+            contexts = [
+                getattr(handler, '_context', None)
+                for handler in opener.handlers
+                if hasattr(handler, '_context')
+            ]
+            self.assertEqual(contexts, [server.SSL_CONTEXT])
 
     # -- subtitles --------------------------------------------------------
     def test_subtitles_invalid_track_index_returns_400(self):

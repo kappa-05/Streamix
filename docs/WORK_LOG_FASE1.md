@@ -232,3 +232,67 @@ non lo usavano.
 - La lista `ALLOWED_ORIGINS` resta quella configurata via ambiente
   (default: localhost:8081, localhost:19006, 127.0.0.1:8081): in
   produzione va impostata con l'origine reale del frontend.
+
+## Blocco 4 — Verifica TLS riattivata (2026-12-08)
+
+### Problema
+Il backend disabilitava la verifica TLS in ogni richiesta HTTPS in
+uscita (`verify=False` in `services/backend/server.py` righe 112 e 134
+e contesto SSL non verificato per il fallback urllib): il proxy
+accettava qualsiasi certificato, anche falso o scaduto, esponendosi a
+man-in-the-middle quando scarica playlist, segmenti e API dai provider
+IPTV.
+
+### Modifiche
+- `services/backend/server.py`
+  - Nuovo flag `INSECURE_TLS`, letto da `STREAMIX_INSECURE_TLS`
+    (valori veri: `1`, `true`, `yes`, `on`; default sicuro: verifica
+    attiva).
+  - Nuovo helper `_build_tls_context(insecure)`: di default
+    `ssl.create_default_context()` (verifica + hostname); contesto
+    non verificato solo con l'opt-out esplicito. Il contesto è usato
+    da `NO_PROXY_OPENER` e `_NO_REDIRECT_OPENER` (fallback urllib).
+  - `_fetch_requests_validated` ora passa `verify=_tls_verify()` (True
+    di default) invece di `verify=False` in entrambe le chiamate.
+  - `urllib3.disable_warnings(InsecureRequestWarning)` ora avviene
+    solo quando l'opt-out è attivo; di default il warning resta
+    visibile.
+  - Warning ben visibile quando l'opt-out è attivo: all'import del
+    modulo (stderr, con flush), nel banner di `run_server()` e a ogni
+    uso in `_fetch_requests_validated` e `_urllib_open_validated`.
+  - `SSL_UNVERIFIED_CTX` rimosso; nessun `verify=False` rimasto nel
+    file (l'unico `_create_unverified_context()` è dentro
+    `_build_tls_context`, dietro il flag).
+- `services/backend/.env.example`: documentata
+  `STREAMIX_INSECURE_TLS` (commentata: default sicuro).
+- `services/backend/tests/test_http_endpoints.py`
+  - 8 nuovi test TLS: parsing del flag, `_tls_verify()` di default,
+    `verify=True` passato al client di default e `verify=False` con
+    opt-out, contesto verificato di default e non verificato solo con
+    opt-out, `SSL_CONTEXT` di default verificato, opener urllib che
+    usano il contesto verificato.
+
+### Opt-out
+`STREAMIX_INSECURE_TLS=1` disabilita la verifica dei certificati per
+le richieste in uscita del proxy. Da usare solo con provider di cui ci
+si fida e con certificati rotti/autofirmati; mai in produzione senza
+valutazione del rischio. Il default (variabile assente) resta sicuro.
+
+### Test
+- `python3 -m py_compile services/backend/server.py`: OK.
+- `python3 -m unittest discover -s services/backend/tests -v`: OK,
+  40/40 (32 preesistenti + 8 nuovi TLS).
+- Smoke test live con curl su porta effimera: `/api/version` → 200,
+  `/api/proxy` senza url → 400; nessun warning TLS all'avvio di
+  default. Con `STREAMIX_INSECURE_TLS=1`: warning visibile
+  all'import e nel banner di avvio, `/api/version` → 200,
+  `/api/proxy` senza url → 400.
+- Warning per-uso verificato direttamente: una chiamata a
+  `_fetch_requests_validated` con opt-out attivo emette il warning.
+
+### Limiti
+- FFmpeg/FFprobe (sottoprocessi per transcode e probe) verificano i
+  certificati con i loro default e non sono toccati da questo blocco.
+- Il contesto TLS degli opener urllib è fissato all'import: cambiare
+  `STREAMIX_INSECURE_TLS` richiede il riavvio del backend (come per
+  le altre variabili d'ambiente lette all'avvio).

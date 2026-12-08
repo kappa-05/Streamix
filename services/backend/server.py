@@ -31,14 +31,59 @@ import ipaddress
 import itertools
 import secrets
 
-# Unverified SSL context to prevent certificate validation errors on IPTV servers
-SSL_UNVERIFIED_CTX = ssl._create_unverified_context()
+def _parse_insecure_tls(value):
+    """Parse STREAMIX_INSECURE_TLS: only explicit truthy values opt out."""
+    return str(value or '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+# TLS certificate verification is ON by default for every outbound HTTPS
+# request (proxy, HLS, subtitles). Some IPTV providers use broken or
+# self-signed certificates: set STREAMIX_INSECURE_TLS=1 ONLY if you trust
+# the provider's network, to skip verification. Skipping verification
+# exposes the proxy to man-in-the-middle attacks and must never be the
+# default. See docs/WORK_LOG_FASE1.md (Blocco 4).
+INSECURE_TLS = _parse_insecure_tls(os.environ.get('STREAMIX_INSECURE_TLS', ''))
+
+
+def _build_tls_context(insecure):
+    """TLS context for outbound HTTPS: verified by default, unverified
+    only with the explicit STREAMIX_INSECURE_TLS=1 opt-out."""
+    if insecure:
+        return ssl._create_unverified_context()
+    return ssl.create_default_context()
+
+
+def _tls_verify():
+    """`verify` value for requests: True by default, False only with the
+    explicit STREAMIX_INSECURE_TLS=1 opt-out."""
+    return not INSECURE_TLS
+
+
+def _warn_insecure_tls():
+    """Visible warning emitted whenever an outbound request skips TLS
+    verification (STREAMIX_INSECURE_TLS=1 is active)."""
+    print(
+        'WARNING: TLS verification DISABLED (STREAMIX_INSECURE_TLS=1): '
+        'outbound HTTPS is vulnerable to man-in-the-middle attacks.',
+        file=sys.stderr, flush=True,
+    )
+
+
+if INSECURE_TLS:
+    print(
+        'WARNING: STREAMIX_INSECURE_TLS=1: TLS certificate verification is '
+        'DISABLED for outbound proxy/HLS requests. Use only with providers '
+        'you trust; unset the variable to restore verification.',
+        file=sys.stderr, flush=True,
+    )
+
+SSL_CONTEXT = _build_tls_context(INSECURE_TLS)
 
 # Opener with empty ProxyHandler to explicitly bypass Windows registry / system / env proxies
 # preventing HTTP 407 Proxy Authentication Required errors
 NO_PROXY_OPENER = urllib.request.build_opener(
     urllib.request.ProxyHandler({}),
-    urllib.request.HTTPSHandler(context=SSL_UNVERIFIED_CTX)
+    urllib.request.HTTPSHandler(context=SSL_CONTEXT)
 )
 
 # Persistent connection pool for high-speed API & proxy requests
@@ -46,7 +91,10 @@ try:
     import requests
     import requests.adapters
     import urllib3
-    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    if INSECURE_TLS:
+        # Silence the warning only when the user explicitly opted out;
+        # with verification on (default) it must stay visible.
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     GLOBAL_SESSION = requests.Session()
     _adapter = requests.adapters.HTTPAdapter(pool_connections=60, pool_maxsize=60, max_retries=1)
     GLOBAL_SESSION.mount("http://", _adapter)
@@ -79,7 +127,7 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 _NO_REDIRECT_OPENER = urllib.request.build_opener(
     urllib.request.ProxyHandler({}),
-    urllib.request.HTTPSHandler(context=SSL_UNVERIFIED_CTX),
+    urllib.request.HTTPSHandler(context=SSL_CONTEXT),
     _NoRedirectHandler(),
 )
 
@@ -102,6 +150,8 @@ def _fetch_requests_validated(http_client, url, headers, timeout=20):
     Returns (response, None) on success, or (None, reason) when a redirect
     target is not allowed. The final response is left open for streaming.
     """
+    if INSECURE_TLS:
+        _warn_insecure_tls()
     current_url = url
     for _ in range(MAX_REDIRECTS + 1):
         resp = http_client.get(
@@ -109,7 +159,7 @@ def _fetch_requests_validated(http_client, url, headers, timeout=20):
             headers=headers,
             stream=True,
             timeout=timeout,
-            verify=False,
+            verify=_tls_verify(),
             allow_redirects=False,
         )
         if resp.status_code not in _REDIRECT_CODES:
@@ -131,7 +181,7 @@ def _fetch_requests_validated(http_client, url, headers, timeout=20):
         headers=headers,
         stream=True,
         timeout=timeout,
-        verify=False,
+        verify=_tls_verify(),
         allow_redirects=False,
     )
     return resp, None
@@ -144,6 +194,8 @@ def _urllib_open_validated(url, headers, timeout=30):
     target is not allowed. Non-redirect HTTPError values are re-raised so
     the existing fallback error handling keeps working.
     """
+    if INSECURE_TLS:
+        _warn_insecure_tls()
     current_url = url
     for _ in range(MAX_REDIRECTS + 1):
         req = urllib.request.Request(current_url, headers=headers)
@@ -2552,6 +2604,9 @@ def run_server():
         print(f">> Browser PC: http://localhost:{PORT}")
         print(f">> Smartphone / Tablet (stesso Wi-Fi): http://{local_ip}:{PORT}")
         print(f">> Proxy CORS: http://localhost:{PORT}/api/proxy?url=...")
+        if INSECURE_TLS:
+            print(">> ATTENZIONE: verifica TLS DISATTIVATA (STREAMIX_INSECURE_TLS=1):", flush=True)
+            print(">> il proxy accetta qualsiasi certificato (rischio man-in-the-middle).", flush=True)
         print("=" * 60)
         httpd.serve_forever()
     except OSError as e:
