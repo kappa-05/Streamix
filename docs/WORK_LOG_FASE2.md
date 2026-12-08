@@ -161,3 +161,86 @@ fisso ("Impossibile caricare i contenuti…").
   del titolo in quel caso contiene il messaggio dell'egress della sandbox,
   ma la struttura verificata (titolo solo, nessuna riga di dettaglio) è
   quella del codice.
+
+## Blocco 3 — ErrorBoundary + boot probe
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Problema:** il frontend non aveva nessun ErrorBoundary né boot probe: zero
+occorrenze di `ErrorBoundary`/`componentDidCatch` in `src/`, `App.tsx`,
+`index.ts`. `web/index.html` aveva solo `<noscript>` e `#root` vuoto: se il
+bundle o React si rompevano all'avvio, schermata nera muta senza errore.
+È il problema visto nella preview del 2026-12-08 (diagnosi di allora:
+servono boot probe + ErrorBoundary).
+
+**Cosa cambia:**
+- Nuovo `apps/frontend/src/components/ErrorBoundary.tsx`: class component
+  con `getDerivedStateFromError`/`componentDidCatch`, fallback con logo,
+  titolo "Qualcosa è andato storto", dettaglio dell'errore (nome + messaggio,
+  max 6 righe, senza stack) e pulsante "Ricarica" (`window.location.reload()`
+  su Web; su nativo azzera lo stato e rimonta i figli). Stile con i colori
+  del theme Streamix, nessun redesign.
+- `apps/frontend/App.tsx`: `App` ora è interna; il default export è
+  `AppWithErrorBoundary`, che avvolge l'intera app (splash di boot incluso).
+- Nuovo template `apps/frontend/public/index.html` con boot probe: div
+  `#boot-error` nascosto + script inline. Se `#root` resta vuota oltre 10 s,
+  mostra "L'app non si è avviata — controlla la connessione e ricarica la
+  pagina" con pulsante Ricarica. Un `MutationObserver` nasconde il messaggio
+  e cancella il timer appena React si monta (anche se monta dopo i 10 s).
+- `apps/frontend/app.json`: `expo.web.lang` impostato a `"it"` (il template
+  usa il segnaposto di lingua di Expo).
+
+**Meccanismo Expo (verificato nel codice di Expo 58):** l'export NON usa
+`web/index.html` — `createTemplateHtmlFromExpoConfigAsync` legge il template
+da `public/index.html` (`getTemplateIndexHtmlAsync`, con fallback al template
+interno di `@expo/cli`). `web/index.html` è rimasto invariato. Attenzione:
+il template viene elaborato con `String.replace` alla prima occorrenza per
+i segnaposto di lingua/titolo e per i tag di chiusura head/body: il commento
+in testa a `public/index.html` NON deve contenere quei segnaposto né quei tag
+letterali, altrimenti lo script del bundle finirebbe dentro il commento e
+l'app non si caricherebbe (capitato durante lo sviluppo, corretto e
+ri-verificato con export pulito).
+
+**File modificati:**
+- `apps/frontend/src/components/ErrorBoundary.tsx` (nuovo)
+- `apps/frontend/App.tsx`
+- `apps/frontend/public/index.html` (nuovo)
+- `apps/frontend/app.json`
+
+**Test / verifiche:**
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK; `dist/index.html`
+  contiene il probe, `lang="it"`, titolo Streamix e lo script del bundle
+  prima di `</body>`.
+- Verifica headless (Chromium headless-shell 159 via CDP, script
+  `/tmp/fase2-b3/cdp-test.mjs`, export servito su :8903, screenshot in
+  `/tmp/fase2-b3/`):
+  - (A) avvio normale → login visibile, probe nascosto, 0 errori console;
+  - (B) errore di rendering forzato (`?__forceError=1`, trigger temporaneo
+    in `App.tsx`, rimosso dopo la verifica e confermato assente da sorgenti
+    e bundle) → fallback ErrorBoundary visibile con dettaglio e pulsante
+    Ricarica; il probe resta nascosto (React si è montato);
+  - (C) bundle rimosso (copia di `dist` in `/tmp` senza script del bundle,
+    servita su :8904) → dopo 10 s il probe è visibile con messaggio e
+    pulsante Ricarica, `#root` vuota.
+  Screenshot verificati visivamente (`B-force-error.png`,
+  `C-no-bundle.png`).
+
+**Limiti noti:**
+- La schermata nera può ancora verificarsi se: il browser non esegue
+  JavaScript inline (es. CSP che blocca gli script inline — oggi nessuna
+  CSP è configurata); l'HTML stesso non arriva (server giù / DNS); il
+  rendering si blocca dopo il mount in un punto fuori da React (es. service
+  worker difettoso che serve un `index.html` vecchio in cache — la PWA
+  usa `sw.js`, da tenere d'occhio).
+- L'ErrorBoundary non intercetta errori fuori dal render React (es. errori
+  in event handler non gestiti, promise rifiutate, errori del bundle prima
+  che React si monti): per questi ultimi c'è il boot probe, ma un errore
+  JavaScript a runtime dopo il mount che non passa dal render resta
+  invisibile (solo in console).
+- Il probe attende 10 s fissi: su connessioni molto lente l'app potrebbe
+  mostrare il messaggio per un attimo e poi montare (l'observer lo nasconde
+  appena React si monta).
+- Su nativo il pulsante "Ricarica" dell'ErrorBoundary non ricarica la
+  pagina ma rimonta i figli: non testato su dispositivo fisico (nativo
+  fuori ambito di questo blocco).

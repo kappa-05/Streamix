@@ -35,13 +35,14 @@ import { MobileApp } from './src/mobile/MobileApp';
 
 // Global Shared Modals
 import { LoginModal } from './src/components/LoginModal';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ContentDetailsScreen } from './src/components/ContentDetailsScreen';
 import { UniversalVideoPlayer } from './src/components/UniversalVideoPlayer';
 import { EpgModal } from './src/components/EpgModal';
 import { PwaInstallModal } from './src/components/PwaInstallModal';
 import { PwaInstallService } from './src/services/pwa';
 
-export default function App() {
+function App() {
   const { width } = useWindowDimensions();
 
   // Device Mode: 'auto' | 'mobile' | 'desktop'
@@ -839,6 +840,17 @@ export default function App() {
         onInstallNative={() => PwaInstallService.promptInstall()}
       />
     </SafeAreaView>
+  );
+}
+
+// L'ErrorBoundary avvolge l'intera app: un errore di rendering in una
+// schermata mostra il fallback con pulsante di ricarica invece di
+// lasciare la pagina nera (su Web) o l'app bloccata.
+export default function AppWithErrorBoundary() {
+  return (
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   );
 }
 

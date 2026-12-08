@@ -20,7 +20,8 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "lang": "it"
     },
     "platforms": [
       "ios",
