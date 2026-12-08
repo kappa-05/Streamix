@@ -22,12 +22,19 @@ interface LoginModalProps {
   visible: boolean;
   onClose: () => void;
   onLoginSuccess: (account: Account) => void;
+  /**
+   * Se false la modale non si può chiudere (niente X, niente back):
+   * va usata quando non c'è ancora un account, così l'app non resta
+   * mai in un guscio vuoto. Default true.
+   */
+  canClose?: boolean;
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({
   visible,
   onClose,
-  onLoginSuccess
+  onLoginSuccess,
+  canClose = true
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 600;
@@ -124,12 +131,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   if (!visible) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => { if (canClose) onClose(); }}>
       <View style={styles.backdrop}>
         <View style={[styles.card, isMobile && styles.cardMobile]}>
-          <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-            <Ionicons name="close" size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
+          {canClose && (
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Chiudi">
+              <Ionicons name="close" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          )}
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {/* Header */}

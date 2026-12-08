@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
+  ActivityIndicator,
+  Image,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -86,6 +88,10 @@ export default function App() {
   const [account, setAccount] = useState<Account | null>(null);
   const [loginModalVisible, setLoginModalVisible] = useState(false);
 
+  // Boot gate: il primo render avviene solo dopo che initApp ha completato,
+  // così non si vede mai il guscio vuoto prima che compaia la login.
+  const [booted, setBooted] = useState(false);
+
   // Navigation State
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -164,6 +170,8 @@ export default function App() {
     } catch (e) {
       console.error('Init error:', e);
       setLoginModalVisible(true);
+    } finally {
+      setBooted(true);
     }
   };
 
@@ -622,6 +630,25 @@ export default function App() {
     }
   }, []);
 
+  // Boot gate: finché initApp non ha completato si mostra solo lo splash
+  // con il logo, mai la shell dell'app (che senza account sarebbe vuota).
+  if (!booted) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar style="light" />
+        <View style={styles.bootSplash}>
+          <Image
+            source={require('./assets/iptv-player-logo.png')}
+            style={styles.bootLogo}
+            resizeMode="contain"
+            accessibilityLabel="Streamix"
+          />
+          <ActivityIndicator size="small" color={colors.primary} style={styles.bootSpinner} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar style="light" />
@@ -799,6 +826,7 @@ export default function App() {
         visible={loginModalVisible}
         onClose={() => setLoginModalVisible(false)}
         onLoginSuccess={handleLoginSuccess}
+        canClose={account !== null}
       />
 
       <PwaInstallModal
@@ -817,5 +845,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     width: '100%',
     height: '100%'
+  },
+  bootSplash: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  bootLogo: {
+    width: 220,
+    height: 66
+  },
+  bootSpinner: {
+    marginTop: 24
   }
 });
