@@ -26,6 +26,7 @@ import {
 } from './src/types';
 import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
+import { loadFullLiveCatalog } from './src/services/liveCatalog';
 import { EPGService } from './src/services/epgService';
 import { NewContentService } from './src/services/NewContentService';
 
@@ -118,6 +119,13 @@ function App() {
   const contentRequestId = useRef(0);
   const homeRequestId = useRef(0);
 
+  // Catalogo live completo ('all') per ricerca ed EPG: viene caricato in
+  // background dopo il boot, una sola volta per account. `liveFullRequestId`
+  // invalida un caricamento in corso quando il tab Live carica 'all' da sé
+  // o quando cambia account (login/logout).
+  const liveFullCatalogAccountId = useRef<string | null>(null);
+  const liveFullCatalogRequestId = useRef(0);
+
   // Modals & Playback State
   const [playingStream, setPlayingStream] = useState<PlayingStream | null>(null);
   const [selectedSeries, setSelectedSeries] = useState<SeriesItem | null>(null);
@@ -165,6 +173,10 @@ function App() {
         loadHistory(current.id);
         loadCategoriesAndStreams(current, 'live');
         loadHomeCatalog(current);
+        // Il catalogo live completo serve alla ricerca e all'EPG: viene
+        // caricato in background senza bloccare il primo render (la
+        // ricerca resta usabile sul catalogo parziale finché non arriva).
+        loadFullLiveCatalogInBackground(current);
       } else {
         setLoginModalVisible(true);
       }
@@ -291,6 +303,14 @@ function App() {
         if (targetCatId === 'all' || liveChannels.length === 0) {
           setLiveChannels(streamList as LiveStream[]);
         }
+        if (targetCatId === 'all') {
+          // Il catalogo completo è già caricato (tab Live o EPG): il
+          // caricamento in background per la ricerca non deve ripartire
+          // né duplicare la richiesta. Invalida anche un eventuale
+          // caricamento in corso, che al completamento non farà nulla.
+          liveFullCatalogAccountId.current = targetAccount.id;
+          liveFullCatalogRequestId.current++;
+        }
       }
     } catch (e: any) {
       console.warn('Failed to load data:', e.message);
@@ -306,6 +326,31 @@ function App() {
       }
     }
   };
+
+  // Carica in background il catalogo live completo ('all') per la ricerca
+  // e l'EPG, senza bloccare il primo render. Una sola volta per account:
+  // se il tab Live ha già caricato 'all', o se un caricamento è già
+  // avvenuto, non riparte. Se fallisce, la ricerca continua sul catalogo
+  // parziale (degrado graduale, nessun errore visibile). Rispetta la cache
+  // (TTL 6 h): se il catalogo completo è già in cache, lo usa senza
+  // rifare la richiesta.
+  const loadFullLiveCatalogInBackground = useCallback(async (targetAccount: Account) => {
+    if (liveFullCatalogAccountId.current === targetAccount.id) return;
+    const requestId = ++liveFullCatalogRequestId.current;
+    const full = await loadFullLiveCatalog(targetAccount, {
+      getCachedStreams: StorageService.getCachedStreams,
+      getStreams: (acc) => XtreamAPI.getStreams(acc, 'live'),
+      cacheStreams: StorageService.cacheStreams,
+    });
+    // Nel frattempo l'utente può aver cambiato account o aperto il tab
+    // Live: in quel caso il catalogo completo è già a posto e questo
+    // risultato tardivo non deve sovrascrivere nulla.
+    if (requestId !== liveFullCatalogRequestId.current) return;
+    if (full && full.length > 0) {
+      setLiveChannels(full);
+      liveFullCatalogAccountId.current = targetAccount.id;
+    }
+  }, []);
 
   const handleGlobalSearchChange = (value: string) => {
     setSearchQuery(value);
@@ -353,12 +398,17 @@ function App() {
     if (!account) return;
     setRefreshing(true);
     await StorageService.clearCache(account.id);
+    // La cache 'all' è stata svuotata: il catalogo live completo va
+    // ricaricato in background dopo il refresh, altrimenti la ricerca
+    // resterebbe sul catalogo parziale.
+    liveFullCatalogAccountId.current = null;
     const targetTab = activeTab === 'epg' || activeTab === 'home' || activeTab === 'search' || activeTab === 'settings' ? 'live' : activeTab;
     await Promise.all([
       loadCategoriesAndStreams(account, targetTab, selectedCategoryId, true),
       loadHomeCatalog(account, true),
       loadFavorites(account.id)
     ]);
+    loadFullLiveCatalogInBackground(account);
     setRefreshing(false);
   };
 
@@ -373,6 +423,11 @@ function App() {
     const targetTab = activeTab === 'epg' || activeTab === 'home' || activeTab === 'search' || activeTab === 'settings' ? 'live' : activeTab;
     loadCategoriesAndStreams(newAccount, targetTab, undefined, true);
     loadHomeCatalog(newAccount, true);
+    // Nuovo account: il catalogo live completo va ricaricato in
+    // background (il marcatore del vecchio account non vale più).
+    liveFullCatalogAccountId.current = null;
+    liveFullCatalogRequestId.current++;
+    loadFullLiveCatalogInBackground(newAccount);
   };
 
   const handleLogout = async () => {
@@ -382,10 +437,16 @@ function App() {
     setAccount(null);
     setStreams([]);
     setCategories([]);
+    setLiveChannels([]);
+    setLiveCategories([]);
     setHomeVod([]);
     setHomeSeries([]);
     setNewContent([]);
     setHomeCatalogAccountId(null);
+    // Invalida un eventuale caricamento in background del vecchio
+    // account, così non può popolare la ricerca dopo il logout.
+    liveFullCatalogAccountId.current = null;
+    liveFullCatalogRequestId.current++;
     setLoginModalVisible(true);
   };
 

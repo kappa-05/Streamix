@@ -20,7 +20,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 | Gestione account IPTV | ✅ |
 | Persistenza locale | ✅ |
 | Cataloghi Live / VOD / Serie | ✅ |
-| Ricerca | ✅/parziale (solo prima categoria all'avvio) |
+| Ricerca | ✅ (catalogo live completo dal Blocco 5) |
 | Preferiti | ✅ |
 | Cronologia | ✅ |
 | Cache | ✅/parziale (senza cap) |
@@ -321,3 +321,63 @@ AsyncStorage (mockabile). Nessun refactor necessario.
   persiste tra i test dello stesso file: i test usano account id diversi
   per restare isolati; un futuro test che riusi lo stesso account id
   dovrebbe prima svuotare la cache (es. `clearCache`).
+
+## Blocco 5 — Ricerca live su catalogo completo
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Problema:** la ricerca cercava solo nei canali della prima categoria
+live. All'avvio `initApp` caricava `liveChannels` con la sola prima
+categoria e il catalogo completo arrivava solo aprendo il tab Live o
+l'EPG, quindi un canale di un'altra categoria non veniva trovato.
+
+**Soluzione:** il catalogo live completo (`'all'`) viene caricato in
+background dopo il boot, senza bloccare il primo render.
+- Nuovo servizio `src/services/liveCatalog.ts` (`loadFullLiveCatalog`,
+  dipendenze iniettate per i test): prima legge la cache `live`/`'all'`
+  (TTL 6 h, come gli altri cataloghi) e la usa se fresca; altrimenti
+  scarica tutti i flussi live e li mette in cache sotto `'all'`. Se
+  qualcosa fallisce restituisce `null`: la ricerca continua sul
+  catalogo parziale (degrado graduale, nessun errore visibile).
+- `App.tsx`: nuovo `loadFullLiveCatalogInBackground`, chiamato in
+  `initApp` (senza `await`, non blocca il boot gate), in
+  `handleLoginSuccess` e dopo `handleRefresh` (che svuota la cache).
+  Un marcatore per account (`liveFullCatalogAccountId`) e un id di
+  richiesta evitano duplicati: se il tab Live o l'EPG hanno già
+  caricato `'all'`, il caricamento in background non riparte; un
+  caricamento in corso viene invalidato al cambio di account o
+  all'apertura del tab Live. `handleLogout` ora azzera anche
+  `liveChannels`/`liveCategories` e invalida il caricamento in corso,
+  così la ricerca non può mostrare i canali del vecchio account.
+- Branding, testi e layout della ricerca invariati: cambia solo il
+  contenuto cercabile. VOD e Serie erano già completi (`loadHomeCatalog`).
+
+**Test / verifiche:**
+- `npm test`: 5 file, **52/52 test verdi** (45 preesistenti + 7 nuovi in
+  `src/services/liveCatalog.test.ts`: cache hit senza download; cache
+  vuota → download + scrittura in cache; cache con lista vuota →
+  download; download fallito → `null` senza scrittura; provider senza
+  canali → `null`; lettura cache fallita → download comunque tentato;
+  scrittura cache fallita → catalogo restituito lo stesso).
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK.
+- Verifica headless (Chromium 159 via CDP, export su :8905, fake
+  provider Xtream su :8899 con 2 categorie, 6 canali; il catalogo
+  completo è ritardato di 2,5 s apposta; script in `/tmp/fase2-b5/`):
+  primo render in **271 ms** (non bloccato dal caricamento in
+  background); cercando "Zeta" **senza aprire il tab Live** trovati i
+  3 canali della 2a categoria ("Zeta Sport Uno", "Zeta Sport Due",
+  "Zeta Calcio Live", screenshot `/tmp/fase2-b5/search-zeta.png`);
+  il log del fake provider mostra il catalogo completo chiesto
+  **esattamente 1 volta** e la prima categoria 1 volta (niente
+  duplicati); 0 errori console, 0 eccezioni, 0 richieste fallite.
+
+**Limiti noti:**
+- Finché il caricamento in background non completa, la ricerca resta
+  parziale (prima categoria): su connessioni lente o provider lenti i
+  canali delle altre categorie compaiono con qualche secondo di ritardo.
+- Se il provider non risponde, la ricerca resta parziale finché
+  l'utente non apre il tab Live (che riprova il caricamento completo).
+- Per gli account M3U il catalogo completo è quello già in cache dopo
+  `loadM3U`: se la playlist non è mai stata caricata, la ricerca live
+  resta vuota finché non si apre il tab Live.
