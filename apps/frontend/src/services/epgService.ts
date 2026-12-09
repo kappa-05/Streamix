@@ -22,7 +22,7 @@ export class EPGService {
     if (account.accountType !== 'm3u') {
       try {
         const url = `${account.host}/player_api.php?username=${encodeURIComponent(account.username)}&password=${encodeURIComponent(account.password || '')}&action=get_short_epg&stream_id=${encodeURIComponent(streamId)}`;
-        const data = await XtreamAPI.fetchJSON<any>(url, account.useProxy, 8000);
+        const data = await XtreamAPI.fetchJSON<any>(url, account.useProxy, 8000, { retryOnTransient: true });
 
         if (data?.epg_listings && Array.isArray(data.epg_listings) && data.epg_listings.length > 0) {
           schedule = this.parseXtreamListings(streamId, stream.name, stream.stream_icon, data.epg_listings);

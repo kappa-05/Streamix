@@ -25,7 +25,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 | Preferiti | ✅ |
 | Cronologia | ✅ |
 | Cache | ✅/parziale (senza cap) |
-| Comunicazione backend | ✅/parziale (no retry / health check) |
+| Comunicazione backend | ✅ (retry + health check dal Blocco 7) |
 | Gestione errori | ⚠️ parziale |
 | Responsive | ✅ |
 | Compatibilità desktop / smartphone / tablet | ✅ |
@@ -470,3 +470,77 @@ il canale della 2a categoria senza aprire prima il tab Live).
   vuota fino alla scadenza della cache o al cambio di canale.
 - Il dettaglio contenuto (`ContentDetailsScreen`) non mostra l'EPG,
   quindi non serve alcuno stato vuoto lì.
+
+## Blocco 7 — Retry + health check backend
+
+**Problema:** `fetchJSON` in `src/services/api.ts` aveva un timeout ma zero
+retry su errori di rete/transienti per i cataloghi; l'app non verificava
+mai `/api/version` all'avvio, quindi con backend spento il login falliva
+con un generico timeout e i cataloghi con un messaggio generico.
+
+**Modifiche:**
+- `src/services/api.ts`:
+  - `fetchJSON` ora accetta `opts?: { retryOnTransient?: boolean;
+    retryDelayMs?: number }` (default: nessun retry, comportamento
+    invariato). Con `retryOnTransient: true` fa **1 solo tentativo in
+    più** dopo ~1 s (default 1000 ms), **solo** su errori di rete/timeout
+    (fetch che fallisce o AbortError). Mai su risposte HTTP ricevute
+    (`ApiError`: 4xx/5xx con corpo del backend) e mai su corpo malformato
+    (`SyntaxError`): ritentare non aiuterebbe. Il timeout per tentativo
+    resta quello attuale (15 s). Se anche il retry fallisce, l'errore
+    finale resta quello chiaro di prima (con `detail` come da Blocco 2,
+    dove presente). Il singolo tentativo è in `fetchJSONOnce` (privato).
+  - Nuovo `XtreamAPI.checkBackendHealth(timeoutMs = 5000): Promise<boolean>`:
+    `GET /api/version`, true solo su 2xx entro il timeout. Non ritenta mai.
+    Qualsiasi errore (rete, timeout, HTTP non-2xx) = false.
+  - Retry attivato per le letture idempotenti dei cataloghi
+    (`CATALOG_RETRY`): `getCategories`, `getStreams`, `getVodInfo`,
+    `getSeriesInfo` e `EPGService.getChannelEPG` (che usa `fetchJSON` con
+    timeout 8 s). Login invariato (ha già il suo fallback http↔https e
+    non va ritentato); download M3U invariato (è il percorso di "login"
+    degli account M3U, con fetch proprio).
+- `App.tsx`: health check dopo il boot gate (non blocca login né primo
+  render). Se `/api/version` non risponde, compare un banner ambra in
+  cima allo schermo (visibile in entrambe le shell, desktop e mobile):
+  "Backend non raggiungibile — Controlla che il server sia avviato, poi
+  riprova." con pulsante "Riprova" (ripete il ping; durante il controllo
+  mostra "Controllo…"). Se il backend risponde, nessun banner. Il banner
+  non blocca login né navigazione.
+- `src/services/api.test.ts`: 10 nuovi test (totale 68).
+
+**Test / verifiche:**
+- `npm test`: 6 file, **68/68 test verdi** (58 preesistenti + 10 nuovi:
+  retry su errore di rete poi successo; retry su timeout poi successo;
+  nessun retry su 403/500 con risposta; retry esaurito = esattamente 2
+  chiamate; nessun retry senza opt-in; health check ok / 500 / errore di
+  rete / timeout senza retry).
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web` con
+  `EXPO_PUBLIC_API_URL=http://127.0.0.1:8080`): OK.
+- Verifica headless (Chromium 159 via CDP, export su :8081 — origine
+  consentita dal backend di default — fake provider Xtream su :18897 che
+  droppa la prima `get_live_categories`, backend reale avviato dallo
+  script tra fase A e B): **tutte le asserzioni passate** —
+  (A) backend spento: banner "Backend non raggiungibile" visibile con
+  pulsante "Riprova", login comunque mostrabile; (B) backend acceso:
+  click "Riprova" → banner sparito; (C) account Xtream con fake provider:
+  categorie live caricate nonostante la prima richiesta droppata,
+  `get_live_categories` richiesta esattamente 2 volte (log del provider),
+  nessun errore di contenuto. 0 errori console, 0 eccezioni. Le due
+  `Network.loadingFailed` registrate (`ERR_CONNECTION_REFUSED` in fase A
+  e `ERR_EMPTY_RESPONSE` per la richiesta droppata) sono i fallimenti
+  simulati dal test stesso, non difetti dell'app. Screenshot verificati
+  visivamente (`/tmp/fase2-b7/banner-down.png`,
+  `/tmp/fase2-b7/categories-after-retry.png`). Server di test fermati,
+  nessun processo residuo.
+
+**Limiti noti:**
+- Il retry copre solo i fallimenti di rete/timeout tra frontend e
+  destinazione della richiesta. Se il backend proxy risponde con un HTTP
+  502/500 perché il provider è giù, il frontend non ritenta (è una
+  risposta ricevuta, non un errore di rete): il catalogo fallisce con il
+  messaggio d'errore del backend.
+- Il banner non si aggiorna da solo: se il backend riparte dopo il boot,
+  sparisce solo premendo "Riprova" (o ricaricando la pagina).
+- L'health check usa `backendUrl('/api/version')`: in produzione richiede
+  che `EXPO_PUBLIC_API_URL` punti al backend reale (vedi gap 10).

@@ -3,6 +3,8 @@ import {
   ActivityIndicator,
   Image,
   StyleSheet,
+  Text,
+  TouchableOpacity,
   View,
   useWindowDimensions,
   Platform,
@@ -94,6 +96,12 @@ function App() {
   // così non si vede mai il guscio vuoto prima che compaia la login.
   const [booted, setBooted] = useState(false);
 
+  // Health check del backend (Blocco 7): true quando il ping a
+  // /api/version fallisce. Non blocca login né navigazione: è solo un
+  // banner con pulsante "Riprova" in cima allo schermo.
+  const [backendDown, setBackendDown] = useState(false);
+  const [checkingBackend, setCheckingBackend] = useState(false);
+
   // Navigation State
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -160,6 +168,26 @@ function App() {
   useEffect(() => {
     initApp();
   }, []);
+
+  const checkBackendHealth = useCallback(async () => {
+    setCheckingBackend(true);
+    try {
+      const ok = await XtreamAPI.checkBackendHealth();
+      setBackendDown(!ok);
+    } catch {
+      setBackendDown(true);
+    } finally {
+      setCheckingBackend(false);
+    }
+  }, []);
+
+  // Health check dopo il boot gate: il ping non blocca il login né il
+  // primo render; se il backend non risponde compare solo il banner.
+  useEffect(() => {
+    if (booted) {
+      void checkBackendHealth();
+    }
+  }, [booted, checkBackendHealth]);
 
   const initApp = async () => {
     try {
@@ -728,6 +756,26 @@ function App() {
     <SafeAreaView style={styles.container}>
       <StatusBar style="light" />
 
+      {/* Banner backend non raggiungibile (Blocco 7): visibile in entrambe
+          le shell, non blocca login né navigazione. */}
+      {backendDown && (
+        <View style={styles.backendBanner} accessibilityRole="alert">
+          <View style={styles.backendBannerDot} />
+          <View style={styles.backendBannerTexts}>
+            <Text style={styles.backendBannerTitle}>Backend non raggiungibile</Text>
+            <Text style={styles.backendBannerSub}>Controlla che il server sia avviato, poi riprova.</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.backendBannerButton}
+            onPress={() => void checkBackendHealth()}
+            disabled={checkingBackend}
+            accessibilityLabel="Riprova connessione al backend"
+          >
+            <Text style={styles.backendBannerButtonText}>{checkingBackend ? 'Controllo…' : 'Riprova'}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Render Dedicated UI: Mobile or Desktop */}
       {activeMode === 'mobile' ? (
         <MobileApp
@@ -943,5 +991,47 @@ const styles = StyleSheet.create({
   },
   bootSpinner: {
     marginTop: 24
+  },
+  backendBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(233, 184, 91, 0.12)',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 16,
+    paddingVertical: 10
+  },
+  backendBannerDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.accentAmber,
+    marginRight: 10
+  },
+  backendBannerTexts: {
+    flex: 1
+  },
+  backendBannerTitle: {
+    color: colors.accentAmber,
+    fontSize: 13,
+    fontWeight: '600'
+  },
+  backendBannerSub: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 1
+  },
+  backendBannerButton: {
+    borderWidth: 1,
+    borderColor: colors.accentAmber,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginLeft: 10
+  },
+  backendBannerButtonText: {
+    color: colors.accentAmber,
+    fontSize: 13,
+    fontWeight: '600'
   }
 });

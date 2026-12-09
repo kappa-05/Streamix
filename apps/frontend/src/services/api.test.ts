@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, XtreamAPI } from './api';
+import { backendUrl } from '../config/runtime';
 
 // api.ts usa Platform da react-native: in ambiente node lo mockiamo
 // (OS 'web', come nel browser; `window` resta undefined).
@@ -188,5 +189,146 @@ describe('XtreamAPI.normalizeHost', () => {
   it('host vuoto: stringa vuota', () => {
     expect(XtreamAPI.normalizeHost('')).toBe('');
     expect(XtreamAPI.normalizeHost('   ')).toBe('');
+  });
+});
+
+describe('XtreamAPI.fetchJSON con retry (Blocco 7)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const retryOpts = { retryOnTransient: true, retryDelayMs: 10 };
+
+  // fetch che non risponde mai, ma rifiuta all'abort (come il timeout reale).
+  const neverResolving = (_url: string, opts: { signal?: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      opts.signal?.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    });
+
+  it('retry: errore di rete al primo tentativo, successo al secondo', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+
+    const data = await XtreamAPI.fetchJSON(
+      'http://example.com/player_api.php',
+      false,
+      15000,
+      retryOpts
+    );
+
+    expect(data).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retry: timeout al primo tentativo, successo al secondo', async () => {
+    fetchMock
+      .mockImplementationOnce(neverResolving)
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+
+    const data = await XtreamAPI.fetchJSON(
+      'http://example.com/lento',
+      false,
+      50,
+      retryOpts
+    );
+
+    expect(data).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('nessun retry su 403 con risposta del backend', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ error: 'Destinazione non consentita' }, false, 403)
+    );
+
+    await expect(
+      XtreamAPI.fetchJSON('http://example.com/player_api.php', false, 15000, retryOpts)
+    ).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('nessun retry su 500 con risposta del backend', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'Errore interno' }, false, 500));
+
+    await expect(
+      XtreamAPI.fetchJSON('http://example.com/player_api.php', false, 15000, retryOpts)
+    ).rejects.toMatchObject({ status: 500 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('retry esaurito: due errori di rete -> lancia, esattamente 2 chiamate', async () => {
+    fetchMock.mockRejectedValue(new Error('Network down'));
+
+    await expect(
+      XtreamAPI.fetchJSON('http://example.com/player_api.php', false, 15000, retryOpts)
+    ).rejects.toThrow('Network down');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('senza opt-in: errore di rete non ritentato (1 sola chiamata)', async () => {
+    fetchMock.mockRejectedValue(new Error('Network down'));
+
+    await expect(
+      XtreamAPI.fetchJSON('http://example.com/player_api.php', false)
+    ).rejects.toThrow('Network down');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('XtreamAPI.checkBackendHealth (Blocco 7)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('backend su: 200 -> true, chiama /api/version', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ app: 'IPTV Player V2' }));
+
+    await expect(XtreamAPI.checkBackendHealth()).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      backendUrl('/api/version'),
+      expect.objectContaining({ signal: expect.anything() })
+    );
+  });
+
+  it('backend con errore HTTP: 500 -> false', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'Errore' }, false, 500));
+
+    await expect(XtreamAPI.checkBackendHealth()).resolves.toBe(false);
+  });
+
+  it('backend irraggiungibile: errore di rete -> false', async () => {
+    fetchMock.mockRejectedValue(new Error('Network down'));
+
+    await expect(XtreamAPI.checkBackendHealth()).resolves.toBe(false);
+  });
+
+  it('backend che non risponde: timeout -> false, senza retry', async () => {
+    fetchMock.mockImplementation((_url: string, opts: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        opts.signal?.addEventListener('abort', () => {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+      })
+    );
+
+    await expect(XtreamAPI.checkBackendHealth(50)).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

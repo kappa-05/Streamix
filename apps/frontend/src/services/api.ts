@@ -39,7 +39,22 @@ function sanitizeDetail(detail: unknown): string | undefined {
   return clean;
 }
 
-/** Costruisce un ApiError da un corpo d'errore JSON del backend. */
+/** Attesa in ms (backoff tra un tentativo e l'altro). */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Opzioni di retry per `fetchJSON`. Il retry è OPT-IN e vale solo per le
+ * letture idempotenti dei cataloghi: 1 solo tentativo in più, solo su
+ * errori di rete/timeout (fetch che fallisce o AbortError), mai su una
+ * risposta HTTP ricevuta (4xx/5xx con corpo) e mai su login/POST.
+ */
+export interface FetchRetryOptions {
+  retryOnTransient?: boolean;
+  /** Attesa tra i tentativi in ms (default 1000). */
+  retryDelayMs?: number;
+}
 function errorFromBody(errData: any, fallback: string, status?: number): ApiError {
   const title =
     (typeof errData?.error === 'string' && errData.error.trim()) ||
@@ -49,6 +64,12 @@ function errorFromBody(errData: any, fallback: string, status?: number): ApiErro
   const message = detail ? `${title}\n${detail}` : title;
   return new ApiError(message, { status, detail });
 }
+
+// Retry per le letture dei cataloghi (Blocco 7): 1 tentativo in più su
+// errori di rete/timeout. Login e download M3U non lo usano: il login ha
+// già il suo fallback http↔https e non va ritentato, il download M3U è
+// il percorso di "login" degli account M3U.
+const CATALOG_RETRY: FetchRetryOptions = { retryOnTransient: true };
 
 export class XtreamAPI {
   static normalizeHost(host: string): string {
@@ -159,7 +180,34 @@ export class XtreamAPI {
     return backendUrl(`/api/hls/master.m3u8?${qs}`);
   }
 
-  static async fetchJSON<T = any>(url: string, useProxy: boolean = true, timeoutMs: number = 15000): Promise<T> {
+  static async fetchJSON<T = any>(
+    url: string,
+    useProxy: boolean = true,
+    timeoutMs: number = 15000,
+    opts?: FetchRetryOptions
+  ): Promise<T> {
+    const maxAttempts = opts?.retryOnTransient ? 2 : 1;
+    const retryDelayMs = opts?.retryDelayMs ?? 1000;
+    let lastError: unknown = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await this.fetchJSONOnce<T>(url, useProxy, timeoutMs);
+      } catch (err) {
+        lastError = err;
+        // Mai ritentare una risposta HTTP ricevuta (ApiError: 4xx/5xx con
+        // corpo del backend) né un corpo malformato (SyntaxError):
+        // ritentare non aiuterebbe. Si ritenta solo un fallimento di
+        // rete/timeout, e solo una volta.
+        const retryable = !(err instanceof ApiError) && !(err instanceof SyntaxError);
+        if (!retryable || attempt >= maxAttempts) throw err;
+        await sleep(retryDelayMs);
+      }
+    }
+    throw lastError;
+  }
+
+  /** Singolo tentativo di `fetchJSON` (senza retry). */
+  private static async fetchJSONOnce<T = any>(url: string, useProxy: boolean = true, timeoutMs: number = 15000): Promise<T> {
     const finalUrl = this.getProxyUrl(url, useProxy);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -189,6 +237,25 @@ export class XtreamAPI {
         throw new Error(`Timeout richiesta (${timeoutMs / 1000}s). Il server non risponde.`);
       }
       throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Ping di salute del backend (`GET /api/version`).
+   * Ritorna true solo se il backend risponde 2xx entro il timeout.
+   * Non ritenta mai: un ping deve essere veloce e dire se il backend
+   * c'è *adesso*. Qualsiasi errore (rete, timeout, HTTP non-2xx) = false.
+   */
+  static async checkBackendHealth(timeoutMs: number = 5000): Promise<boolean> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(backendUrl('/api/version'), { signal: controller.signal });
+      return response.ok;
+    } catch {
+      return false;
     } finally {
       clearTimeout(timer);
     }
@@ -361,7 +428,7 @@ export class XtreamAPI {
       series: 'get_series_categories'
     };
     const url = `${account.host}/player_api.php?username=${encodeURIComponent(account.username)}&password=${encodeURIComponent(account.password || '')}&action=${actionMap[type]}`;
-    const data = await this.fetchJSON<any[]>(url, account.useProxy);
+    const data = await this.fetchJSON<any[]>(url, account.useProxy, undefined, CATALOG_RETRY);
     return Array.isArray(data) ? data : [];
   }
 
@@ -382,7 +449,7 @@ export class XtreamAPI {
     if (categoryId && categoryId !== 'all') {
       url += `&category_id=${encodeURIComponent(categoryId)}`;
     }
-    const data = await this.fetchJSON<T[]>(url, account.useProxy);
+    const data = await this.fetchJSON<T[]>(url, account.useProxy, undefined, CATALOG_RETRY);
     return Array.isArray(data) ? data : [];
   }
 
@@ -394,7 +461,7 @@ export class XtreamAPI {
     }
 
     const url = `${account.host}/player_api.php?username=${encodeURIComponent(account.username)}&password=${encodeURIComponent(account.password || '')}&action=get_vod_info&vod_id=${encodeURIComponent(String(vodId))}`;
-    return await this.fetchJSON<any>(url, account.useProxy);
+    return await this.fetchJSON<any>(url, account.useProxy, undefined, CATALOG_RETRY);
   }
 
   static async getSeriesInfo(account: Account, seriesId: string | number): Promise<SeriesDetails> {
@@ -422,7 +489,7 @@ export class XtreamAPI {
     }
 
     const url = `${account.host}/player_api.php?username=${encodeURIComponent(account.username)}&password=${encodeURIComponent(account.password || '')}&action=get_series_info&series_id=${encodeURIComponent(String(seriesId))}`;
-    const data = await this.fetchJSON<SeriesDetails>(url, account.useProxy);
+    const data = await this.fetchJSON<SeriesDetails>(url, account.useProxy, undefined, CATALOG_RETRY);
     return data;
   }
 
