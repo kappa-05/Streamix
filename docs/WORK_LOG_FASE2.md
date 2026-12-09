@@ -24,7 +24,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 | Guida TV / EPG | ✅ (guida inventata rimossa dal Blocco 6: solo EPG reale, altrimenti "Guida non disponibile") |
 | Preferiti | ✅ |
 | Cronologia | ✅ |
-| Cache | ✅/parziale (senza cap) |
+| Cache | ✅ (cap + eviction dal Blocco 10) |
 | Comunicazione backend | ✅ (retry + health check dal Blocco 7) |
 | Gestione errori | ⚠️ parziale |
 | Responsive | ✅ |
@@ -41,8 +41,9 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 6. Nessun retry / health check verso il backend → Blocco 7.
 7. Nessun routing URL → Blocco 8.
 8. Login M3U mai testato live + E2E → Blocco 9.
-9. Cache senza cap → Blocco 10.
-10. `.env.example` frontend con `localhost:8080` → da allineare.
+9. Cache senza cap → Blocco 10 ✅ (fatto: cap 200 voci / 3 MB + eviction).
+10. `.env.example` frontend con `localhost:8080` → da allineare (aperto, vedi
+   "Chiusura della Fase 2").
 
 Decisione aperta (da prendere con Giuseppe, NON implementare senza di lui):
 password IPTV salvate in chiaro in AsyncStorage/localStorage
@@ -753,3 +754,133 @@ Live, Serie) funzionava già perché il tipo era il tab.
   VOD, ma resta da provare.
 - **Il test con la playlist reale di Giuseppe resta da fare da lui** quando
   vuole (URL e credenziali reali mai usati in questo blocco).
+
+---
+
+## Blocco 10 — Cap cache locale
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Problema:** la cache locale dei cataloghi non aveva limiti. Con
+cataloghi grandi `localStorage` poteva saturarsi e gli errori di quota
+venivano inghiottiti in silenzio (`catch {}` vuoti in `cacheCategories`
+e `cacheStreams`): la cache smetteva di funzionare senza che l'app se ne
+accorgesse e i cataloghi venivano riscaricati ogni volta.
+
+**Modifiche (solo `src/services/storage.ts`, nessun cambio a branding,
+testi o layout — è un cambiamento interno allo storage):**
+- Nuovi limiti esportati per i test: `CACHE_MAX_ENTRIES = 200` voci e
+  `CACHE_MAX_BYTES = 3 MB` stimati. localStorage su Web è tipicamente
+  ~5 MB per origine (e anche AsyncStorage nativo è limitato): 3 MB
+  lasciano ~2 MB di margine per account, preferiti e cronologia. Il
+  limite in voci copre 1-2 account di provider grandi (decine di
+  categorie per tipo + chiavi `'all'`); il limite in byte è quello che
+  conta davvero e scatta per primo.
+- Il cap riguarda SOLO le chiavi di cache dei cataloghi (`iptv_v2_cat_*`,
+  `iptv_v2_str_*`): account, preferiti, cronologia e new-content non
+  vengono mai toccati dall'eviction.
+- `writeCacheEntry` (nuovo, usato da `cacheCategories`/`cacheStreams`):
+  prima di scrivere fa rispettare i limiti (`enforceCacheLimits`), poi
+  scrive. Se la scrittura fallisce per quota, libera le voci di cache
+  più vecchie (`evictOldestForQuota`, fino a liberare quanto serve alla
+  nuova voce) e riprova una sola volta; se fallisce ancora, registra un
+  `console.warn` visibile e continua a funzionare senza cache
+  persistente (la cache in memoria resta valida per la sessione).
+  Errori non di quota → warning in console (prima erano silenziati).
+  La scrittura non lancia mai: la cache è un'ottimizzazione, non un
+  requisito per l'app.
+- `enforceCacheLimits`: rimuove per prime le voci scadute (TTL: 24 h
+  categorie, 6 h stream — peso morto, i getter le ignorano già), poi le
+  più vecchie (LRU per timestamp) finché non si rientra nei limiti,
+  contando la voce in arrivo. Una singola voce più grande del budget
+  viene comunque scritta (eviction di tutto il resto): è il catalogo
+  appena richiesto e ha la precedenza.
+- Anche la cache in memoria (`memoryCache`) ora ha un cap
+  (`memoryCacheSet`, max 200 voci, scarta le più vecchie): rileggere da
+  AsyncStorage resta possibile, quindi al massimo si perde
+  un'ottimizzazione, non dei dati.
+
+**Test / verifiche:**
+- `npm test`: 8 file, **95/95 test verdi** (90 preesistenti + 5 nuovi in
+  `src/services/storage.test.ts`, sezione "cap cache locale"):
+  eviction al superamento del cap di voci (la più vecchia va, le altre
+  restano, dati utente intatti, cache leggibile dopo eviction); eviction
+  al superamento del cap di byte (totale sotto i 3 MB); voci scadute
+  rimosse per prime anche sotto i limiti; quota piena simulata
+  (AsyncStorage mockato che lancia `QuotaExceededError`) → eviction +
+  riprova riuscita senza warning; quota persistente → warning visibile,
+  nessun crash, voce recente leggibile da AsyncStorage e voce nuova
+  leggibile dalla cache in memoria.
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK.
+
+**Limiti noti:**
+- La stima dei byte è la lunghezza delle stringhe JSON in storage
+  (caratteri UTF-16 ≈ byte per i contenuti ASCII dei cataloghi): è una
+  stima, non una misura esatta del quota del browser.
+- `enforceCacheLimits` legge tutte le voci di cache (`getAllKeys` +
+  `multiGet`) a ogni scrittura: le scritture avvengono solo sui
+  caricamenti dei cataloghi (ritmo utente), non in un percorso caldo.
+- Se una singola voce di cache supera da sola il quota del browser,
+  nessuna eviction può farla entrare: la scrittura fallisce, viene
+  registrato il warning e l'app continua con la cache in memoria.
+- I dati utente (account, preferiti, cronologia) non hanno un cap e non
+  sono toccati da questo blocco: la cronologia è già limitata a 50 voci
+  (`saveWatchProgress`), i preferiti crescono solo con le azioni
+  dell'utente.
+
+---
+
+## Chiusura della Fase 2
+
+**Data:** 2026-12-09. **Stato: COMPLETA** — tutti e 10 i blocchi
+implementati e verificati (Blocchi 1-10, vedi sopra).
+
+**Criterio di completamento rispettato** (roadmap): frontend funzionante,
+build verificata, navigazione e login testati.
+- Build Expo Web verificata a ogni blocco (export OK) e TypeScript pulito
+  (`npx tsc --noEmit`) a ogni blocco.
+- Login Xtream testato live da Giuseppe (2026-12-08) e login M3U testato
+  live in questa fase con playlist di prova (Blocco 9: desktop 47/47,
+  telefono 15/15, tablet 15/15 asserzioni headless).
+- Suite test frontend: 95 test Vitest verdi in 8 file (`npm test`),
+  più verifiche headless per ogni blocco.
+- Requisito obbligatorio rispettato: senza account IPTV configurato la
+  Web App mostra immediatamente la schermata di login (Blocco 1: modale
+  non chiudibile + boot gate).
+
+**Attività della Fase 2, tutte verificate:** build Expo Web, TypeScript,
+navigazione (routing hash), login Xtream/M3U, gestione account IPTV,
+persistenza locale, cataloghi Live/VOD/Serie, ricerca (catalogo live
+completo), guida TV/EPG (solo EPG reale, guida inventata rimossa),
+preferiti, cronologia, cache (con cap), comunicazione backend (retry +
+health check), gestione errori, responsive, compatibilità
+desktop/smartphone/tablet.
+
+**Cosa resta fuori dalla Fase 2 (non è lavoro di questa fase):**
+- **Decisione aperta — password in chiaro:** le password IPTV sono
+  salvate in chiaro in AsyncStorage/localStorage (intero `Account`
+  incluso `password` come JSON). Sul Web non esiste storage sicuro:
+  opzioni = password solo-sessione (richiesta a ogni avvio) o accettare
+  il rischio documentato. Decisione di Giuseppe, non implementare senza
+  di lui.
+- **Test con la playlist reale di Giuseppe:** il Blocco 9 ha usato una
+  playlist di prova generata; la prova con la sua playlist vera resta
+  per lui quando vuole (URL e credenziali reali mai usati).
+- **Riproduzione di un episodio di serie end-to-end:** verificato solo
+  il catalogo serie (Blocco 9); il percorso è lo stesso HLS dei VOD,
+  ma resta da provare.
+- **Player nativo (Android/iOS):** fuori ambito di questa chat/fase —
+  il player usa `<video>`/MSE solo Web; `expo-av` è installata ma il
+  player nativo non è implementato (già noto dall'audit).
+- **`.env.example` frontend con `localhost:8080`:** il default
+  (`EXPO_PUBLIC_API_URL=http://localhost:8080`, con fallback identico in
+  `src/config/runtime.ts`) è ancora quello di sviluppo: una build di
+  produzione dimenticata con il default non raggiungerebbe il backend.
+  Da allineare (configurazione ambiente, Fase 7).
+- **Nota cosmetica pre-esistente:** nella modale EPG la X di chiusura si
+  sovrappone al pulsante "Guarda Ora" (segnalata nel Blocco 6, non
+  corretta qui).
+- **Limite noto dalla Home:** un errore di caricamento cataloghi resta
+  invisibile nella tab Home (`loadHomeCatalog` inghiotte gli errori;
+  segnalato nel Blocco 2).

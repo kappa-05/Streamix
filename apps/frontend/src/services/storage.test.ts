@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { StorageService } from './storage';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  CACHE_MAX_BYTES,
+  CACHE_MAX_ENTRIES,
+  StorageService
+} from './storage';
 import type { Account } from '../types';
 
 // Store in memoria condiviso tra il mock di AsyncStorage e i test.
@@ -246,5 +251,163 @@ describe('StorageService — cache con TTL', () => {
 
     expect(await StorageService.getCachedCategories(accId, 'live')).toBeNull();
     expect(await StorageService.getCachedStreams(accId, 'live', 'all')).toBeNull();
+  });
+});
+
+describe('StorageService — cap cache locale', () => {
+  // Semina diretta in AsyncStorage (bypassa il servizio): le voci hanno
+  // timestamp crescente, quindi la prima è la più vecchia.
+  const seedCacheEntry = (key: string, timestamp: number, bodyLength: number) => {
+    mockStore.set(
+      key,
+      JSON.stringify({ data: 'x'.repeat(bodyLength), timestamp })
+    );
+  };
+  const cacheKeys = () =>
+    [...mockStore.keys()].filter(
+      k => k.startsWith('iptv_v2_cat_') || k.startsWith('iptv_v2_str_')
+    );
+  const cacheBytes = () =>
+    cacheKeys().reduce((sum, k) => sum + (mockStore.get(k)?.length ?? 0), 0);
+  const quotaError = () => {
+    const e = new Error('QuotaExceededError: localStorage quota exceeded');
+    e.name = 'QuotaExceededError';
+    return e;
+  };
+
+  it('eviction al superamento del cap di voci: la più vecchia va, le altre restano', async () => {
+    const accId = 'acc-cap-count';
+    const now = Date.now();
+    // Dati utente: non devono mai essere toccati dall'eviction.
+    mockStore.set('iptv_v2_accounts', JSON.stringify([makeAccount(accId)]));
+    mockStore.set(`iptv_v2_fav_${accId}`, JSON.stringify([{ favId: 'x' }]));
+    mockStore.set(`iptv_v2_history_${accId}`, JSON.stringify([{ id: 'h1' }]));
+    for (let i = 0; i < CACHE_MAX_ENTRIES; i++) {
+      seedCacheEntry(
+        `iptv_v2_str_${accId}_live_cat-${i}`,
+        now - (CACHE_MAX_ENTRIES - i) * 1000,
+        10
+      );
+    }
+
+    await StorageService.cacheStreams(accId, 'live', 'nuova-cat', [
+      { stream_id: 1, name: 'Rai 1' }
+    ]);
+
+    expect(cacheKeys()).toHaveLength(CACHE_MAX_ENTRIES);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_cat-0`)).toBe(false);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_cat-1`)).toBe(true);
+    expect(
+      mockStore.has(`iptv_v2_str_${accId}_live_cat-${CACHE_MAX_ENTRIES - 1}`)
+    ).toBe(true);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_nuova-cat`)).toBe(true);
+    expect(mockStore.has('iptv_v2_accounts')).toBe(true);
+    expect(mockStore.has(`iptv_v2_fav_${accId}`)).toBe(true);
+    expect(mockStore.has(`iptv_v2_history_${accId}`)).toBe(true);
+    // La cache resta leggibile dopo l'eviction.
+    expect(await StorageService.getCachedStreams(accId, 'live', 'nuova-cat')).toEqual([
+      { stream_id: 1, name: 'Rai 1' }
+    ]);
+    expect(
+      await StorageService.getCachedStreams(
+        accId,
+        'live',
+        `cat-${CACHE_MAX_ENTRIES - 1}`
+      )
+    ).toEqual('x'.repeat(10));
+  });
+
+  it('eviction al superamento del cap di byte: il totale resta sotto il cap', async () => {
+    const accId = 'acc-cap-bytes';
+    const now = Date.now();
+    const big = Math.floor(CACHE_MAX_BYTES / 4) + 1000;
+    for (let i = 0; i < 4; i++) {
+      seedCacheEntry(`iptv_v2_str_${accId}_live_cat-${i}`, now - (4 - i) * 1000, big);
+    }
+    expect(cacheBytes()).toBeGreaterThan(CACHE_MAX_BYTES);
+
+    await StorageService.cacheStreams(accId, 'live', 'nuova-cat', [
+      { stream_id: 1, name: 'Rai 1' }
+    ]);
+
+    expect(cacheBytes()).toBeLessThanOrEqual(CACHE_MAX_BYTES);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_cat-0`)).toBe(false);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_cat-3`)).toBe(true);
+    expect(mockStore.has(`iptv_v2_str_${accId}_live_nuova-cat`)).toBe(true);
+  });
+
+  it('le voci scadute vengono rimosse per prime, anche sotto i limiti', async () => {
+    const accId = 'acc-cap-expired';
+    const now = Date.now();
+    seedCacheEntry(`iptv_v2_cat_${accId}_live`, now - 25 * 60 * 60 * 1000, 10); // scaduta (TTL 24 h)
+    seedCacheEntry(`iptv_v2_cat_${accId}_vod`, now - 1000, 10); // fresca
+
+    await StorageService.cacheCategories(accId, 'series', [
+      { category_id: 's1', category_name: 'Serie' }
+    ]);
+
+    expect(mockStore.has(`iptv_v2_cat_${accId}_live`)).toBe(false);
+    expect(mockStore.has(`iptv_v2_cat_${accId}_vod`)).toBe(true);
+    expect(await StorageService.getCachedCategories(accId, 'series')).toEqual([
+      { category_id: 's1', category_name: 'Serie' }
+    ]);
+  });
+
+  it('quota piena: eviction delle più vecchie + riprova, senza warning', async () => {
+    const accId = 'acc-cap-quota';
+    const now = Date.now();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      seedCacheEntry(`iptv_v2_str_${accId}_live_vecchia`, now - 10000, 200);
+      seedCacheEntry(`iptv_v2_str_${accId}_live_recente`, now - 1000, 10);
+      vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(quotaError());
+
+      await StorageService.cacheStreams(accId, 'live', 'nuova-cat', [
+        { stream_id: 1, name: 'Rai 1' }
+      ]);
+
+      expect(mockStore.has(`iptv_v2_str_${accId}_live_vecchia`)).toBe(false);
+      expect(mockStore.has(`iptv_v2_str_${accId}_live_recente`)).toBe(true);
+      expect(mockStore.has(`iptv_v2_str_${accId}_live_nuova-cat`)).toBe(true);
+      expect(await StorageService.getCachedStreams(accId, 'live', 'nuova-cat')).toEqual([
+        { stream_id: 1, name: 'Rai 1' }
+      ]);
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('quota persistente: warning visibile, nessun crash, la cache resta leggibile', async () => {
+    const accId = 'acc-cap-quota2';
+    const now = Date.now();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      seedCacheEntry(`iptv_v2_str_${accId}_live_vecchia`, now - 10000, 200);
+      seedCacheEntry(`iptv_v2_str_${accId}_live_recente`, now - 1000, 10);
+      vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(quotaError());
+      vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(quotaError());
+
+      await expect(
+        StorageService.cacheStreams(accId, 'live', 'nuova-cat', [
+          { stream_id: 1, name: 'Rai 1' }
+        ])
+      ).resolves.toBeUndefined();
+
+      expect(warnSpy).toHaveBeenCalled();
+      expect(String(warnSpy.mock.calls[0]?.[0] ?? '')).toMatch(/cache/i);
+      // La voce più vecchia è stata liberata nel tentativo di fare spazio.
+      expect(mockStore.has(`iptv_v2_str_${accId}_live_vecchia`)).toBe(false);
+      // La voce recente non toccata resta leggibile da AsyncStorage…
+      expect(await StorageService.getCachedStreams(accId, 'live', 'recente')).toEqual(
+        'x'.repeat(10)
+      );
+      // …e la voce nuova resta leggibile dalla cache in memoria della sessione.
+      expect(await StorageService.getCachedStreams(accId, 'live', 'nuova-cat')).toEqual([
+        { stream_id: 1, name: 'Rai 1' }
+      ]);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

@@ -15,6 +15,43 @@ const KEYS = {
 // High-speed in-memory cache for instant O(1) tab and category switching without JSON re-parsing
 const memoryCache = new Map<string, { data: any; timestamp: number }>();
 
+// --- LIMITI DELLA CACHE DEI CATALOGHI (Blocco 10) ---
+// localStorage su Web è tipicamente ~5 MB per origine (e anche AsyncStorage
+// nativo è limitato): la cache dei cataloghi è limitata a 3 MB stimati e
+// 200 voci, così restano ~2 MB di margine per account, preferiti e
+// cronologia. Il limite in voci copre anche 1-2 account di provider
+// grandi (decine di categorie per tipo + chiavi 'all'); il limite in byte
+// è quello che conta davvero e scatta per primo. Le voci scadute (TTL)
+// vengono rimosse per prime, poi le più vecchie (LRU per timestamp).
+// Il cap riguarda SOLO le chiavi di cache dei cataloghi (cat_/str_): i
+// dati utente (account, preferiti, cronologia, new-content) non vengono
+// mai toccati dall'eviction.
+export const CACHE_MAX_ENTRIES = 200;
+export const CACHE_MAX_BYTES = 3 * 1024 * 1024;
+const CACHE_TTL_MS: Record<'cat' | 'str', number> = {
+  cat: 24 * 60 * 60 * 1000,
+  str: 6 * 60 * 60 * 1000
+};
+
+const isCacheKey = (key: string): boolean =>
+  key.startsWith(`${PREFIX}cat_`) || key.startsWith(`${PREFIX}str_`);
+
+const cacheKeyKind = (key: string): 'cat' | 'str' | null => {
+  if (key.startsWith(`${PREFIX}cat_`)) return 'cat';
+  if (key.startsWith(`${PREFIX}str_`)) return 'str';
+  return null;
+};
+
+const isQuotaError = (e: unknown): boolean => {
+  if (!e || typeof e !== 'object') return false;
+  const name = (e as { name?: unknown }).name;
+  const message = (e as { message?: unknown }).message;
+  return (
+    name === 'QuotaExceededError' ||
+    (typeof message === 'string' && /quota/i.test(message))
+  );
+};
+
 export class StorageService {
   // --- ACCOUNTS ---
   static async getAccounts(): Promise<Account[]> {
@@ -103,7 +140,7 @@ export class StorageService {
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
-        memoryCache.set(key, parsed);
+        this.memoryCacheSet(key, parsed);
         return parsed.data;
       }
       return null;
@@ -114,16 +151,11 @@ export class StorageService {
 
   static async cacheCategories(accId: string, type: MediaType, data: Category[]): Promise<void> {
     const key = KEYS.CATEGORIES_CACHE(accId, type);
-    memoryCache.set(key, { data, timestamp: Date.now() });
-
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify({
-        data,
-        timestamp: Date.now()
-      }));
-    } catch (e) {
-      // Ignore quota errors gracefully
-    }
+    this.memoryCacheSet(key, { data, timestamp: Date.now() });
+    await this.writeCacheEntry(
+      key,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
   }
 
   // --- STREAMS CACHE ---
@@ -139,7 +171,7 @@ export class StorageService {
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (Date.now() - parsed.timestamp < 6 * 60 * 60 * 1000) {
-        memoryCache.set(key, parsed);
+        this.memoryCacheSet(key, parsed);
         return parsed.data;
       }
       return null;
@@ -150,16 +182,140 @@ export class StorageService {
 
   static async cacheStreams(accId: string, type: MediaType, catId: string, data: any[]): Promise<void> {
     const key = KEYS.STREAMS_CACHE(accId, type, catId);
-    memoryCache.set(key, { data, timestamp: Date.now() });
+    this.memoryCacheSet(key, { data, timestamp: Date.now() });
+    await this.writeCacheEntry(
+      key,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  }
 
-    try {
-      await AsyncStorage.setItem(key, JSON.stringify({
-        data,
-        timestamp: Date.now()
-      }));
-    } catch (e) {
-      // Ignore quota errors gracefully
+  // --- CACHE: limiti ed eviction (Blocco 10) ---
+
+  // Scrittura nella cache in memoria con cap: le voci più vecchie vengono
+  // scartate (la Map mantiene l'ordine di inserimento). Rileggere da
+  // AsyncStorage resta possibile, quindi al massimo si perde
+  // un'ottimizzazione, non dei dati.
+  private static memoryCacheSet(key: string, value: { data: any; timestamp: number }): void {
+    memoryCache.set(key, value);
+    while (memoryCache.size > CACHE_MAX_ENTRIES) {
+      const oldest = memoryCache.keys().next().value;
+      if (oldest === undefined) break;
+      memoryCache.delete(oldest);
     }
+  }
+
+  // Scrive una voce di cache su AsyncStorage rispettando i limiti. Se lo
+  // spazio è pieno (quota), libera le voci più vecchie e riprova una sola
+  // volta; se fallisce ancora, avvisa in console e continua a funzionare
+  // senza cache persistente (la cache in memoria resta valida per la
+  // sessione). Non lancia mai: la cache è un'ottimizzazione, non un
+  // requisito per l'app.
+  private static async writeCacheEntry(key: string, payload: string): Promise<void> {
+    try {
+      await this.enforceCacheLimits(key, payload.length);
+      await AsyncStorage.setItem(key, payload);
+    } catch (e) {
+      if (isQuotaError(e)) {
+        try {
+          await this.evictOldestForQuota(key, payload.length);
+          await AsyncStorage.setItem(key, payload);
+          return;
+        } catch (e2) {
+          console.warn(
+            'Streamix: impossibile salvare la cache (spazio esaurito anche dopo eviction):',
+            key,
+            e2
+          );
+          return;
+        }
+      }
+      console.warn('Streamix: impossibile salvare la cache:', key, e);
+    }
+  }
+
+  private static async getCacheEntriesMeta(): Promise<
+    Array<{ key: string; timestamp: number; size: number; expired: boolean }>
+  > {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const cacheKeys = allKeys.filter(isCacheKey);
+    if (cacheKeys.length === 0) return [];
+    const pairs = await AsyncStorage.multiGet(cacheKeys);
+    const now = Date.now();
+    return pairs.map(([key, raw]) => {
+      let timestamp = 0;
+      try {
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && typeof parsed.timestamp === 'number') {
+          timestamp = parsed.timestamp;
+        }
+      } catch {
+        // Voce illeggibile: trattata come la più vecchia (evitta per prima).
+      }
+      const kind = cacheKeyKind(key);
+      const ttl = kind ? CACHE_TTL_MS[kind] : 0;
+      return {
+        key,
+        timestamp,
+        size: raw ? raw.length : 0,
+        expired: timestamp > 0 && now - timestamp > ttl
+      };
+    });
+  }
+
+  private static async evictCacheEntries(keys: string[]): Promise<void> {
+    if (keys.length === 0) return;
+    for (const key of keys) memoryCache.delete(key);
+    await AsyncStorage.multiRemove(keys);
+  }
+
+  // Rimuove le voci di cache più vecchie finché non restano al massimo
+  // CACHE_MAX_ENTRIES voci e CACHE_MAX_BYTES byte stimati, contando la
+  // voce in arrivo (`excludeKey` / `incomingBytes`). Le voci scadute
+  // vengono rimosse per prime (peso morto: i getter le ignorano già),
+  // poi le più vecchie. Non tocca mai le chiavi non di cache.
+  private static async enforceCacheLimits(excludeKey: string, incomingBytes: number): Promise<void> {
+    const entries = (await this.getCacheEntriesMeta()).filter(
+      e => e.key !== excludeKey
+    );
+    const toRemove: string[] = [];
+    let count = entries.length;
+    let bytes = entries.reduce((sum, e) => sum + e.size, 0);
+
+    for (const e of entries) {
+      if (!e.expired) continue;
+      toRemove.push(e.key);
+      count -= 1;
+      bytes -= e.size;
+    }
+    const remaining = entries
+      .filter(e => !e.expired)
+      .sort((a, b) => a.timestamp - b.timestamp);
+    for (const e of remaining) {
+      if (count + 1 <= CACHE_MAX_ENTRIES && bytes + incomingBytes <= CACHE_MAX_BYTES) break;
+      toRemove.push(e.key);
+      count -= 1;
+      bytes -= e.size;
+    }
+    if (toRemove.length > 0) await this.evictCacheEntries(toRemove);
+  }
+
+  // Libera almeno `neededBytes` rimuovendo le voci di cache più vecchie
+  // (esclusa `excludeKey`, la voce che si sta scrivendo). Se nemmeno
+  // svuotare tutta la cache basta, svuota comunque tutto: la voce in
+  // arrivo (il catalogo appena richiesto) ha la precedenza.
+  private static async evictOldestForQuota(excludeKey: string, neededBytes: number): Promise<void> {
+    const entries = (await this.getCacheEntriesMeta()).filter(
+      e => e.key !== excludeKey
+    );
+    const sorted = entries.sort((a, b) => a.timestamp - b.timestamp);
+    const toRemove: string[] = [];
+    let freed = 0;
+    for (const e of sorted) {
+      if (freed >= neededBytes) break;
+      toRemove.push(e.key);
+      freed += e.size;
+    }
+    await this.evictCacheEntries(toRemove);
   }
 
   static async clearCache(accId: string): Promise<void> {
