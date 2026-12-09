@@ -894,3 +894,120 @@ solo-loopback): sessione 14:18–15:13 CET (55 min), 0 errori console,
   ("Frame persi", "Rapporto frame persi") stanno in fondo e richiedono
   lo scroll per essere viste (la modale è scrollabile, i valori sono
   raggiungibili e il report copiabile li include).
+
+## Blocco 9 — Verifica live serie end-to-end
+
+**Obiettivo:** verificare la riproduzione di un episodio di serie
+end-to-end, mai verificata prima (il catalogo serie sì, ma non:
+episodio completo → auto-next → episodio successivo → resume dopo
+chiusura). Blocco di VERIFICA, non di feature: nessuna modifica al
+codice di prodotto, salvo bug reali trovati (nessuno).
+
+**Serie di prova (generata in locale, `~/workspace/fase3-b9/` — non nel
+repo):** 1 stagione, 3 episodi da 90 s ciascuno (H.264 640×360 yuv420p
++ AAC, GOP 2 s, `-movflags +faststart`), colori e toni distinti
+(rosso scuro 440 Hz, verde scuro 660 Hz, blu scuro 880 Hz) con titolo
+bruciato nel video ("Serie Test S01E01/02/03"), copertina 300×450.
+Servita da un provider Xtream fittizio in locale (`xtream-server.cjs`,
+127.0.0.1:18899, credenziali di prova test/test): login, categorie,
+`get_series` (1 serie, id 100), `get_series_info` (1 stagione, episodi
+1001 "Pilota" / 1002 "Il secondo" / 1003 "Il terzo", durata 90 s),
+media `/series/test/test/<id>.mp4` con supporto Range, più
+`/playlist-serie.m3u` per la verifica secondaria M3U. Frontend: export
+web servito in locale (127.0.0.1:8899); backend reale in locale (:8080,
+con la patch solo-loopback usata anche nel Blocco 8).
+
+**Verifica:** driver CDP `cdp-test.mjs` (Chromium headless Playwright),
+run finale 2026-12-09 ~16:52–17:00 CET: **45/45 asserzioni PASS,
+0 errori console, 0 richieste fallite** (`risultati.json`,
+`screenshot` in `~/workspace/fase3-b9/`). Checklist:
+
+- Login Xtream (proxy ON) e catalogo Serie: card "Serie Test"
+  visibile; dettaglio con sezione "Episodi" e i 3 episodi elencati. ✅
+- S01E01 fino alla fine: countdown "Prossimo episodio tra …" visibile
+  negli ultimi 10 s; passaggio automatico a S01E02 senza intervento
+  (video a 0,34 s, durata 90, in riproduzione). ✅
+- S01E02 fino alla fine: countdown visibile; passaggio automatico a
+  S01E03 (video a 0,08 s, durata 90, in riproduzione). ✅
+- Resume E03: chiuso a ~20 s, cronologia `id 1003, Il terzo, 20 s /
+  90 s, 22%`; riaperto dal dettaglio → prompt "Vuoi riprendere la
+  visione? / Hai lasciato questo contenuto a 0:20" → "Riprendi"
+  riparte da ~23 s (20 s + avanzamento durante la lettura); riaperto
+  di nuovo → "Dall'inizio" riparte da ~0 s (3,39 s alla lettura). ✅
+- Cronologia / "Continua a guardare": Home mostra "Serie Test • S1:E3,
+  Il terzo, 22%" (e S1:E2 95%); click sulla card apre il player e
+  riprende dal punto salvato (~22,9 s) senza prompt (percorso da
+  cronologia: seek diretto, corretto). ✅
+- Cambio episodio manuale: da E03 alla lista episodi → E01 riparte
+  dall'inizio, nessun prompt (la voce E01 era stata rimossa dalla
+  cronologia perché l'episodio era stato visto al ≥96% — comportamento
+  atteso, vedi sotto); E01 guardato fino a ~17 s e chiuso. ✅
+- Posizioni distinte per episodio (bug classico): cronologia finale
+  `E01 id 1001, 17 s / 90 s, 18%`, `E03 id 1003, 22 s / 90 s, 25%`,
+  `E02 id 1002, 81 s / 84 s, 95%` — E01 non ha sovrascritto E03;
+  riaprendo E01 il prompt indica "0:17" (non "0:2x" di E03). La
+  chiave è l'id episodio (`String(stream.streamId)`), come da design. ✅
+- Annulla auto-next: run separato, countdown per E01 → click "Annulla"
+  → overlay sparito; E01 finisce (88,2 s, `ended`) e dopo 3 s resta su
+  E01, nessun passaggio a E02. ✅
+- M3U (limite noto, confermato): login con la playlist di prova
+  (proxy OFF) → i 3 episodi appaiono come **3 card serie separate**
+  (il parser M3U tratta ogni voce S01E0x come serie a sé; `getSeriesInfo`
+  M3U incapsula il singolo elemento come serie da 1 episodio) →
+  dettaglio "Episodi" con 1 episodio → riproduzione, chiusura a ~18 s,
+  cronologia `id m3u_s_1, 18 s / 90 s, 20%` → prompt resume e
+  "Riprendi" da ~19,7 s → episodio fino alla fine: **nessun countdown
+  e nessun passaggio automatico**. Auto-next M3U non funziona per
+  design, non è una regressione: raggruppare gli episodi M3U per nome
+  serie sarebbe una feature nuova con rischi euristici — decisione per
+  Giuseppe, non inventata in questo blocco. ✅ (verifica del limite)
+
+**Bug trovati nel codice di prodotto: nessuno.** Nessuna modifica a
+`apps/frontend`, nessun test Vitest aggiunto (il blocco è verifica
+live, non logica pura nuova). Totale test invariato 274/274 (da
+confermare a fine blocco), `tsc` pulito, export web OK.
+
+**Osservazioni (comportamenti verificati, non bug):**
+- `saveProgress` (`usePlayerCore.ts`) salva solo se `currentTime > 10`
+  e con throttle 5 s; a ≥96% rimuove la voce dalla cronologia. Spiega
+  tre misure osservate: dopo "Dall'inizio" e chiusura a ~3,4 s la voce
+  E03 resta a 20 s (posizione <10 s non salvata — corretto: non
+  sovrascrive un buon punto di ripresa con 3 s); la voce E01 sparisce
+  dopo la visione completa; la durata salvata per E02 è 84 s anziché
+  90 (la `duration` letta dall'elemento video durante HLS fluttua —
+  non influisce su prompt e ripresa).
+- Il prompt di ripresa richiede `currentTime > 15` e
+  `< duration - 30`: con episodi di 45 s la finestra è vuota (il
+  prompt non può mai apparire). Per questo gli episodi di prova sono
+  stati allungati da 45 s a 90 s (finestra 15–60 s). Non è un bug: le
+  soglie sono pensate per contenuti di durata normale.
+- In Home la card "Continua a guardare" mostra anche S1:E2 al 95%:
+  l'episodio è rimasto in cronologia perché l'ultimo salvataggio
+  (81 s / 84 s) è sotto il 96% — coerente con la rimozione solo a
+  episodio quasi completato.
+
+**Problemi solo di ambiente di test (risolti durante il blocco, nessun
+impatto sul prodotto):**
+- Run 1–2: driver — riga episodio sotto il fold nello ScrollView del
+  dettaglio (serve scroll prima del click) e click ambiguo tra
+  categoria sidebar e card griglia (ora click sul match di area
+  maggiore). Run 3: episodi 45 s troppo corti per la finestra del
+  prompt (vedi sopra) + cache HLS del backend con sessione vecchia
+  (durata 45). Run 4: il provider Xtream fittizio era morto senza
+  lasciare errori nel log (probabile cleanup del gruppo di processi
+  della shell); riavviato detached con `setsid nohup`. La prima probe
+  del backend dopo il riavvio era avvenuta a provider giù e il
+  fallimento (durata fallback 7200 s) era rimasto in cache per URL per
+  tutta la vita del processo backend — backend riavviato a provider su
+  e probe verificata: 90,0 s, h264, 1 traccia audio.
+- Nota a margine (backend, fuori ambito di questo blocco): un probe
+  fallito resta in `stream_info_cache` per URL fino al riavvio del
+  backend; in produzione un'interruzione transitoria del provider
+  lascerebbe durate di fallback (7200 s) finché il backend non
+  riparte. Da valutare come intervento Fase 1 se Giuseppe lo chiede.
+
+**Limiti:** serie generata in locale (contenuto sintetico, 90 s a
+episodio, 1 stagione); test con una serie reale del provider
+(multi-stagione, episodi lunghi, sottotitoli/tracce multiple) resta da
+fare con la playlist di Giuseppe quando vuole. Auto-next M3U assente
+per design (vedi sopra). Safari nativo non verificabile in VM.
