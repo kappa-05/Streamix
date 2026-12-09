@@ -332,3 +332,87 @@ describe('XtreamAPI.checkBackendHealth (Blocco 7)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('XtreamAPI.getHlsUrl / buildStreamUrl (Blocco 2 Fase 3)', () => {
+  const account = {
+    id: 'acc1',
+    host: 'http://provider.example.com',
+    username: 'user',
+    password: 'pass',
+    useProxy: true
+  } as any;
+
+  const paramsOf = (url: string) => new URL(url).searchParams;
+
+  it('getHlsUrl senza force: niente h264=1, durata presente', () => {
+    const url = XtreamAPI.getHlsUrl('http://media.example.com/film.mp4', { duration_secs: 3600 });
+    const p = paramsOf(url);
+    expect(url).toContain('/api/hls/master.m3u8');
+    expect(p.get('h264')).toBeNull();
+    expect(p.get('duration')).toBe('3600');
+    expect(p.get('url')).toBe('http://media.example.com/film.mp4');
+  });
+
+  it('getHlsUrl con forceH264=true: h264=1 presente (fallback dopo errore)', () => {
+    const url = XtreamAPI.getHlsUrl('http://media.example.com/film.mp4', { duration_secs: 60 }, true);
+    expect(paramsOf(url).get('h264')).toBe('1');
+  });
+
+  it('VOD Xtream: passa dalla pipeline HLS senza h264=1', () => {
+    const url = XtreamAPI.buildStreamUrl(account, { stream_id: 42, container_extension: 'mp4', duration_secs: 3600 }, 'vod');
+    const p = paramsOf(url);
+    expect(url).toContain('/api/hls/master.m3u8');
+    expect(p.get('h264')).toBeNull();
+    expect(p.get('url')).toBe('http://provider.example.com/movie/user/pass/42.mp4');
+  });
+
+  it('Serie Xtream: passa dalla pipeline HLS senza h264=1', () => {
+    const url = XtreamAPI.buildStreamUrl(account, { stream_id: 7, container_extension: 'mkv', duration_secs: 1800 }, 'series');
+    const p = paramsOf(url);
+    expect(url).toContain('/api/hls/master.m3u8');
+    expect(p.get('h264')).toBeNull();
+    expect(p.get('url')).toBe('http://provider.example.com/series/user/pass/7.mkv');
+  });
+
+  it('VOD con direct_source (M3U): pipeline HLS senza h264=1', () => {
+    const url = XtreamAPI.buildStreamUrl(account, { direct_source: 'http://media.example.com/film.mp4', duration_secs: 1200 }, 'vod');
+    const p = paramsOf(url);
+    expect(url).toContain('/api/hls/master.m3u8');
+    expect(p.get('h264')).toBeNull();
+    expect(p.get('url')).toBe('http://media.example.com/film.mp4');
+  });
+
+  it('Live invariato: via proxy, niente pipeline HLS e niente h264=1', () => {
+    const url = XtreamAPI.buildStreamUrl(account, { stream_id: 99 }, 'live');
+    expect(url).toContain('/api/proxy');
+    expect(url).not.toContain('/api/hls/');
+    expect(paramsOf(url).get('h264')).toBeNull();
+  });
+});
+
+describe('XtreamAPI.unwrapProxyUrl (Blocco 2 Fase 3)', () => {
+  it('toglie un avvolgimento /api/proxy?url=', () => {
+    expect(
+      XtreamAPI.unwrapProxyUrl('/api/proxy?url=http%3A%2F%2Fmedia.example.com%2Ffilm.mp4')
+    ).toBe('http://media.example.com/film.mp4');
+  });
+
+  it('toglie avvolgimenti annidati e lascia intatto un URL grezzo', () => {
+    const nested = '/api/proxy?url=' + encodeURIComponent('http://localhost:8080/api/proxy?url=' + encodeURIComponent('http://media.example.com/film.mp4'));
+    expect(XtreamAPI.unwrapProxyUrl(nested)).toBe('http://media.example.com/film.mp4');
+    expect(XtreamAPI.unwrapProxyUrl('http://media.example.com/film.mp4')).toBe('http://media.example.com/film.mp4');
+  });
+
+  it('VOD con direct_source avvolto nel proxy: HLS con URL originale, senza h264=1', () => {
+    const account = { id: 'acc1', host: 'http://provider.example.com', username: 'user', password: 'pass', useProxy: true } as any;
+    const url = XtreamAPI.buildStreamUrl(
+      account,
+      { direct_source: '/api/proxy?url=http%3A%2F%2Fmedia.example.com%2Ffilm.mp4', duration_secs: 900 },
+      'vod'
+    );
+    const p = new URL(url).searchParams;
+    expect(url).toContain('/api/hls/master.m3u8');
+    expect(p.get('url')).toBe('http://media.example.com/film.mp4');
+    expect(p.get('h264')).toBeNull();
+  });
+});

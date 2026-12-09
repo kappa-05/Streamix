@@ -145,3 +145,88 @@ reale via UI (tab "Link M3U Diretto", proxy OFF).
   esercitabile in headless Chromium (HLS/MPEG-TS gestiscono gli stream
   prima di arrivare al percorso HTML5): è coperto dai test unit della
   guardia, non da una prova live.
+
+---
+
+
+## Blocco 2 — VOD/serie senza ritrascodifica inutile
+
+**Obiettivo:** togliere il `h264=1` forzato su ogni URL VOD/serie: il probe
+backend (Fase 1 Blocco 5) decide da solo — H.264 8-bit yuv420p in copy,
+HEVC/10-bit/probe fallito in transcodifica.
+
+**File modificati:**
+- `apps/frontend/src/services/api.ts`:
+  - `canPlayHevc()` (restituiva sempre `false`) rimossa.
+  - `getHlsUrl`: `h264=1` solo se `forceH264` esplicito; niente piu
+    forzatura di default. Il fallback con `h264=1` dopo errore di
+    riproduzione in `usePlayerCore` (HLS ERROR default, HTML5 `onError`)
+    resta intatto e funzionante: gli URL nuovi non contengono `h264=1`,
+    quindi quei rami scattano come prima.
+  - `buildStreamUrl` (ramo `direct_source` e ramo Xtream): VOD/serie senza
+    `forceH264`. Percorso live invariato.
+  - Nuovo `unwrapProxyUrl()`: toglie gli avvolgimenti
+    `/api/proxy?url=...` (anche annidati) da un URL; `getProxyUrl`
+    lo riusa (stessa logica di prima, solo estratta).
+  - Bug trovato in verifica e corretto qui: `buildStreamUrl` passava a
+    `getHlsUrl` il `direct_source` cosi com'era, ma il proxy riscrive
+    gli URL dentro le playlist M3U scaricate (`rewrite_m3u8` nel backend),
+    quindi un VOD M3U con proxy attivo arrivava all'endpoint HLS come
+    `/api/proxy?url=<media>` e il backend rispondeva 403. Ora il ramo
+    VOD/serie scarta l'avvolgimento e passa l'URL originale del media
+    (FFmpeg lo scarica lato server). Vale anche per gli episodi serie
+    (stesso ramo `direct_source`).
+- `apps/frontend/src/services/api.test.ts`: 9 nuovi test (6 sugli URL
+  VOD/serie senza `h264=1` + fallback forzato + live invariato; 3 su
+  `unwrapProxyUrl` e VOD con `direct_source` avvolto nel proxy).
+
+**Verifiche:**
+- `npm test`: 113/113 verdi (104 preesistenti + 9 nuovi).
+- `npx tsc --noEmit`: pulito. Expo Web export: OK.
+- Verifica live headless (Chromium, driver CDP `/tmp/fase3-b2/cdp-test.mjs`,
+  media generati in locale, backend reale `server.py` in `/tmp` con patch
+  solo-loopback alla guardia SSRF — il DNS della VM risolve tutto in
+  198.18.0.0/15, come nei blocchi precedenti; il repo backend non e
+  toccato): 7/7 passi, 0 errori console.
+  - VOD H.264 8-bit yuv420p (1280x720, 30 s): in riproduzione, avvio
+    ~1,6 s, riprodotto fino alla fine (29.87/30.1).
+  - VOD HEVC (1280x720, 30 s): in riproduzione, avvio ~4,2 s, riprodotto
+    fino alla fine (30.02/30.0, `ended=true`); uscita a 1920x1080 come
+    da transcodifica backend.
+  - Serie S01E01: in riproduzione, avvio ~5,4 s (include 2 click di
+    navigazione nella scheda).
+  - Evidenza copy/transcode dal backend (hash della cartella variant):
+    H.264 senza flag -> `video=copy`; H.264 con `h264=1` ->
+    `video=h264`; HEVC senza flag -> `video=h264`.
+
+**Misure prima/dopo (stesso film H.264, stessa macchina):**
+- Backend, tempo master -> primo segmento sostanzioso: copy 852 ms
+  (segmento 2,0 MB) contro transcode forzato 2807 ms (segmento 8,4 MB,
+  upscale a 1920x1080): ~3,3x piu lento e ~4x piu byte per segmento.
+- App, confronto A/B con `git stash` (codice vecchio): il vecchio codice
+  non riusciva nemmeno ad avviare il VOD M3U con proxy attivo —
+  `master.m3u8?url=/api/proxy?url=<media>&h264=1` -> 403 (bug
+  dell'unwrap, vedi sopra). Con il fix, avvio H.264 1,6 s contro HEVC
+  4,2 s nella stessa build (la transcode costa ~2,6 s anche quando non
+  serve piu).
+- Screenshot: `/tmp/fase3-b2/serie-playing.png`; risultati JSON:
+  `/tmp/fase3-b2/risultati-fixed.json` (7/7),
+  `/tmp/fase3-b2/risultati-before.json` (403 con il vecchio codice).
+
+**Limiti noti:**
+- In modalita copy i segmenti possono cadere solo sui keyframe della
+  sorgente: con GOP molto lunghi (es. 10 s nel primo file di prova) la
+  durata reale dei segmenti non corrisponde ai 6 s dichiarati
+  nell'indice e la riproduzione si ferma prima della fine (limite gia
+  noto del Blocco 5 Fase 1; rimedio: `force_h264=1`). I file di prova
+  finali usano GOP di 2 s, realistico per VOD da provider.
+- La transcodifica resta necessaria per: HEVC/VP9/AV1/MPEG-2/VC1,
+  H.264 10-bit o non-yuv420p, probe fallito, e come fallback dopo errore
+  (`h264=1`); l'audio viene sempre convertito in AAC.
+- `net::ERR_ABORTED` (1) nel run finale: fetch di un segmento annullata
+  alla chiusura del player tra un test e l'altro, benigna.
+- La playlist di prova M3U e servita da `python http.server`, che
+  dichiara `.m3u` come `audio/x-mpegurl`: e questo content-type a far
+  scattare la riscrittura proxy del backend. Con playlist servite come
+  `text/plain` la riscrittura non scatta e l'unwrap non serve, ma e
+  comunque innocuo.

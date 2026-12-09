@@ -89,12 +89,24 @@ export class XtreamAPI {
     }
   }
 
-  static getProxyUrl(targetUrl: string, useProxy: boolean = true): string {
+  /**
+   * Toglie gli avvolgimenti `/api/proxy?url=...` (anche annidati) da un URL,
+   * restituendo l'URL originale del media. Il proxy riscrive gli URL dentro
+   * le playlist scaricate, quindi un `direct_source` M3U può arrivare già
+   * avvolto; gli endpoint server-side (HLS, transcode) hanno bisogno
+   * dell'URL originale, che FFmpeg scarica lato server.
+   */
+  static unwrapProxyUrl(targetUrl: string): string {
     let clean = (targetUrl || '').trim();
     while (clean.includes('/api/proxy?url=')) {
       const idx = clean.indexOf('/api/proxy?url=');
       clean = decodeURIComponent(clean.substring(idx + '/api/proxy?url='.length));
     }
+    return clean;
+  }
+
+  static getProxyUrl(targetUrl: string, useProxy: boolean = true): string {
+    const clean = this.unwrapProxyUrl(targetUrl);
 
     if (!useProxy && Platform.OS !== 'web') {
       return clean;
@@ -157,13 +169,6 @@ export class XtreamAPI {
     return 0;
   }
 
-  static canPlayHevc(): boolean {
-    // On PC web browsers (Chrome/Firefox/Edge), 10-bit HEVC in MSE/HLS causes MediaError Code 4
-    // or playback failure. By returning false, we instruct server.py to transcode HEVC/4K
-    // streams to standard H.264 (NVENC hardware accelerated), guaranteeing flawless playback.
-    return false;
-  }
-
   static getHlsUrl(targetUrl: string, itemOrDuration?: any, forceH264?: boolean): string {
     const clean = (targetUrl || '').trim();
     let dur = 0;
@@ -175,7 +180,11 @@ export class XtreamAPI {
     const params = new URLSearchParams();
     params.set('url', clean);
     if (dur > 0) params.set('duration', String(Math.floor(dur)));
-    if (forceH264 || !this.canPlayHevc()) params.set('h264', '1');
+    // Niente transcodifica forzata di default: decide il probe del backend
+    // (Fase 1 Blocco 5): H.264 8-bit yuv420p -> video copiato, HEVC/10-bit/
+    // probe fallito -> transcodifica. `h264=1` resta solo come fallback
+    // dopo un errore di riproduzione (usePlayerCore), mai in prima battuta.
+    if (forceH264) params.set('h264', '1');
     const qs = params.toString();
     return backendUrl(`/api/hls/master.m3u8?${qs}`);
   }
@@ -502,8 +511,13 @@ export class XtreamAPI {
           // This handles MKV, HEVC, AC3/EAC3/DTS, and any other unsupported codec
           // transparently via FFmpeg remuxing (video copy + audioΓåÆAAC for H.264,
           // full transcode for HEVC when browser can't decode it).
-          const forceH264 = !this.canPlayHevc();
-          return this.getHlsUrl(item.direct_source, item, forceH264);
+          // Niente h264=1 forzato: decide il probe backend (Fase 1 Blocco 5).
+          // Il direct_source puo' arrivare gia' avvolto in /api/proxy?url=...
+          // (il proxy riscrive gli URL dentro le playlist M3U scaricate):
+          // l'endpoint HLS vuole l'URL originale del media, che FFmpeg
+          // scarica lato server - un URL proxy relativo darebbe 403.
+          const rawSource = this.unwrapProxyUrl(item.direct_source);
+          return this.getHlsUrl(rawSource, item);
         }
         if (account.useProxy) {
           return this.getProxyUrl(item.direct_source, true);
@@ -536,8 +550,8 @@ export class XtreamAPI {
         // ALL VOD/series on web go through the server HLS pipeline.
         // The server will probe the stream: if H.264 ΓåÆ copy video, if HEVC ΓåÆ transcode.
         // Audio AC3/EAC3/DTS ΓåÆ always transcoded to AAC for browser compatibility.
-        const forceH264 = !this.canPlayHevc();
-        return this.getHlsUrl(targetUrl, item, forceH264);
+        // Niente h264=1 forzato: decide il probe backend (Fase 1 Blocco 5).
+        return this.getHlsUrl(targetUrl, item);
       }
 
       const isHttpsPage = typeof window !== 'undefined' && window.location?.protocol === 'https:';
