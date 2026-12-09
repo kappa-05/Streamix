@@ -14,6 +14,10 @@ import {
   PlayerDiagnostics,
   sanitizePlayerDiagnosticMessage,
 } from '../../services/PlayerDiagnosticsService';
+import {
+  formatDroppedRatio,
+  formatPlaybackQualityFrames,
+} from '../../services/playbackQuality';
 
 interface PlayerDiagnosticsModalProps {
   visible: boolean;
@@ -83,6 +87,8 @@ export const PlayerDiagnosticsModal: React.FC<PlayerDiagnosticsModalProps> = ({
             <Metric label="Fallback" value={`${diagnostics.fallbackAttempts} cambi`} />
             <Metric label="Stalli" value={`${diagnostics.stallsDetected} rilevati`} />
             <Metric label="Retry automatici" value={`${diagnostics.autoRetries}`} />
+            <Metric label="Frame persi" value={formatPlaybackQualityFrames(diagnostics.playbackQuality)} />
+            <Metric label="Rapporto frame persi" value={formatDroppedRatio(diagnostics.playbackQuality.droppedRatio)} />
           </View>
 
           <Text style={styles.sectionTitle}>Errori registrati</Text>

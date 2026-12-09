@@ -820,3 +820,77 @@ freccia "Torna indietro" prima di cambiare tab.
 - Interazioni DOM (modali, controlli, scorciatoie): stato React e
   eventi, non logica pura.
 - Stabilità sessioni lunghe e dropped frames: oggetto del Blocco 8.
+
+## Blocco 8 — Stabilità sessioni lunghe + dropped frames
+
+**Obiettivo:** rendere quantificabile la fluidità del player e misurare
+la stabilità in sessioni lunghe. Finora `video.getVideoPlaybackQuality()`
+non era usato in nessun punto del frontend: la diagnostica non riportava
+frame persi/totali, quindi un calo di fluidità non era misurabile, e non
+esisteva nessun test di sessione lunga.
+
+**Modifiche (solo misurazione e reporting — nessuna modifica al
+comportamento di riproduzione):**
+- `apps/frontend/src/services/playbackQuality.ts` (nuovo) + `playbackQuality.test.ts` (nuovo, 11 test): logica pura. `computeDroppedRatio` (null se totale 0, mai NaN, clamp 0..1); `accumulatePlaybackQualityStats` (somma i delta tra campioni consecutivi dei contatori cumulativi dell'API; se i contatori ripartono da zero — elemento video sostituito — l'aggregato riparte dal nuovo campione); formattatori per modale e report.
+- `apps/frontend/src/services/PlayerDiagnosticsService.ts`: nuovo campo `playbackQuality` in `PlayerDiagnostics` (stato iniziale non supportato); `formatPlayerDiagnostics` riporta "Frame video persi: persi / totali (percentuale)" oppure "non disponibile (API non supportata)".
+- `apps/frontend/src/components/player/usePlayerCore.ts`: campionamento ogni 10 s (`PLAYBACK_QUALITY_SAMPLE_INTERVAL_MS`), solo durante la riproduzione (non in pausa, non a fine riproduzione, non prima del primo `playing`). I campioni vivono in un ref (`playbackQualityRef`): niente `setState` e niente ri-render del player a ogni campione. Il ref si azzera a ogni nuovo caricamento. `syncPlaybackQualityDiagnostics()` sincronizza il ref nella diagnostica; l'intervallo vive e muore con quello del watchdog (cambio canale / chiusura / unmount). Se l'API non esiste (browser vecchi, Safari nativo) non succede niente: i campi restano non supportati.
+- `apps/frontend/src/components/UniversalVideoPlayer.tsx`: il pulsante diagnostica chiama `syncPlaybackQualityDiagnostics()` prima di aprire la modale, così i valori mostrati sono quelli correnti.
+- `apps/frontend/src/components/player/PlayerDiagnosticsModal.tsx`: due nuove metriche — "Frame persi" (persi / totali) e "Rapporto frame persi" (percentuale); "—" quando l'API non è supportata.
+
+**Test:** 12 nuovi (11 in `playbackQuality.test.ts`, 1 in `PlayerDiagnosticsService.test.ts` per il nuovo campo e la riga nel report). Totale atteso 274/274 (da confermare a fine blocco).
+
+**Bug trovato in verifica e corretto qui (importante):** il primo
+smoke test mostrava in modale "Frame persi: —" dopo 2 minuti di
+riproduzione, mentre la lettura diretta di `getVideoPlaybackQuality()`
+dava 0/1504. Causa: l'intervallo di campionamento viveva nell'effect
+dei listener video, le cui dipendenze includono `saveProgress`, che
+cambia identità a ogni `timeupdate` (dipende da `currentTime`): durante
+la riproduzione normale l'effect veniva ricreato ~4 volte al secondo e
+l'intervallo da 10 s non scattava mai (stessa sorte per l'intervallo
+watchdog da 5 s, che però funziona lo stesso per il suo scopo: in
+stallo `currentTime` è fermo, l'effect smette di ricrearsi e il tick
+parte). Correzione: il campionamento vive ora in un effect separato
+con dipendenze vuote — il callback legge solo ref stabili, parte al
+mount e si ferma all'unmount. Prova dopo la correzione (sonda headless,
+live 40 s): modale "Frame persi: 0 / 887, Rapporto: 0.00%" contro
+lettura diretta 0/1012 (il campione in modale è quello da 10 s prima,
+coerente). Il watchdog NON è stato spostato: il suo scopo (stallo a
+`currentTime` fermo) è già coperto; resta il limite noto che in
+quasi-stallo (avanzamento minimo ma non nullo) il tick potrebbe
+ritardare — da valutare in un blocco dedicato se Giuseppe lo chiede.
+
+**Misure sessione lunga (verifica reale, Chromium headless, sorgenti
+generate in locale, driver `cdp-long-session.mjs` in
+`~/workspace/fase3-b8/`, risultati in
+`risultati-sessione-lunga.json`, backend reale in locale con patch
+solo-loopback): sessione 14:18–15:13 CET (55 min), 0 errori console,
+0 richieste fallite.**
+
+- **Live TS 30 min (30 campioni, 1/min):** `currentTime` 0,25 → 1741 s
+  senza mai fermarsi; heap JS 10,8 → 12,7 MB (min 9,9, max 14,2 —
+  oscillazione, nessun trend di crescita); frame persi **1 / 43.496
+  (0,0023%)**, 0 corrotti; CPU media 16,8% (16,0–17,4, stabile);
+  0 stalli, 0 retry, 0 errori terminali, video mai sparito. Modale a
+  fine fase: "Frame persi: 1 / 44.863, Rapporto: 0.00%" (il totale in
+  modale è più alto perché il campionamento dell'app ogni 10 s ha
+  catturato più frame dell'ultimo campione del driver — coerente).
+- **VOD lungo 25 min (25 campioni, film H.264 1500 s via pipeline HLS
+  in copy):** `currentTime` 0,19 → 1443,37 s di 1499,8 s all'ultimo
+  campione; heap JS 11,7 → 13,7 MB (min 11,0, max 17,8 — oscillazione,
+  nessun trend); frame persi **5 / 36.038 (0,0139%)**, 0 corrotti; CPU
+  media 17,0% (15,9–21,2); 0 stalli, 0 retry, 0 errori terminali.
+  Modale a fine fase: "Frame persi: 5 / 37.379, Rapporto: 0.01%".
+  L'asserzione driver "VOD arrivato alla fine" risulta FAIL solo per
+  la granularità di campionamento: l'ultimo campione è a 1443 s e il
+  film è arrivato a 24:59 / 24:59 durante la lettura della modale
+  (screenshot `modal-vod.png`: timeline a fine corsa) — il film è
+  stato riprodotto per intero, senza errori. "Stato: In pausa" in
+  modale è l'evento `pause` che accompagna `ended` (`onEnded` non
+  aggiorna lo stato diagnostico): corretto, non un'anomalia.
+- **Anomalie: nessuna.** Nessuna crescita anomala di memoria, nessun
+  rapporto di frame persi alto, nessuno stallo. I 6 frame persi totali
+  su ~80.000 (0,008%) sono rumore di decodifica software in headless.
+- **Nota cosmetica:** nella modale diagnostica le due nuove righe
+  ("Frame persi", "Rapporto frame persi") stanno in fondo e richiedono
+  lo scroll per essere viste (la modale è scrollabile, i valori sono
+  raggiungibili e il report copiabile li include).

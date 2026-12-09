@@ -2,6 +2,11 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import { PlayingStream, Account, MediaTrack, QualityLevel, PlaybackSpeed } from '../../types';
 import { createInitialDiagnostics, PlayerDiagnostics, sanitizePlayerDiagnosticMessage } from '../../services/PlayerDiagnosticsService';
+import {
+  accumulatePlaybackQualityStats,
+  createInitialPlaybackQualityStats,
+  PLAYBACK_QUALITY_SAMPLE_INTERVAL_MS,
+} from '../../services/playbackQuality';
 import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
 import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
@@ -118,6 +123,13 @@ export function usePlayerCore({
   const loadGenerationRef = useRef(0);
   const autoRetryRef = useRef<(() => void) | null>(null);
 
+  // Qualità di riproduzione (Fase 3, Blocco 8): i campioni di
+  // `getVideoPlaybackQuality()` vivono in un ref, non nello stato —
+  // aggiornarli ogni 10 s non deve ri-renderizzare il player. La
+  // sincronizzazione nella diagnostica avviene solo quando l'utente
+  // apre la modale (vedi `syncPlaybackQualityDiagnostics`).
+  const playbackQualityRef = useRef(createInitialPlaybackQualityStats());
+
   // Core playback states
   const [isPlaying, setIsPlaying] = useState(true);
   const [isBuffering, setIsBuffering] = useState(true);
@@ -190,6 +202,17 @@ export function usePlayerCore({
   const setTerminalError = useCallback((message: string) => {
     setErrorMsg(message);
     setDiagnostics(prev => ({ ...prev, status: 'Errore' }));
+  }, []);
+
+  // Sincronizza i campioni di qualità video (tenuti in un ref per non
+  // ri-renderizzare a ogni campione) nella diagnostica: chiamato quando
+  // l'utente apre la modale diagnostica, così i valori mostrati sono
+  // quelli correnti. Se i valori non sono cambiati dall'ultima
+  // sincronizzazione, lo stato resta lo stesso oggetto (niente render).
+  const syncPlaybackQualityDiagnostics = useCallback(() => {
+    setDiagnostics(prev => (prev.playbackQuality === playbackQualityRef.current
+      ? prev
+      : { ...prev, playbackQuality: playbackQualityRef.current }));
   }, []);
 
   const clearPendingAutoRetry = useCallback(() => {
@@ -820,6 +843,7 @@ export function usePlayerCore({
       diagnosticsSessionStartedAtRef.current = sessionStartedAt;
       firstPlaybackAtRef.current = null;
       bufferingStartedAtRef.current = null;
+      playbackQualityRef.current = createInitialPlaybackQualityStats();
       setDiagnostics({
         ...createInitialDiagnostics(),
         sessionStartedAt,
@@ -1189,6 +1213,44 @@ export function usePlayerCore({
       video.removeEventListener('ended', onEnded);
     };
   }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery, refreshNativeAudioTracks, updateLiveBehind]);
+
+  // Campionamento qualità video (Fase 3, Blocco 8): ogni 10 s, solo
+  // durante la riproduzione, legge `getVideoPlaybackQuality()` e
+  // aggrega i contatori in un ref — niente setState, niente ri-render
+  // del player. Se l'API non esiste (browser vecchi, Safari nativo)
+  // non succede niente: i campi restano non supportati.
+  // L'intervallo vive in un effect SEPARATO da quello dei listener
+  // video: quell'effect dipende da `saveProgress`, che cambia identità
+  // a ogni `timeupdate` (dipende da `currentTime`), quindi verrebbe
+  // ricreato ~4 volte al secondo e l'intervallo non scatterebbe mai
+  // durante la riproduzione normale — proprio quando deve campionare.
+  // Qui le dipendenze sono vuote: il callback legge solo ref stabili,
+  // quindi l'intervallo parte al mount e si ferma all'unmount; il ref
+  // dei campioni si azzera a ogni nuovo caricamento nell'effect di
+  // lifecycle. Il campionamento non tocca la riproduzione: una lettura
+  // sincrona di due contatori.
+  useEffect(() => {
+    const qualityInterval = setInterval(() => {
+      const videoEl = webVideoRef.current;
+      if (!videoEl) return;
+      if (videoEl.paused || videoEl.ended) return;
+      if (firstPlaybackAtRef.current === null) return;
+      const getQuality = (videoEl as any).getVideoPlaybackQuality;
+      if (typeof getQuality !== 'function') return;
+      let quality: { droppedVideoFrames?: number; totalVideoFrames?: number } | null = null;
+      try {
+        quality = getQuality.call(videoEl);
+      } catch {
+        return;
+      }
+      if (!quality) return;
+      playbackQualityRef.current = accumulatePlaybackQualityStats(playbackQualityRef.current, {
+        droppedVideoFrames: quality.droppedVideoFrames ?? 0,
+        totalVideoFrames: quality.totalVideoFrames ?? 0,
+      });
+    }, PLAYBACK_QUALITY_SAMPLE_INTERVAL_MS);
+    return () => clearInterval(qualityInterval);
+  }, []);
 
   // Controls Handlers
   const togglePlayPause = useCallback(() => {
@@ -1584,6 +1646,7 @@ export function usePlayerCore({
     duration,
     bufferPercent,
     diagnostics,
+    syncPlaybackQualityDiagnostics,
     volume,
     isMuted,
     videoFit,

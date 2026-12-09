@@ -51,6 +51,11 @@ describe('createInitialDiagnostics', () => {
     expect(d.fallbackAttempts).toBe(0);
     expect(d.stallsDetected).toBe(0);
     expect(d.autoRetries).toBe(0);
+    expect(d.playbackQuality.supported).toBe(false);
+    expect(d.playbackQuality.samples).toBe(0);
+    expect(d.playbackQuality.droppedVideoFrames).toBe(0);
+    expect(d.playbackQuality.totalVideoFrames).toBe(0);
+    expect(d.playbackQuality.droppedRatio).toBeNull();
     expect(d.errors).toEqual([]);
     expect(d.sessionStartedAt).toBeNull();
   });
@@ -77,8 +82,22 @@ describe('formatPlayerDiagnostics', () => {
     expect(out).toContain('Tentativi di fallback: 1');
     expect(out).toContain('Stalli rilevati (watchdog): 1');
     expect(out).toContain('Retry automatici: 1');
+    expect(out).toContain('Frame video persi: non disponibile (API non supportata)');
     expect(out).toContain('1. HLS networkError: fragLoadError');
     expect(out).toContain('2. Errore generico');
+  });
+  it('frame persi misurati → "persi / totali (percentuale)"', () => {
+    const d = createInitialDiagnostics();
+    d.playbackQuality = {
+      supported: true,
+      samples: 6,
+      droppedVideoFrames: 12,
+      totalVideoFrames: 45000,
+      droppedRatio: 12 / 45000,
+      lastDroppedVideoFrames: 12,
+      lastTotalVideoFrames: 45000,
+    };
+    expect(formatPlayerDiagnostics(d)).toContain('Frame video persi: 12 / 45000 (0.03%)');
   });
   it('senza errori → "Nessun errore registrato"; avvio null → "Non disponibile"', () => {
     const out = formatPlayerDiagnostics(createInitialDiagnostics());

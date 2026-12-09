@@ -83,6 +83,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     duration,
     bufferPercent,
     diagnostics,
+    syncPlaybackQualityDiagnostics,
     volume,
     isMuted,
     videoFit,
@@ -698,7 +699,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
               <TouchableOpacity style={styles.iconBtn} onPress={() => setShortcutsModalVisible(true)} accessibilityLabel="Scorciatoie">
                 <Ionicons name="help-circle-outline" size={18} color="#fff" />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.iconBtn} onPress={() => setDiagnosticsModalVisible(true)} accessibilityLabel="Diagnostica player">
+              <TouchableOpacity style={styles.iconBtn} onPress={() => { syncPlaybackQualityDiagnostics(); setDiagnosticsModalVisible(true); }} accessibilityLabel="Diagnostica player">
                 <Ionicons name="pulse-outline" size={18} color="#fff" />
               </TouchableOpacity>
             </View>

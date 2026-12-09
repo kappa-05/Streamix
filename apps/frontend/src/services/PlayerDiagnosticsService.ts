@@ -1,3 +1,10 @@
+import {
+  createInitialPlaybackQualityStats,
+  formatDroppedRatio,
+  formatPlaybackQualityFrames,
+  type PlaybackQualityStats,
+} from './playbackQuality';
+
 export type PlayerEngine = 'HLS.js' | 'MPEG-TS' | 'HTML5' | 'Sconosciuto';
 
 export type PlayerStatus =
@@ -19,6 +26,8 @@ export interface PlayerDiagnostics {
   stallsDetected: number;
   /** Retry automatici eseguiti dopo errori terminali (Fase 3, Blocco 4). */
   autoRetries: number;
+  /** Frame video persi/totali da `getVideoPlaybackQuality()` (Fase 3, Blocco 8). */
+  playbackQuality: PlaybackQualityStats;
   errors: string[];
   sessionStartedAt: number | null;
 }
@@ -32,6 +41,7 @@ export const createInitialDiagnostics = (): PlayerDiagnostics => ({
   fallbackAttempts: 0,
   stallsDetected: 0,
   autoRetries: 0,
+  playbackQuality: createInitialPlaybackQualityStats(),
   errors: [],
   sessionStartedAt: null,
 });
@@ -72,6 +82,9 @@ export const formatPlayerDiagnostics = (
     `Tentativi di fallback: ${diagnostics.fallbackAttempts}`,
     `Stalli rilevati (watchdog): ${diagnostics.stallsDetected}`,
     `Retry automatici: ${diagnostics.autoRetries}`,
+    `Frame video persi: ${diagnostics.playbackQuality.supported
+      ? `${formatPlaybackQualityFrames(diagnostics.playbackQuality)} (${formatDroppedRatio(diagnostics.playbackQuality.droppedRatio)})`
+      : 'non disponibile (API non supportata)'}`,
     '',
     'ERRORI:',
     errors,
