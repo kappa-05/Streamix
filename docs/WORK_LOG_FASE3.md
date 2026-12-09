@@ -230,3 +230,94 @@ HEVC/10-bit/probe fallito in transcodifica.
   scattare la riscrittura proxy del backend. Con playlist servite come
   `text/plain` la riscrittura non scatta e l'unwrap non serve, ma e
   comunque innocuo.
+
+## Blocco 3 — Sottotitoli backend HLS
+
+**Problema:** in `MANIFEST_PARSED` la lista corretta da
+`hls.subtitleTracks` veniva impostata in modo sincrono, ma la fetch
+`/api/media_info` (ramo audio, scatta sempre per i VOD backend HLS
+perche il master non dichiara rendition audio) risolveva dopo e
+sovrascriveva `subtitleTracks` con gli indici di stream della sorgente.
+`handleSelectSubtitleTrack` cercava poi quell'id tra le rendition HLS:
+senza corrispondenza `hls.subtitleTrack` restava invariato, ma l'UI
+segnava comunque la traccia come attiva (selezione fantasma: l'utente
+sceglie un sottotitolo e non appare niente, senza errore). Il caso si
+riproduce in pratica dopo un cambio di traccia audio: il player
+ricarica la media playlist (`index.m3u8`, senza rendition) e la lista
+da media_info veniva offerta senza che ci fosse niente di
+riproducibile.
+
+**Correzioni:**
+- `apps/frontend/src/components/player/usePlayerCore.ts` (+47/−33):
+  la fetch `media_info` non tocca piu i sottotitoli (solo la parte
+  audio resta); la lista in UI viene sempre dalle rendition HLS
+  (`resolveSubtitleTrackList`); nuovo listener
+  `SUBTITLE_TRACKS_UPDATED` che risincronizza la lista se le rendition
+  arrivano o cambiano dopo `MANIFEST_PARSED`; `handleSelectSubtitleTrack`
+  risolve la selezione con `resolveSubtitleSelection` e, se nessuna
+  rendition corrisponde, non cambia niente in UI e non chiude la modale
+  (niente selezione fantasma). "Disattivati" imposta sempre
+  `hls.subtitleTrack = -1` e disattiva tutte le tracce in UI. Stessa
+  guardia nel percorso nativo `video.textTracks`.
+- `apps/frontend/src/services/subtitleTracks.ts` (nuovo): logica pura
+  `mapHlsSubtitleTracks` (id = indice rendition, 1:1),
+  `resolveSubtitleTrackList` (solo rendition HLS; le tracce sorgente
+  non vengono mai offerte), `resolveSubtitleSelection` (-1 disattiva
+  sempre; indice valido -> rendition; id senza corrispondenza -> null).
+- `apps/frontend/src/services/subtitleTracks.test.ts` (nuovo): 10 test.
+
+**Verifiche:**
+- `npm test`: 123/123 verdi (113 preesistenti + 10 nuovi).
+- `npx tsc --noEmit`: pulito. Expo Web export: OK.
+- Verifica live headless (Chromium, driver CDP `/tmp/fase3-b3/cdp-test.mjs`,
+  VOD di prova generato in locale con 2 audio + 2 sottotitoli reali
+  IT/EN, backend reale `server.py` in `/tmp` con patch solo-loopback
+  alla guardia SSRF e `ALLOWED_ORIGINS` di test; repo backend
+  intatto): **11/11 passi, 0 errori console, 0 richieste fallite**.
+  - Modale tracce: tab "Sottotitoli (2)" anche dopo che media_info
+    risolve; righe ITA + ENG.
+  - IT selezionato -> cue visibile a schermo
+    ("Ciao, questi sono i sottotitoli italiani.", `mode=showing`,
+    `activeCues=1`); "Disattivati" -> entrambe le tracce `disabled`,
+    0 cue; EN selezionato -> cue "Hello, these are the English
+    subtitles.".
+  - Dopo cambio traccia audio (reload media playlist): modale
+    "Sottotitoli (0)", `textTracks=[]` — nessuna traccia fantasma.
+  - Screenshot: `/tmp/fase3-b3/subs-it.png`, `/tmp/fase3-b3/subs-en.png`;
+    risultati JSON: `/tmp/fase3-b3/risultati-fixed.json` (11/11).
+- Confronto A/B con `git stash` (codice vecchio, stesso driver in
+  modalita `old`): 10/11 passi, ma dopo il cambio audio la modale
+  offre "Sottotitoli (2)" da media_info e la selezione viene accettata
+  in UI mentre `textTracks=[]` — **fantasma confermato**
+  (`/tmp/fase3-b3/risultati-old.json`). Al primo caricamento il vecchio
+  codice funzionava (gli id sorgente coincidono con gli indici
+  rendition quando il master e usato): il fantasma si manifesta dopo
+  il cambio traccia audio. Dopo `git stash pop` albero integro e test
+  di nuovo 11/11.
+
+**Percorsi non supportati (onesti, nessuna traccia finta in UI):**
+- Live TS / mpegts: `mpegts.js` non espone tracce sottotitoli; il
+  pulsante tracce non compare per i sottotitoli (solo audio se >1).
+- HLS nativo Safari: `subtitleTracks` non viene popolato da
+  `video.textTracks`, quindi la modale non offre sottotitoli; il ramo
+  `textTracks` in `handleSelectSubtitleTrack` resta come fallback.
+- Dopo un cambio traccia audio i sottotitoli non sono piu offerti
+  finche non si riapre il contenuto (il reload usa la media playlist,
+  senza rendition): limite noto, non una selezione fantasma.
+
+**Limiti noti e osservazioni:**
+- Il probe backend legge il titolo traccia da `title` o
+  `handler_name`: nei file MP4 il titolo finisce nel tag `name`, quindi
+  le etichette in modale sono "SubtitleHandler"/"SoundHandler" per
+  tutte le tracce, distinte solo dal badge lingua (ITA/ENG). Cosmetico
+  pre-esistente lato backend, fuori ambito di questo blocco (solo
+  frontend).
+- Il file di prova iniziale aveva il `moov` atom alla fine: ffmpeg via
+  HTTP non poteva fare seek (il media server di prova non dichiara
+  `Accept-Ranges`) e il worker HLS falliva. Rigenerato con
+  `-movflags +faststart` (moov davanti): problema solo del media di
+  prova, non del prodotto.
+- I pulsanti del player non hanno `role="button"` nel DOM e i controlli
+  si nascondono dopo 2,8 s: il driver usa click reali via CDP
+  (`Input.dispatchMouseEvent`) e individua il pulsante tracce
+  dall'icona Ionicons nel gruppo destro dei controlli.

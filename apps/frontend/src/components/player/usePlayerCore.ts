@@ -5,6 +5,7 @@ import { createInitialDiagnostics, PlayerDiagnostics, sanitizePlayerDiagnosticMe
 import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
 import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
+import { resolveSubtitleSelection, resolveSubtitleTrackList } from '../../services/subtitleTracks';
 import { backendUrl } from '../../config/runtime';
 
 let HlsClass: any = null;
@@ -352,30 +353,36 @@ export function usePlayerCore({
                   }));
                   setActiveAudioTrack(selectedAudio);
                 }
-                if (info?.subtitle_tracks?.length > 0) {
-                  setSubtitleTracks(info.subtitle_tracks.map((sub: any, idx: number) => ({
-                    id: sub.stream_index !== undefined ? sub.stream_index : idx,
-                    label: sub.title || (sub.language ? `Sottotitolo ${sub.language.toUpperCase()}` : `Sottotitolo ${idx + 1}`),
-                    language: sub.language || '',
-                    active: false,
-                    kind: 'subtitle'
-                  })));
-                }
+                // I sottotitoli NON vengono presi da qui: `info.subtitle_tracks`
+                // contiene gli indici di stream della sorgente (es. 2, 3), non
+                // gli indici delle rendition HLS. Se sovrascrivessero la lista
+                // impostata qui sotto da `hls.subtitleTracks`, la selezione
+                // non troverebbe nessuna rendition e diventerebbe un fantasma
+                // in UI (traccia segnata attiva, sottotitoli mai visibili).
+                // La lista mostrata è sempre quella delle rendition HLS
+                // (vedi `resolveSubtitleTrackList`); senza rendition non si
+                // offre niente, anche se media_info ha trovato tracce.
               })
               .catch(() => {});
           }
         }
 
-        if (hls.subtitleTracks && hls.subtitleTracks.length > 0) {
-          setSubtitleTracks(hls.subtitleTracks.map((track: any, idx: number) => ({
-            id: idx,
-            label: track.name || track.lang || `Sottotitolo ${idx + 1}`,
-            language: track.lang || '',
-            active: idx === hls.subtitleTrack,
-            kind: 'subtitles'
-          })));
-          setActiveSubtitleTrack(hls.subtitleTrack ?? -1);
-        }
+        // Sottotitoli: fonte autorevole = rendition HLS del master.
+        // `resolveSubtitleTrackList` mappa le rendition (id = indice
+        // rendition) e ignora le tracce sorgente da /api/media_info, che
+        // non sono riproducibili senza rendition.
+        setSubtitleTracks(resolveSubtitleTrackList(hls.subtitleTracks, null, hls.subtitleTrack ?? -1));
+        setActiveSubtitleTrack(hls.subtitleTrack ?? -1);
+      });
+
+      // Le rendition possono arrivare o aggiornarsi anche dopo
+      // MANIFEST_PARSED: la lista in UI resta sempre quella HLS, con lo
+      // stato attivo reale (niente sovrascritture da media_info).
+      hls.on(HlsClass.Events.SUBTITLE_TRACKS_UPDATED, () => {
+        if (hlsRef.current !== hls) return;
+        if (!hls.subtitleTracks || hls.subtitleTracks.length === 0) return;
+        setSubtitleTracks(resolveSubtitleTrackList(hls.subtitleTracks, null, hls.subtitleTrack ?? -1));
+        setActiveSubtitleTrack(hls.subtitleTrack ?? -1);
       });
 
       hls.on(HlsClass.Events.ERROR, (_event: any, data: any) => {
@@ -1049,23 +1056,30 @@ export function usePlayerCore({
   }, [currentTime, setTerminalError, streamSession]);
 
   const handleSelectSubtitleTrack = useCallback((idx: number) => {
-    setActiveSubtitleTrack(idx);
-    if (hlsRef.current && Array.isArray(hlsRef.current.subtitleTracks)) {
-      if (idx === -1) {
-        hlsRef.current.subtitleTrack = -1;
-      } else if (hlsRef.current.subtitleTracks.length > 0) {
-        const subtitle = hlsRef.current.subtitleTracks.findIndex((track: any, trackIndex: number) =>
-          trackIndex === idx || Number(track.id) === idx
-        );
-        if (subtitle >= 0) hlsRef.current.subtitleTrack = subtitle;
-      }
-    } else if (webVideoRef.current?.textTracks) {
-      Array.from(webVideoRef.current.textTracks).forEach((track, trackIndex) => {
+    const hls = hlsRef.current;
+    if (hls && Array.isArray(hls.subtitleTracks)) {
+      // `null` = nessuna rendition corrispondente (es. id sorgente da
+      // media_info): non segnare niente in UI e non chiudere la modale.
+      // Senza questa guardia la traccia risultava attiva in UI mentre
+      // `hls.subtitleTrack` restava invariato e non appariva niente.
+      const selected = resolveSubtitleSelection(hls.subtitleTracks, idx);
+      if (selected === null) return;
+      hls.subtitleTrack = selected;
+      setActiveSubtitleTrack(idx);
+      setSubtitleTracks(prev => prev.map(t => ({ ...t, active: t.id === idx })));
+      setTrackModalVisible(false);
+      return;
+    }
+    if (webVideoRef.current?.textTracks) {
+      const tracks = Array.from(webVideoRef.current.textTracks);
+      if (idx !== -1 && !tracks[idx]) return;
+      tracks.forEach((track, trackIndex) => {
         track.mode = idx !== -1 && trackIndex === idx ? 'showing' : 'disabled';
       });
+      setActiveSubtitleTrack(idx);
+      setSubtitleTracks(prev => prev.map(t => ({ ...t, active: t.id === idx })));
+      setTrackModalVisible(false);
     }
-    setSubtitleTracks(prev => prev.map(t => ({ ...t, active: t.id === idx })));
-    setTrackModalVisible(false);
   }, []);
 
   const handleSelectQualityLevel = useCallback((levelId: number) => {
