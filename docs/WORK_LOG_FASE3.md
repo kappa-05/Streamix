@@ -1011,3 +1011,147 @@ episodio, 1 stagione); test con una serie reale del provider
 (multi-stagione, episodi lunghi, sottotitoli/tracce multiple) resta da
 fare con la playlist di Giuseppe quando vuole. Auto-next M3U assente
 per design (vedi sopra). Safari nativo non verificabile in VM.
+
+## Chiusura della Fase 3
+
+**Blocco 10 — verifica finale e chiusura documentale (2026-12-09,
+main 68a43ea).** Nessuna modifica al codice di prodotto: solo questo
+registro. Le verifiche sotto sono state **rifatte in questo blocco**,
+non copiate dai risultati dei blocchi precedenti.
+
+### Verifica finale (rifatta il 2026-12-09)
+
+| Verifica | Esito |
+|---|---|
+| Test frontend (`npm test`) | **274/274 verdi, 18 file** |
+| Test backend (`python3 -m unittest discover -s services/backend/tests`) | **58/58 verdi** (backend non toccato in Fase 3) |
+| TypeScript (`npx tsc --noEmit`) | Pulito (exit 0) |
+| Expo Web export (`npx expo export --platform web`) | OK (`dist/` esportata) |
+| `git log` su main | 9 commit Fase 3 (34fbb94 Blocco 1 → 68a43ea Blocco 9), albero pulito, allineato al remoto |
+| Fumo headless finale | **20/20 asserzioni PASS** (vedi sotto) |
+
+**Fumo headless finale** — driver CDP `cdp-smoke.mjs` (Chromium
+headless), infrastruttura in `~/workspace/fase3-b10/` (non nel repo):
+playlist M3U di prova con 1 live + 2 VOD (media del Blocco 8,
+`~/workspace/fase3-b8/media/`), backend reale di test (:8080, copia di
+`server.py` con patch solo-loopback), export web servito in locale
+(:8898). Run 2026-12-09 ~17:25 CET, **20/20 asserzioni PASS, 0 errori
+console, 0 richieste fallite** (`risultati-fumo.json`, screenshot in
+`~/workspace/fase3-b10/`):
+
+- Login M3U con la playlist di prova; tab Live con "Canale Uno"
+  visibile; live in riproduzione (`currentTime` 0,24 → 3,24). ✅
+- Torna alla diretta: pausa, attesa 12 s → pulsante "Torna alla
+  diretta" visibile; click → ripresa al live edge (`currentTime`
+  15,18 → 17,14, in avanzamento). ✅
+- Zapping nascosto con 1 solo canale live (lista <2, corretto). ✅
+- Diagnostica: modale aperta, metrica "Frame persi" presente
+  (motore MPEG-TS, "In riproduzione", avvio 0,78 s, stalli 0, retry 0). ✅
+- VOD: dettaglio "Film Test" → "Riproduci" → in riproduzione
+  (`currentTime` 0,34 → 3,34, durata 30 s); nessun errore di
+  riproduzione mostrato. ✅
+
+Nota sul driver (non difetto del prodotto): nel primo run il click
+sulla card VOD apriva il dettaglio invece del player — per i VOD la
+card apre il dettaglio con il pulsante "Riproduci" (comportamento
+atteso), il driver è stato corretto con il click aggiuntivo e il
+secondo run è 20/20.
+
+### Tabella finale attività → stato
+
+| Attività | Stato finale | Evidenza |
+|---|---|---|
+| Live TV | ✅ Completa | Riproduzione live verificata (Blocchi 1, 5, 6, 8, 9, fumo finale); zapping e diretta (Blocco 6) |
+| VOD | ✅ Completa | Copy H.264 senza ritrascodifica (Blocco 2); riproduzione fino alla fine (Blocchi 2, 7, 9, fumo finale) |
+| Serie | ✅ Completa | Episodio end-to-end, auto-next, resume, posizioni distinte (Blocco 9, 45/45) |
+| Riproduzione HLS | ✅ Completa | HLS.js + backend HLS copy/transcode (Fase 1 Blocco 5, Fase 3 Blocco 2) |
+| Buffering | ✅ Completa | Indicatore + watchdog stallo (Blocco 4) + dropped frames in diagnostica (Blocco 8) |
+| Cambio canale | ✅ Completa | Race risolta con guardia streamSession (Blocco 1, A/B 8/11 → 21/21) |
+| Gestione errori | ✅ Completa | Catene di fallback in unit (Blocco 7) + retry automatico (Blocco 4) + messaggi in italiano |
+| Audio | ✅ Completa | Volume, mute, slider, banner autoplay mutato (pre-esistente, invariato) |
+| Tracce audio multiple | ✅ Completa (Web) | HLS, backend HLS, live TS e Safari nativo (Blocco 5; Safari solo unit, non verificabile in VM) |
+| Sottotitoli | ✅ Completa (Web) | Rendition HLS, niente selezioni fantasma (Blocco 3; live TS e Safari nativo senza sottotitoli, non finti) |
+| Controlli player | ✅ Completa | Play/pausa, seek, ±10 s, volume, velocità, fullscreen, PiP, fit, qualità, tracce, scorciatoie, diagnostica, mini-player, auto-next, diretta, zapping |
+| Cleanup | ✅ Completa | destroyEngines + timeout cancellabili + guardia streamSession (Blocchi 1, 4); sessioni HLS backend con scadenza 600 s |
+| Concorrenza | ✅ Completa | Una sola istanza player; race cambio canale risolta (Blocco 1) |
+| Stabilità sessioni lunghe | ✅ Completa | Sessione reale 55 min: memoria senza trend, 0 stalli/retry/errori (Blocco 8) |
+| Prestazioni | ✅ Completa | Copy H.264 (Blocco 2: avvio ~3× più veloce); dropped frames misurati (Blocco 8: 6 persi su ~80.000, 0,008%) |
+
+### Criterio di completamento della roadmap
+
+Criterio Fase 3: *riproduzione verificata, gestione degli errori
+testata, stabilità documentata.*
+
+- **Riproduzione verificata** con sorgenti lecite e controllabili
+  (generate in locale, nessuna credenziale reale): live TS e HLS,
+  VOD H.264 (copy) e HEVC (transcode), serie S01E01–E03, sottotitoli
+  IT/EN reali, tracce audio ITA/ENG reali (440 Hz → 880 Hz).
+  Verifiche live: Blocchi 1–6 e 8–9 + fumo finale 20/20. ✅
+- **Gestione degli errori testata**: catene di fallback HLS/mpegts/
+  HTML5 coperte in unit (Blocco 7, 53 test `playerFallback`);
+  watchdog stallo + 1 retry automatico verificati headless (Blocco 4,
+  16/16); errore manifest fatale corretto (Blocco 4); errori
+  terminali con messaggio in italiano e "Riprova" manuale. ✅
+- **Stabilità documentata**: sessione lunga reale 55 min (Blocco 8:
+  live 30 min 1 frame perso su 43.496, VOD 25 min 5 su 36.038,
+  memoria 10,8 → 12,7 MB live e 11,7 → 13,7 MB VOD senza trend,
+  0 stalli/retry/errori); dropped frames in diagnostica. ✅
+
+**Conteggio finale test:** frontend **274/274** (18 file, da 95 a
+inizio Fase 3: +179 test, di cui 91 del Blocco 7); backend **58/58**
+(invariato, non toccato in Fase 3). TypeScript pulito, export web OK.
+
+**La Fase 3 è COMPLETA.**
+
+### Limiti noti rimasti
+
+- Dopo un cambio traccia audio i sottotitoli non sono più offerti
+  finché non si riapre il contenuto (il reload usa la media playlist
+  senza rendition) — Blocco 3. Non una selezione fantasma: la modale
+  mostra "Sottotitoli (0)".
+- Dopo il cambio traccia su un live TS il canale resta sulla pipeline
+  HLS finché non viene riaperto (latenza ~6 s invece di ~1-2 s) —
+  Blocco 5.
+- Safari nativo non verificabile in VM: i rami `video.audioTracks` e
+  `video.textTracks` sono coperti solo da test unit — Blocchi 3 e 5.
+- Live TS e Safari nativo restano senza sottotitoli (non finti in UI)
+  — Blocco 3.
+- Auto-next M3U assente per design: ogni episodio M3U è una serie a
+  sé; raggrupparli per nome sarebbe una feature nuova, decisione per
+  Giuseppe — Blocco 9.
+- Watchdog in quasi-stallo: se il flusso avanza pochissimo ma non è
+  fermo, il tick di controllo può ritardare (l'effect dei listener
+  video si ricrea a ogni `timeupdate`) — Blocco 8. Da valutare in un
+  blocco dedicato se Giuseppe lo chiede.
+- Un probe backend fallito resta in cache per URL fino al riavvio del
+  backend (durata di fallback 7200 s) — Blocco 9, intervento Fase 1
+  se Giuseppe lo chiede.
+- In modalità copy i segmenti cadono solo sui keyframe della sorgente:
+  con GOP molto lunghi la durata reale non corrisponde ai 6 s
+  dichiarati (limite noto del Blocco 5 Fase 1).
+- Un avvio più lento di 15 s con zero avanzamento viene trattato dal
+  watchdog come stallo: su reti molto lente il fallback potrebbe
+  forzare una transcodifica `h264=1` su un VOD che stava solo
+  partendo piano — Blocco 4.
+- Dopo che l'errore terminale è mostrato, la modale diagnostica non è
+  più raggiungibile (l'overlay errore copre i controlli) — Blocco 4.
+- Note cosmetiche pre-esistenti (non toccate): le righe "Frame persi"
+  in modale diagnostica stanno in fondo e richiedono lo scroll; nella
+  modale EPG la X si sovrappone al pulsante "Guarda Ora"; in Home un
+  errore di caricamento cataloghi resta invisibile.
+
+### Fuori dalla Fase 3
+
+- Player nativo iOS/Android (non implementato; `UniversalVideoPlayer`
+  usa `<video>`/MSE solo Web).
+- Supabase / account Streamix / sync cloud (Fase 4).
+- Motore Rust (Fase 5, solo se miglioramento misurabile).
+- Collaudo multipiattaforma (Fase 6: Web desktop, iOS, Android, iPad,
+  tablet Android — anche su dispositivi fisici).
+- Release e deploy (Fase 7; nessun deploy eseguito).
+- Decisione password IPTV in chiaro (di Giuseppe, non implementata
+  senza di lui).
+- Test con la playlist reale di Giuseppe (credenziali reali mai usate
+  in Fase 3).
+- `.env.example` frontend ancora con `EXPO_PUBLIC_API_URL=
+  http://localhost:8080` (da allineare, Fase 7).
