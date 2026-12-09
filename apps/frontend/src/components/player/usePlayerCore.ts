@@ -4,6 +4,7 @@ import { PlayingStream, Account, MediaTrack, QualityLevel, PlaybackSpeed } from 
 import { createInitialDiagnostics, PlayerDiagnostics, sanitizePlayerDiagnosticMessage } from '../../services/PlayerDiagnosticsService';
 import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
+import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
 import { backendUrl } from '../../config/runtime';
 
 let HlsClass: any = null;
@@ -56,6 +57,20 @@ export function usePlayerCore({
   const pendingSeekRef = useRef<number | null>(null);
   const resumeSeekAppliedRef = useRef(false);
   const loadStreamRef = useRef<((url: string) => void) | null>(null);
+
+  // Guardia di sessione anti-race (Fase 3, Blocco 1): ogni caricamento di un
+  // canale apre una nuova sessione. I fallback programmati con setTimeout e
+  // le continuazioni dopo un await appartengono alla sessione che li ha
+  // creati: se nel frattempo l'utente cambia canale (o chiude il player),
+  // la sessione viene invalidata e quei fallback non toccano più il player.
+  // Senza questo controllo il timeout del vecchio canale scattava dopo il
+  // cambio e ricaricava l'URL del vecchio canale, distruggendo il motore
+  // del nuovo. L'oggetto guardia è creato una sola volta e non cambia mai.
+  const streamSessionRef = useRef<StreamSessionGuard | null>(null);
+  if (streamSessionRef.current === null) {
+    streamSessionRef.current = createStreamSessionGuard();
+  }
+  const streamSession = streamSessionRef.current;
 
   // Core playback states
   const [isPlaying, setIsPlaying] = useState(true);
@@ -395,7 +410,7 @@ export function usePlayerCore({
               const altTs = targetUrl.replace(/\.m3u8(\?.*)?$/i, '.ts$1');
               if (altTs !== targetUrl) {
                 isSwitchingRef.current = true;
-                setTimeout(() => {
+                streamSession.schedule(() => {
                   isSwitchingRef.current = false;
                   recordFallback();
                   loadStreamRef.current?.(altTs);
@@ -407,7 +422,7 @@ export function usePlayerCore({
             if (!isLive && path.includes('/api/hls/master.m3u8') && !/[?&](?:h264|force_h264)=1(?:&|$)/i.test(targetUrl) && !isSwitchingRef.current) {
               isSwitchingRef.current = true;
               const forceH264Url = withQueryParam(targetUrl, 'h264', '1');
-              setTimeout(() => {
+              streamSession.schedule(() => {
                 isSwitchingRef.current = false;
                 recordFallback();
                 loadStreamRef.current?.(forceH264Url);
@@ -461,7 +476,7 @@ export function usePlayerCore({
             liveTranscodeFallbackAttemptedRef.current = true;
             console.info(`[Live] Audio ${audioCodec} rilevato: attivo remux audio AAC tramite FFmpeg.`);
             const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
-            setTimeout(() => {
+            streamSession.schedule(() => {
               recordFallback();
               loadStreamRef.current?.(transcodedUrl);
             }, 0);
@@ -492,7 +507,7 @@ export function usePlayerCore({
             const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
             console.info('[Live] MPEG-TS non riproducibile dal browser, passo alla transcodifica server.');
             isSwitchingRef.current = true;
-            setTimeout(() => {
+            streamSession.schedule(() => {
               isSwitchingRef.current = false;
               recordFallback();
               loadStreamRef.current?.(transcodedUrl);
@@ -504,7 +519,7 @@ export function usePlayerCore({
             if (altM3u8 !== targetUrl) {
               liveFormatFallbackAttemptedRef.current = true;
               isSwitchingRef.current = true;
-              setTimeout(() => {
+              streamSession.schedule(() => {
                 isSwitchingRef.current = false;
                 recordFallback();
                 loadStreamRef.current?.(altM3u8);
@@ -527,7 +542,7 @@ export function usePlayerCore({
           liveTranscodeFallbackAttemptedRef.current = true;
           const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
           isSwitchingRef.current = true;
-          setTimeout(() => {
+          streamSession.schedule(() => {
             isSwitchingRef.current = false;
             recordFallback();
             loadStreamRef.current?.(transcodedUrl);
@@ -542,13 +557,16 @@ export function usePlayerCore({
     video.src = targetUrl;
     video.load();
     triggerPlay(video);
-  }, [addDiagnosticError, destroyEngines, recordFallback, setTerminalError, stream, triggerPlay, isLive]);
+  }, [addDiagnosticError, destroyEngines, recordFallback, setTerminalError, stream, triggerPlay, isLive, streamSession]);
 
   loadStreamRef.current = loadStream;
 
   // Main lifecycle when stream changes
   useEffect(() => {
     if (visible && stream) {
+      // Nuova sessione di caricamento: invalida i fallback programmati dal
+      // canale precedente (e li cancella) prima di caricare il nuovo.
+      streamSession.bump();
       const sessionStartedAt = Date.now();
       diagnosticsSessionStartedAtRef.current = sessionStartedAt;
       firstPlaybackAtRef.current = null;
@@ -607,9 +625,13 @@ export function usePlayerCore({
     }
 
     return () => {
+      // Cambio canale o chiusura/unmount: invalida la sessione in corso e
+      // cancella i fallback in sospeso, così non possono ricaricare il
+      // vecchio canale dopo che il nuovo è partito.
+      streamSession.bump();
       destroyEngines();
     };
-  }, [visible, stream, isMovieOrSeries, account, loadStream, destroyEngines]);
+  }, [visible, stream, isMovieOrSeries, account, loadStream, destroyEngines, streamSession]);
 
   // Video Element Events Attachment
   useEffect(() => {
@@ -710,7 +732,7 @@ export function usePlayerCore({
           const clean = activeUrl;
           const altM3u8 = clean.includes('.ts') ? clean.replace(/\.ts(\?.*)?$/i, '.m3u8$1') : clean;
           if (altM3u8 !== clean) {
-            setTimeout(() => {
+            streamSession.schedule(() => {
               isSwitchingRef.current = false;
               recordFallback();
               loadStream(altM3u8);
@@ -725,7 +747,7 @@ export function usePlayerCore({
             isSwitchingRef.current = true;
             console.log('[PlayerCore] Video error code', code, 'on movie/series. Falling back to server HLS remuxer...');
             const fallbackUrl = XtreamAPI.getHlsUrl(curUrl, stream?.rawItem, true);
-            setTimeout(() => {
+            streamSession.schedule(() => {
               isSwitchingRef.current = false;
               recordFallback();
               loadStream(fallbackUrl);
@@ -737,7 +759,7 @@ export function usePlayerCore({
             isSwitchingRef.current = true;
             console.log('[PlayerCore] HLS error code', code, 'on movie/series. Retrying with forced H.264 transcode...');
             const forceH264Url = withQueryParam(curUrl, 'h264', '1');
-            setTimeout(() => {
+            streamSession.schedule(() => {
               isSwitchingRef.current = false;
               recordFallback();
               loadStream(forceH264Url);
@@ -811,7 +833,7 @@ export function usePlayerCore({
       video.removeEventListener('error', onError);
       video.removeEventListener('ended', onEnded);
     };
-  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded]);
+  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession]);
 
   // Controls Handlers
   const togglePlayPause = useCallback(() => {
@@ -972,6 +994,11 @@ export function usePlayerCore({
   }, []);
 
   const handleSelectAudioTrack = useCallback(async (idx: number) => {
+    // Token della sessione corrente: se l'utente cambia canale (o chiude il
+    // player) mentre la fetch del master è in corso, la sessione viene
+    // invalidata e il ricaricamento qui sotto va saltato, altrimenti
+    // caricherebbe la traccia del vecchio canale sopra il nuovo.
+    const sessionToken = streamSession.token;
     const hls = hlsRef.current;
     if (hls && Array.isArray(hls.audioTracks) && hls.audioTracks.length > 0) {
       hls.audioTrack = idx;
@@ -1000,11 +1027,15 @@ export function usePlayerCore({
           if (!match) throw new Error('Playlist HLS media non trovata');
           mediaPlaylistUrl = new URL(match[0], currentUrl).toString();
         }
+        if (!streamSession.isCurrent(sessionToken)) return;
         const nextUrl = withQueryParam(mediaPlaylistUrl, 'audio_track', String(idx));
         loadStreamRef.current?.(nextUrl);
         setActiveAudioTrack(idx);
         setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === idx })));
       } catch (error) {
+        // Se la sessione è cambiata, l'errore appartiene al vecchio canale:
+        // non mostrare un errore terminale sul nuovo.
+        if (!streamSession.isCurrent(sessionToken)) return;
         console.warn('[PlayerCore] Impossibile cambiare traccia audio:', error);
         pendingSeekRef.current = null;
         resumeSeekAppliedRef.current = true;
@@ -1015,7 +1046,7 @@ export function usePlayerCore({
       setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === idx })));
     }
     setTrackModalVisible(false);
-  }, [currentTime, setTerminalError]);
+  }, [currentTime, setTerminalError, streamSession]);
 
   const handleSelectSubtitleTrack = useCallback((idx: number) => {
     setActiveSubtitleTrack(idx);
@@ -1064,11 +1095,18 @@ export function usePlayerCore({
   const handleClose = useCallback(async () => {
     await saveProgress();
     destroyEngines();
+    // Invalida la sessione: nessun fallback in sospeso deve ripartire dopo
+    // la chiusura.
+    streamSession.bump();
     onClose();
-  }, [saveProgress, destroyEngines, onClose]);
+  }, [saveProgress, destroyEngines, onClose, streamSession]);
 
   const retry = useCallback(() => {
     if (stream?.streamUrl) {
+      // Nuovo tentativo sullo stesso canale: invalida la sessione precedente
+      // così un fallback in sospeso del tentativo fallito non può
+      // sovrascrivere il nuovo caricamento.
+      streamSession.bump();
       hlsFallbackAttemptedRef.current = false;
       h264FallbackAttemptedRef.current = false;
       liveFallbackAttemptedRef.current = false;
@@ -1078,7 +1116,7 @@ export function usePlayerCore({
       isSwitchingRef.current = false;
       loadStream(stream.streamUrl);
     }
-  }, [stream, loadStream]);
+  }, [stream, loadStream, streamSession]);
 
   return {
     webVideoRef,
