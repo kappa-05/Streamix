@@ -29,6 +29,7 @@ import {
 import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
+import { hashForTab, parseHash } from './src/services/hashRouting';
 import { EPGService } from './src/services/epgService';
 import { NewContentService } from './src/services/NewContentService';
 
@@ -103,7 +104,16 @@ function App() {
   const [checkingBackend, setCheckingBackend] = useState(false);
 
   // Navigation State
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  // Routing hash (Blocco 8): il tab iniziale viene dall'URL (es. #/vod),
+  // così refresh e link aprono la sezione corrente. Solo Web: su nativo
+  // non c'è location.hash. I dati del tab iniziale vengono caricati
+  // dall'effetto post-boot (initApp carica sempre la prima categoria live).
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return parseHash(window.location.hash).tab;
+    }
+    return 'home';
+  });
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
@@ -390,16 +400,60 @@ function App() {
     }
   }, []);
 
+  // --- Routing URL web con hash (Blocco 8) ---
+  // Sincronizza activeTab con location.hash. pushState per i cambi di
+  // tab (Indietro/Avanti naviga tra i tab); replaceState per la query
+  // di ricerca (ogni tasto non deve creare una voce di cronologia).
+  // Se l'hash è già quello desiderato non si tocca la cronologia.
+  const syncTabHash = useCallback((tab: NavTab) => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const next = hashForTab(tab);
+    if (window.location.hash === next) return;
+    window.history.pushState(null, '', next);
+  }, []);
+
+  const syncSearchHash = useCallback((query: string) => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const next = hashForTab('search', query);
+    if (window.location.hash === next) return;
+    window.history.replaceState(null, '', next);
+  }, []);
+
+  // Il listener `hashchange` è registrato una sola volta e deve vedere
+  // lo stato corrente; `handleTabChange` viene ricreata a ogni render,
+  // quindi la si legge da questi ref (aggiornati a ogni render) per
+  // non soffrire di closure stale.
+  const activeTabRef = useRef<NavTab>(activeTab);
+  const accountRef = useRef<Account | null>(null);
+  const handleTabChangeRef = useRef<(newTab: NavTab, opts?: { searchQuery?: string }) => Promise<void>>(async () => {});
+
   const handleGlobalSearchChange = (value: string) => {
     setSearchQuery(value);
     if (value.trim().length > 0) {
       setActiveTab('search');
+      // La query vive nell'URL (replaceState: digitare non crea voci di
+      // cronologia); refresh e Indietro la ritrovano.
+      syncSearchHash(value);
+    } else if (activeTabRef.current === 'search') {
+      syncSearchHash('');
     }
   };
 
-  const handleTabChange = async (newTab: NavTab) => {
+  const handleTabChange = async (newTab: NavTab, opts?: { searchQuery?: string }) => {
+    // Routing hash (Blocco 8): il cambio di tab aggiorna l'URL
+    // (pushState: Indietro/Avanti naviga tra i tab). Se l'hash è già
+    // quello giusto (es. arrivo da Indietro o da refresh) non si tocca
+    // la cronologia. Per il tab search con query (arrivo da un hash con
+    // ?q=...), l'hash mantiene la query e la query viene ripristinata
+    // invece di essere azzerata.
+    const searchQueryFromHash = newTab === 'search' ? opts?.searchQuery : undefined;
+    if (searchQueryFromHash) {
+      syncSearchHash(searchQueryFromHash);
+    } else {
+      syncTabHash(newTab);
+    }
     setActiveTab(newTab);
-    setSearchQuery('');
+    setSearchQuery(searchQueryFromHash ?? '');
     setCategorySearchQuery('');
     // Immediately clear state to prevent stale content from previous tab (e.g. movies showing in series tab)
     setStreams([]);
@@ -424,6 +478,63 @@ function App() {
       await loadCategoriesAndStreams(account, newTab, 'all');
     }
   };
+
+  // Routing hash (Blocco 8): tiene aggiornati i ref letti dal listener
+  // `hashchange` (registrato una sola volta).
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    accountRef.current = account;
+    handleTabChangeRef.current = handleTabChange;
+  });
+
+  // All'avvio, se l'URL chiede un tab diverso dalla home, lo si apre
+  // dopo il boot gate (una sola volta): il caricamento dei dati del tab
+  // avviene qui perché initApp carica sempre la prima categoria live.
+  // Senza account la modale di login resta prioritaria e il tab è
+  // irrilevante (dopo il login, handleLoginSuccess carica i dati del
+  // tab iniziale, già letto dall'hash).
+  const initialHashApplied = useRef(false);
+  useEffect(() => {
+    if (!booted || initialHashApplied.current) return;
+    initialHashApplied.current = true;
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const { tab, query } = parseHash(window.location.hash);
+    if (tab === 'home') {
+      // Hash sconosciuto o assente: normalizza l'URL alla home senza
+      // creare voci di cronologia (replaceState, non pushState).
+      if (window.location.hash !== '' && window.location.hash !== '#/') {
+        window.history.replaceState(null, '', '#/');
+      }
+      return;
+    }
+    if (!account) return;
+    void handleTabChange(tab, tab === 'search' ? { searchQuery: query } : undefined);
+  }, [booted]);
+
+  // Indietro/Avanti del browser, link incollato e refresh aprono il tab
+  // dell'URL. pushState non genera hashchange, quindi non c'è loop con
+  // handleTabChange (che aggiorna l'hash solo se diverso).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onHashChange = () => {
+      const { tab, query } = parseHash(window.location.hash);
+      if (tab === 'home' && window.location.hash !== '' && window.location.hash !== '#/') {
+        // Hash sconosciuto: normalizza l'URL alla home senza creare
+        // una voce di cronologia.
+        window.history.replaceState(null, '', '#/');
+      }
+      if (tab === activeTabRef.current) {
+        // Stesso tab, cambia solo la query di ricerca (es. Indietro tra
+        // #/search?q=a e #/search?q=b, o tra #/search?q=a e #/search).
+        if (tab === 'search') setSearchQuery(query ?? '');
+        return;
+      }
+      if (!accountRef.current) return;
+      void handleTabChangeRef.current(tab, tab === 'search' ? { searchQuery: query } : undefined);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const handleSelectCategory = (catId: string) => {
     setSelectedCategoryId(catId);

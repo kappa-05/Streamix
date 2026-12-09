@@ -14,7 +14,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 |---|---|
 | Expo Web build | ✅ |
 | TypeScript | ✅ (tsc pulito, ri-verificato) |
-| Navigazione | ✅/parziale (no routing URL) |
+| Navigazione | ✅ (routing hash dal Blocco 8) |
 | Login Xtream | ✅ testato live |
 | Login M3U | ✅ nel codice, mai testato live |
 | Gestione account IPTV | ✅ |
@@ -544,3 +544,69 @@ con un generico timeout e i cataloghi con un messaggio generico.
   sparisce solo premendo "Riprova" (o ricaricando la pagina).
 - L'health check usa `backendUrl('/api/version')`: in produzione richiede
   che `EXPO_PUBLIC_API_URL` punti al backend reale (vedi gap 10).
+
+## Blocco 8 — Routing URL web (hash)
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Problema:** senza routing, tab e contenuti non avevano URL: niente deep
+link, niente back/forward del browser, niente refresh che riapre la
+sezione corrente. L'alternativa invasiva (expo-router) era stata scartata
+per questa fase.
+
+**Modifiche:**
+- `src/services/hashRouting.ts` (nuovo): funzioni pure `hashForTab` /
+  `parseHash` / `isNavTab` / `DEFAULT_TAB`. Hash canonici `#/live`,
+  `#/vod`, `#/series`, `#/favorites`, `#/epg`, `#/search`, `#/settings`,
+  `#/` per la home; la ricerca porta la query (`#/search?q=...`).
+  `parseHash` è tollerante (`#/vod`, `#vod`, maiuscole, slash finali);
+  hash vuoto o sconosciuto → home.
+- `apps/frontend/App.tsx`: il tab iniziale viene dall'URL; `handleTabChange`
+  aggiorna l'hash con `pushState` (Indietro/Avanti naviga tra i tab);
+  la query di ricerca vive nell'URL con `replaceState` (digitare non crea
+  voci di cronologia); listener `hashchange` (una sola registrazione, con
+  ref per non soffrire di closure stale) che apre il tab dell'URL;
+  effetto post-boot che applica il tab dell'URL dopo il boot gate (una
+  sola volta); hash sconosciuto normalizzato a `#/` con `replaceState`.
+  Boot gate, modale di login e banner backend invariati.
+- `src/services/hashRouting.test.ts` (nuovo): 14 test per il mapping
+  tab↔hash.
+
+**Test / verifiche:**
+- `npm test`: 7 file, **82/82 test verdi** (68 preesistenti + 14 nuovi).
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web` con
+  `EXPO_PUBLIC_API_URL=http://127.0.0.1:8080`): OK.
+- Verifica headless (Chromium 159 via CDP, export su :8081, backend reale
+  su :8080, fake provider Xtream su :18898): **35/35 asserzioni passate** —
+  (S0) load senza hash: home, hash vuoto, niente push all'avvio;
+  (A) click "Film VOD" → `#/vod`, click "Serie TV" → `#/series`;
+  (B) Indietro → `#/vod` + contenuto VOD, Avanti → `#/series` + contenuto
+  serie; (C) navigazione a `#/vod` e refresh vero (`Page.reload`) → tab
+  VOD riaperto; (D) hash sconosciuto `#/pippo` con full load → home,
+  hash normalizzato a `#/`; (E) `#/search?q=zeta` → risultati Zeta;
+  (F) digitazione "rai" → `#/search?q=rai` (replaceState), Indietro →
+  `#/` + home, Avanti → `#/search?q=rai` con query ripristinata.
+  0 errori console, 0 eccezioni, 0 richieste fallite. Screenshot
+  verificati visivamente (`/tmp/fase2-b8/series-tab.png`,
+  `/tmp/fase2-b8/search-rai.png`). Server di test fermati, nessun processo
+  residuo.
+
+**Bug trovato e corretto durante la verifica:** arrivando a
+`#/search?q=...` via hashchange, `handleTabChange('search')` riscriveva
+l'hash in `#/search` e perdeva la query. Ora `handleTabChange` accetta
+l'opzione `{ searchQuery }`: con query, l'hash la mantiene e la query
+viene ripristinata invece di essere azzerata.
+
+**Limiti noti:**
+- Il routing copre solo i tab, non i contenuti: la categoria selezionata,
+  il canale in riproduzione, la serie/VOD aperti e la modale EPG non hanno
+  URL (servirebbe un routing più profondo, fuori da questo blocco).
+- L'hash sconosciuto viene normalizzato a `#/` (replaceState): l'URL
+  originale sconosciuto resta nella cronologia come voce precedente, ma
+  non viene mai più mostrato come tab.
+- Su nativo (`Platform.OS !== 'web'`) il routing è disattivato: niente
+  `location.hash`, niente listener.
+- Se l'app viene aperta senza account con un hash di tab (es. `#/vod`),
+  la modale di login resta prioritaria; dopo il login, `handleLoginSuccess`
+  carica i dati del tab iniziale (già letto dall'hash).
