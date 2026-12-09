@@ -321,3 +321,175 @@ riproducibile.
   si nascondono dopo 2,8 s: il driver usa click reali via CDP
   (`Input.dispatchMouseEvent`) e individua il pulsante tracce
   dall'icona Ionicons nel gruppo destro dei controlli.
+
+## Blocco 4 — Watchdog stallo + retry automatico
+
+**Data:** 2026-12-09. Base: main `7d2e587`. Stato: implementato e
+verificato headless, **non committato, non pushato** (in attesa di
+via libera di Giuseppe).
+
+**Problema (verificato nel codice dall'analisi gap):** zero listener
+`stalled`/`suspend`/`abort`/`emptied` in `usePlayerCore.ts`; un
+buffering che non si risolveva restava fermo sullo spinner finche
+l'utente non premeva "Riprova". Dopo un errore terminale non c'era
+retry automatico (solo il pulsante manuale `retry()`).
+
+**Obiettivo:** (1) watchdog che rileva uno stallo (buffering senza
+avanzamento di `currentTime`) e tenta il recupero in ordine: prima
+recupero leggero (`hls.startLoad()` / recovery media error per
+HLS.js, ricarica leggera del motore per mpegts/HTML5), poi il
+fallback esistente (transcode / `h264=1`) se il primo non basta;
+(2) dopo un errore terminale, 1 retry automatico con backoff prima
+di mostrare l'errore; (3) contatori in diagnostica.
+
+**Soglie scelte (con motivo):**
+- `STALL_THRESHOLD_MS = 15000`: il timeout frammenti HLS.js è 30 s
+  con 6 retry; 15 s evita falsi positivi su reti lente e sull'avvio
+  (H.264 in copy ~1,6 s, HEVC in transcodifica ~4,2 s misurati nel
+  Blocco 2) ma reagisce prima che l'utente si arrenda.
+- `STALL_CHECK_INTERVAL_MS = 5000`: controllo ogni 5 s, costo
+  trascurabile (solo lettura di `currentTime` e flags).
+- `AUTO_RETRY_DELAY_MS = 2000`: backoff breve, l'utente non vede
+  l'errore lampeggiare e il backend ha il tempo di chiudere il
+  worker fallito.
+- `MAX_AUTO_RETRIES = 1`: niente loop infiniti; se anche il retry
+  fallisce, errore mostrato come prima con pulsante "Riprova".
+
+**File modificati (diff stat: 3 file tracciati + 2 nuovi):**
+- `apps/frontend/src/services/stallWatchdog.ts` (nuovo) — logica di
+  decisione pura e testabile: `createWatchdogState`,
+  `watchdogOnWaiting`, `watchdogOnPlaying`, `watchdogOnProgress`,
+  `evaluateWatchdog` (ritorna `'none' | 'soft-recovery' |
+  'fallback-recovery'`), `watchdogOnRecovery`,
+  `shouldAutoRetryTerminalError`. Semantica: stallo = `currentTime`
+  fermo per >15 s mentre non in pausa/seek/fine/cambio; prima
+  soft recovery, poi fallback dopo un'altra soglia intera; dopo il
+  fallback nessuna altra azione automatica sullo stesso stallo;
+  pausa/seek/fine chiudono il periodo di stallo e azzerano i
+  recuperi; il ramo `switching` NON azzera i recuperi (altrimenti
+  uno stallo dopo un fallback ricomincerebbe da soft e ricaricherebbe
+  in loop senza azione utente); la ripresa azzera i recuperi, così
+  uno stallo successivo riparte da soft. `stallsDetected` conta ogni
+  periodo di stallo una sola volta.
+- `apps/frontend/src/services/stallWatchdog.test.ts` (nuovo) — 11
+  test: nessuno stallo con avanzamento; stallo oltre soglia ->
+  soft-recovery (periodo contato una volta); stallo persistente ->
+  fallback dopo un'altra soglia; dopo il fallback nessuna azione;
+  pausa volontaria azzera l'orologio; seek/fine/cambio -> nessuna
+  azione; playing/progress azzera stallo e recuperi; stallo rilevato
+  dal solo `currentTime` fermo; auto-retry al massimo 1.
+- `apps/frontend/src/services/PlayerDiagnosticsService.ts` —
+  aggiunti `stallsDetected` e `autoRetries` a `PlayerDiagnostics`
+  (valore iniziale 0) e righe nel report testuale.
+- `apps/frontend/src/components/player/PlayerDiagnosticsModal.tsx` —
+  due righe Metric: "Stalli" (`N rilevati`) e "Retry automatici" (`N`).
+- `apps/frontend/src/components/player/usePlayerCore.ts` — cablaggio:
+  `handleTerminalError`: primo errore terminale di una sessione di
+  caricamento programma 1 auto-retry dopo 2 s (plain `setTimeout` +
+  controllo token di sessione + controllo generazione di caricamento,
+  così non scatta dopo cambio canale, chiusura, reload di fallback
+  o retry manuale); se anche il retry fallisce terminalmente, o
+  arriva un secondo errore terminale consecutivo, l'errore viene
+  mostrato e l'auto-retry in sospeso annullato (niente sfarfallio,
+  niente loop). Durante l'attesa resta lo spinner (nessun flash
+  di errore). Usato per i percorsi terminali HLS (network/media/
+  default), mpegts e HTML5; il fallimento del cambio traccia audio
+  mantiene `setTerminalError` diretto (ritentare l'intero flusso
+  sarebbe sbagliato). `attemptSoftRecovery()`: HLS.js `stopLoad()` +
+  `startLoad()`; mpegts `unload()` + `load()` + `play()`; HTML5
+  `video.load()` + play. Non tocca `currentTime`.
+  `attemptFallbackRecovery()`: riusa la catena di fallback esistente
+  (transcode per i live, `h264=1` per VOD/serie via HLS, pipeline
+  HLS per i VOD diretti, ricarica stesso URL come ultima spiaggia),
+  con i flag già tentati e la guardia `streamSession`; per VOD/serie
+  preserva la posizione (`pendingSeek` = `currentTime` se > 2 s,
+  così il reload non riparte da 0 a metà film; per i live non serve:
+  si riparte dal live edge). `retry()` rifattorizzato in
+  `performRetry(isAutoRetry)` + wrapper: l'auto-retry NON azzera
+  `autoRetryAttemptedRef` (altrimenti il tentativo ritentato ne
+  otterrebbe un altro all'infinito); il retry manuale sì. Entrambi
+  azzerano lo stato watchdog. `loadGenerationRef` incrementato a ogni
+  `loadStream()`. Eventi cablati: `onWaiting` ->
+  `watchdogOnWaiting`; `onPlaying` -> `watchdogOnPlaying`;
+  `onTimeUpdate` -> `watchdogOnProgress`; intervallo di 5 s
+  nell'effect degli eventi video che chiama `evaluateWatchdog` ed
+  esegue l'azione, sincronizzando `stallsDetected` in diagnostica
+  solo quando cambia; intervallo pulito nel cleanup. Stato watchdog
+  e flag auto-retry azzerati nell'effect di lifecycle (cambio stream)
+  e in `performRetry`; auto-retry in sospeso annullato nel cleanup
+  del lifecycle e in `handleClose`.
+
+**Bug pre-esistente trovato e corretto in verifica (manifest HLS):**
+in hls.js 1.7.3 un errore di caricamento del manifest è `fatal: true`
+subito (`playlist-loader.ts`: `case MANIFEST: fatal = true`), e il
+vecchio ramo `NETWORK_ERROR` chiamava `hls.startLoad()` che da solo
+NON ricarica il manifest (il loader non è in STOPPED): il player
+restava fermo sullo spinner per sempre, senza errore e senza retry
+(confermato A/B: col vecchio codice il film con master 403 non mostra
+mai l'errore entro 210 s). Ora il ramo manifest usa
+`hls.loadSource(targetUrl)` (con flag dedicato
+`manifestReloadAttemptedRef`, separato da `hlsFallbackAttemptedRef`
+così il recupero `startLoad()` dei frammenti resta disponibile); se
+anche il reload del manifest fallisce, errore terminale con retry
+automatico. Trovato anche che il watchdog non scattava a manifest
+fallito: il video è `paused` dall'inizio e la guardia pausa lo
+bloccava. Ora `paused` vale come pausa volontaria solo se la
+riproduzione è già partita almeno una volta
+(`firstPlaybackAtRef !== null`): prima del primo `playing` un avvio
+che non parte mai è uno stallo, non una pausa.
+
+**Test:** `npx tsc --noEmit` pulito; `npm test` **134/134** (123
+pre-esistenti + 11 nuovi), 11 file. Expo Web export OK.
+
+**Verifica headless (Chromium headless-shell via CDP, tutto in
+`/tmp/fase3-b4/`, backend di prova con patch SSRF solo-loopback,
+media server che rallenta gli mp4 a ~512 KB/s e blocca il trasferimento
+mentre esiste il flag `HANG`):** driver `cdp-test.mjs`, 3 scenari,
+risultati in `risultati-fixed.json` — **16/16 asserzioni PASS**:
+- S1 VOD normale (Film Breve Test, 30 s): riproduzione fino alla
+  fine, nessun errore, contatori diagnostica 0/0, 1 sola master
+  request (nessun retry spurio).
+- S2 errore terminale (Film Vietato Test, master 403 per host
+  `localhost` rifiutato dalla guardia): log "retry automatico" 1
+  volta, errore NON mostrato prima del retry, diagnostica
+  `autoRetries=1`, errore mostrato dopo il fallimento del retry,
+  nessun terzo tentativo (master e log retry stabili per 10 s dopo
+  l'errore).
+- S3 stallo (Film Stallo Test, HANG dopo `currentTime > 3`):
+  `currentTime` fermo a 5,93; watchdog: log recupero leggero, poi
+  log fallback + richiesta `h264=1`; dopo rimozione HANG ripresa
+  automatica da 5,93 a 6,25 (posizione preservata, non da 0);
+  nessun errore terminale; diagnostica `stalls=1`, `fallback=1`,
+  `autoRetries=0`.
+- Nota: il film 404 "Film Morto Test" NON va bene per S2: il master
+  risponde 200 e i segmenti 503, quindi il player va in stallo (caso
+  watchdog, coperto da S3) e l'errore fatale arriverebbe solo dopo
+  minuti di retry HLS. Per S2 serve il 403 a livello di manifest.
+
+**Confronto A/B (`git stash -u`, export vecchio, driver modo `old`,
+`git stash pop`, albero integro):** col vecchio codice S1 resta verde
+ma i contatori `stalls`/`autoRetries` sono `null` (campi inesistenti);
+S2: nessun log di retry, errore mai mostrato entro 210 s (player fermo
+sullo spinner per sempre). Il confronto prova che retry automatico,
+errore mostrato e recupero da stallo vengono dal nuovo codice e non
+da HLS.js interno.
+
+**Limiti noti e osservazioni:**
+- Dopo il fallback recovery non c'è altra azione automatica sullo
+  stesso stallo: se anche il fallback non sblocca, resta lo spinner
+  finché l'utente non preme "Riprova" (scelta deliberata, niente loop).
+- Il recupero leggero mpegts (`unload()` + `load()` + `play()`) è
+  best-effort: non è stato verificato headless con un live TS reale
+  (i test usano VOD HLS); il percorso mpegts condivide però lo stesso
+  `handleTerminalError` e lo stesso watchdog.
+- La preservazione della posizione nel fallback vale per VOD/serie;
+  per i live il reload riparte dal live edge.
+- Un avvio più lento di 15 s con zero avanzamento viene trattato come
+  stallo (soft recovery innocua, poi fallback dopo altri 15 s): con
+  gli avvii misurati finora (max ~4,2 s) non è un falso positivo
+  realistico, ma su reti molto lente il fallback potrebbe forzare una
+  transcodifica `h264=1` su un VOD che stava solo partendo piano.
+- Dopo che l'errore terminale è mostrato, la modale diagnostica non è
+  più raggiungibile dai controlli (l'overlay errore la copre): i
+  contatori vanno letti prima che l'errore compaia, o dal report
+  testuale.

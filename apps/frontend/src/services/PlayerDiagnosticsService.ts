@@ -15,6 +15,10 @@ export interface PlayerDiagnostics {
   bufferingEvents: number;
   bufferingTimeMs: number;
   fallbackAttempts: number;
+  /** Periodi di stallo rilevati dal watchdog (Fase 3, Blocco 4). */
+  stallsDetected: number;
+  /** Retry automatici eseguiti dopo errori terminali (Fase 3, Blocco 4). */
+  autoRetries: number;
   errors: string[];
   sessionStartedAt: number | null;
 }
@@ -26,6 +30,8 @@ export const createInitialDiagnostics = (): PlayerDiagnostics => ({
   bufferingEvents: 0,
   bufferingTimeMs: 0,
   fallbackAttempts: 0,
+  stallsDetected: 0,
+  autoRetries: 0,
   errors: [],
   sessionStartedAt: null,
 });
@@ -64,6 +70,8 @@ export const formatPlayerDiagnostics = (
     `Eventi di buffering: ${diagnostics.bufferingEvents}`,
     `Tempo totale di buffering: ${formatDuration(diagnostics.bufferingTimeMs)}`,
     `Tentativi di fallback: ${diagnostics.fallbackAttempts}`,
+    `Stalli rilevati (watchdog): ${diagnostics.stallsDetected}`,
+    `Retry automatici: ${diagnostics.autoRetries}`,
     '',
     'ERRORI:',
     errors,

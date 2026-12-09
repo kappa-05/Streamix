@@ -81,6 +81,8 @@ export const PlayerDiagnosticsModal: React.FC<PlayerDiagnosticsModalProps> = ({
             <Metric label="Buffering" value={`${diagnostics.bufferingEvents} eventi`} />
             <Metric label="Tempo buffering" value={formatElapsedMilliseconds(diagnostics.bufferingTimeMs)} />
             <Metric label="Fallback" value={`${diagnostics.fallbackAttempts} cambi`} />
+            <Metric label="Stalli" value={`${diagnostics.stallsDetected} rilevati`} />
+            <Metric label="Retry automatici" value={`${diagnostics.autoRetries}`} />
           </View>
 
           <Text style={styles.sectionTitle}>Errori registrati</Text>

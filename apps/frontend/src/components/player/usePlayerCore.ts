@@ -6,6 +6,18 @@ import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
 import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
 import { resolveSubtitleSelection, resolveSubtitleTrackList } from '../../services/subtitleTracks';
+import {
+  AUTO_RETRY_DELAY_MS,
+  STALL_CHECK_INTERVAL_MS,
+  createWatchdogState,
+  evaluateWatchdog,
+  shouldAutoRetryTerminalError,
+  watchdogOnPlaying,
+  watchdogOnProgress,
+  watchdogOnRecovery,
+  watchdogOnWaiting,
+  type WatchdogState,
+} from '../../services/stallWatchdog';
 import { backendUrl } from '../../config/runtime';
 
 let HlsClass: any = null;
@@ -50,6 +62,7 @@ export function usePlayerCore({
   const currentStreamUrlRef = useRef<string>('');
   const activeStreamIdRef = useRef<string>('');
   const hlsFallbackAttemptedRef = useRef(false);
+  const manifestReloadAttemptedRef = useRef(false);
   const h264FallbackAttemptedRef = useRef(false);
   const liveFallbackAttemptedRef = useRef(false);
   const liveFormatFallbackAttemptedRef = useRef(false);
@@ -72,6 +85,23 @@ export function usePlayerCore({
     streamSessionRef.current = createStreamSessionGuard();
   }
   const streamSession = streamSessionRef.current;
+
+  // Watchdog stallo + retry automatico (Fase 3, Blocco 4): lo stato del
+  // watchdog vive in un ref (logica pura in `stallWatchdog.ts`) e viene
+  // azzerato a ogni cambio canale / retry. `autoRetryAttemptedRef` segna
+  // che il retry automatico dopo errore terminale è già stato usato in
+  // questa sessione di caricamento (al massimo 1). `loadGenerationRef`
+  // conta i caricamenti: se un reload (fallback o manuale) avviene mentre
+  // un retry automatico è in sospeso, il retry viene ignorato allo
+  // scadere — il nuovo caricamento ha già preso il posto del vecchio.
+  const watchdogStateRef = useRef<WatchdogState | null>(null);
+  if (watchdogStateRef.current === null) {
+    watchdogStateRef.current = createWatchdogState();
+  }
+  const autoRetryAttemptedRef = useRef(false);
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadGenerationRef = useRef(0);
+  const autoRetryRef = useRef<(() => void) | null>(null);
 
   // Core playback states
   const [isPlaying, setIsPlaying] = useState(true);
@@ -139,6 +169,48 @@ export function usePlayerCore({
     setErrorMsg(message);
     setDiagnostics(prev => ({ ...prev, status: 'Errore' }));
   }, []);
+
+  const clearPendingAutoRetry = useCallback(() => {
+    if (autoRetryTimerRef.current !== null) {
+      clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
+  }, []);
+
+  // Errore terminale di riproduzione (Fase 3, Blocco 4): il PRIMO errore
+  // terminale di una sessione di caricamento non mostra subito il
+  // messaggio, ma programma 1 retry automatico dopo ~2 s (gli errori
+  // transienti — rete, segmento mancante — si risolvono spesso da soli).
+  // Il retry parte solo se nel frattempo non è successo altro: il token
+  // di sessione copre cambio canale/chiusura, la generazione copre un
+  // reload (fallback o manuale) avvenuto nel frattempo. Se anche il retry
+  // fallisce con un errore terminale, o se arriva un secondo errore
+  // terminale consecutivo, il messaggio viene mostrato (e un eventuale
+  // retry in sospeso annullato): niente loop infiniti, niente errori che
+  // compaiono e spariscono da soli. Durante l'attesa resta lo spinner
+  // (niente flash di errore). NON usare per errori che non sono di
+  // riproduzione (es. cambio traccia audio fallito): lì il retry
+  // dell'intero stream sarebbe sbagliato.
+  const handleTerminalError = useCallback((message: string) => {
+    if (shouldAutoRetryTerminalError(autoRetryAttemptedRef.current)) {
+      autoRetryAttemptedRef.current = true;
+      setDiagnostics(prev => ({ ...prev, autoRetries: prev.autoRetries + 1 }));
+      console.info('[PlayerCore] Errore terminale, retry automatico tra 2 s:', message);
+      const sessionToken = streamSession.token;
+      const generation = loadGenerationRef.current;
+      clearPendingAutoRetry();
+      autoRetryTimerRef.current = setTimeout(() => {
+        autoRetryTimerRef.current = null;
+        if (!streamSession.isCurrent(sessionToken)) return;
+        if (loadGenerationRef.current !== generation) return;
+        autoRetryRef.current?.();
+      }, AUTO_RETRY_DELAY_MS);
+      return;
+    }
+    clearPendingAutoRetry();
+    setTerminalError(message);
+    setIsBuffering(false);
+  }, [setTerminalError, streamSession, clearPendingAutoRetry]);
 
   const applyPendingSeek = useCallback((video: HTMLVideoElement) => {
     const pending = pendingSeekRef.current;
@@ -264,6 +336,9 @@ export function usePlayerCore({
 
   const loadStream = useCallback((targetUrl: string) => {
     destroyEngines();
+    // Ogni caricamento è una nuova generazione: un retry automatico
+    // programmato prima di questo caricamento non deve più partire.
+    loadGenerationRef.current += 1;
     const video = webVideoRef.current;
     if (!video || !targetUrl) return;
 
@@ -392,12 +467,30 @@ export function usePlayerCore({
 
         switch (data.type) {
           case HlsClass.ErrorTypes.NETWORK_ERROR:
-            if (!hlsFallbackAttemptedRef.current) {
+            // Errore di rete fatale. Due recuperi distinti, uno per tipo:
+            // il manifest si ricarica con `loadSource()` (`startLoad()`
+            // da solo non lo ricarica: il loader non è in STOPPED e il
+            // player resterebbe fermo sullo spinner per sempre, senza
+            // mai arrivare all'errore terminale); i frammenti con
+            // `startLoad()`. Se il recupero del tipo già tentato fallisce
+            // di nuovo, errore terminale con retry automatico.
+            if (
+              data.details === HlsClass.ErrorDetails.MANIFEST_LOAD_ERROR ||
+              data.details === HlsClass.ErrorDetails.MANIFEST_LOAD_TIMEOUT
+            ) {
+              if (!manifestReloadAttemptedRef.current) {
+                manifestReloadAttemptedRef.current = true;
+                hls.loadSource(targetUrl);
+              } else {
+                handleTerminalError('Connessione al flusso interrotta. Riprova la riproduzione.');
+                hls.destroy();
+                if (hlsRef.current === hls) hlsRef.current = null;
+              }
+            } else if (!hlsFallbackAttemptedRef.current) {
               hlsFallbackAttemptedRef.current = true;
               hls.startLoad();
             } else {
-              setTerminalError('Connessione al flusso interrotta. Riprova la riproduzione.');
-              setIsBuffering(false);
+              handleTerminalError('Connessione al flusso interrotta. Riprova la riproduzione.');
               hls.destroy();
               if (hlsRef.current === hls) hlsRef.current = null;
             }
@@ -407,8 +500,7 @@ export function usePlayerCore({
               mediaRecoveryAttemptedRef.current = true;
               hls.recoverMediaError();
             } else {
-              setTerminalError('Formato multimediale non supportato o danneggiato.');
-              setIsBuffering(false);
+              handleTerminalError('Formato multimediale non supportato o danneggiato.');
             }
             break;
           default: {
@@ -436,8 +528,7 @@ export function usePlayerCore({
               }, 200);
               return;
             }
-            setTerminalError('Impossibile caricare il flusso multimediale.');
-            setIsBuffering(false);
+            handleTerminalError('Impossibile caricare il flusso multimediale.');
             break;
           }
         }
@@ -534,8 +625,7 @@ export function usePlayerCore({
               return;
             }
           }
-          setIsBuffering(false);
-          setTerminalError(cleanUrl.includes('/api/live_transcode')
+          handleTerminalError(cleanUrl.includes('/api/live_transcode')
             ? 'Il canale usa un formato che il browser non riesce a riprodurre nemmeno con la transcodifica.'
             : 'Errore durante la lettura del flusso MPEG-TS. Prova a riavviare il canale.');
         });
@@ -564,9 +654,85 @@ export function usePlayerCore({
     video.src = targetUrl;
     video.load();
     triggerPlay(video);
-  }, [addDiagnosticError, destroyEngines, recordFallback, setTerminalError, stream, triggerPlay, isLive, streamSession]);
+  }, [addDiagnosticError, destroyEngines, recordFallback, setTerminalError, handleTerminalError, stream, triggerPlay, isLive, streamSession]);
 
   loadStreamRef.current = loadStream;
+
+  // Recupero leggero da stallo (Fase 3, Blocco 4): riavvia il caricamento
+  // dei frammenti senza distruggere il motore né ricaricare lo stream.
+  // Per HLS.js `stopLoad()` abortisce la richiesta di frammento in corso
+  // (bloccata) e `startLoad()` la riemette; per mpegts `unload()` +
+  // `load()` + `play()` ripartono dal live edge; per HTML5 `load()` +
+  // play ricaricano l'elemento video. Non tocca `currentTime`: per un
+  // VOD la ripresa è dal punto di stallo, per un live dal live edge.
+  const attemptSoftRecovery = useCallback(() => {
+    if (hlsRef.current) {
+      try { hlsRef.current.stopLoad(); } catch {}
+      try { hlsRef.current.startLoad(); } catch {}
+      return;
+    }
+    if (mpegtsRef.current) {
+      try {
+        mpegtsRef.current.unload();
+        mpegtsRef.current.load();
+        const p = mpegtsRef.current.play();
+        if (p && typeof p.then === 'function') {
+          p.catch(() => triggerPlay(webVideoRef.current ?? undefined));
+        }
+      } catch {}
+      return;
+    }
+    const video = webVideoRef.current;
+    if (video) {
+      try { video.load(); } catch {}
+      void triggerPlay(video);
+    }
+  }, [triggerPlay]);
+
+  // Recupero pesante da stallo (Fase 3, Blocco 4): passa al fallback
+  // esistente, con la stessa logica dei gestori di errore — transcode
+  // per i live, `h264=1` per VOD/serie via HLS, pipeline HLS per i
+  // VOD diretti; come ultima spiaggia ricarica lo stesso URL (motore
+  // ricreato da zero). Imposta i flag di fallback già tentato, così la
+  // catena non ripete lo stesso passaggio; il passaggio per la guardia
+  // di sessione invalida il recupero se nel frattempo l'utente ha
+  // cambiato canale o chiuso il player. Per VOD/serie preserva la
+  // posizione: senza di essa il reload ripartirebbe da 0 dopo uno
+  // stallo a metà film (per i live non serve: si riparte dal live edge).
+  const attemptFallbackRecovery = useCallback(() => {
+    const activeUrl = currentStreamUrlRef.current || stream?.streamUrl || '';
+    if (!activeUrl || isSwitchingRef.current) return;
+    if (!isLive) {
+      const video = webVideoRef.current;
+      if (video && Number.isFinite(video.currentTime) && video.currentTime > 2) {
+        pendingSeekRef.current = video.currentTime;
+        resumeSeekAppliedRef.current = false;
+      }
+    }
+    const reloadWithFallback = (fallbackUrl: string) => {
+      isSwitchingRef.current = true;
+      streamSession.schedule(() => {
+        isSwitchingRef.current = false;
+        recordFallback();
+        loadStreamRef.current?.(fallbackUrl);
+      }, 0);
+    };
+    if (isLive && !liveTranscodeFallbackAttemptedRef.current && !activeUrl.toLowerCase().includes('/api/live_transcode')) {
+      liveTranscodeFallbackAttemptedRef.current = true;
+      reloadWithFallback(XtreamAPI.getLiveTranscodeUrl(activeUrl));
+      return;
+    }
+    if (!isLive && activeUrl.includes('/api/hls/') && !/[?&](?:h264|force_h264)=1(?:&|$)/i.test(activeUrl) && !h264FallbackAttemptedRef.current) {
+      h264FallbackAttemptedRef.current = true;
+      reloadWithFallback(withQueryParam(activeUrl, 'h264', '1'));
+      return;
+    }
+    if (!isLive && !activeUrl.includes('/api/hls/')) {
+      reloadWithFallback(XtreamAPI.getHlsUrl(activeUrl, stream?.rawItem, true));
+      return;
+    }
+    reloadWithFallback(activeUrl);
+  }, [isLive, stream, recordFallback, streamSession]);
 
   // Main lifecycle when stream changes
   useEffect(() => {
@@ -586,11 +752,18 @@ export function usePlayerCore({
       activeStreamIdRef.current = String(stream.streamId);
       isSwitchingRef.current = false;
       hlsFallbackAttemptedRef.current = false;
+      manifestReloadAttemptedRef.current = false;
       h264FallbackAttemptedRef.current = false;
       liveFallbackAttemptedRef.current = false;
       liveFormatFallbackAttemptedRef.current = false;
       liveTranscodeFallbackAttemptedRef.current = false;
       mediaRecoveryAttemptedRef.current = false;
+      // Nuova sessione di caricamento: watchdog e retry automatico
+      // ripartono da zero (un eventuale retry programmato dal canale
+      // precedente viene annullato).
+      watchdogStateRef.current = createWatchdogState();
+      autoRetryAttemptedRef.current = false;
+      clearPendingAutoRetry();
       pendingSeekRef.current = Number.isFinite(stream.initialSeekTime) && (stream.initialSeekTime || 0) > 0
         ? Number(stream.initialSeekTime)
         : null;
@@ -634,11 +807,13 @@ export function usePlayerCore({
     return () => {
       // Cambio canale o chiusura/unmount: invalida la sessione in corso e
       // cancella i fallback in sospeso, così non possono ricaricare il
-      // vecchio canale dopo che il nuovo è partito.
+      // vecchio canale dopo che il nuovo è partito. Annulla anche un
+      // eventuale retry automatico in sospeso.
+      clearPendingAutoRetry();
       streamSession.bump();
       destroyEngines();
     };
-  }, [visible, stream, isMovieOrSeries, account, loadStream, destroyEngines, streamSession]);
+  }, [visible, stream, isMovieOrSeries, account, loadStream, destroyEngines, streamSession, clearPendingAutoRetry]);
 
   // Video Element Events Attachment
   useEffect(() => {
@@ -653,6 +828,8 @@ export function usePlayerCore({
     const onWaiting = () => {
       setIsBuffering(true);
       const now = Date.now();
+      const ws = watchdogStateRef.current;
+      if (ws) watchdogOnWaiting(ws, now);
 
       if (bufferingStartedAtRef.current === null) {
         bufferingStartedAtRef.current = now;
@@ -665,6 +842,8 @@ export function usePlayerCore({
     };
     const onPlaying = () => {
       const now = Date.now();
+      const ws = watchdogStateRef.current;
+      if (ws) watchdogOnPlaying(ws, now, video.currentTime);
       const bufferingStartedAt = bufferingStartedAtRef.current;
       bufferingStartedAtRef.current = null;
 
@@ -699,6 +878,8 @@ export function usePlayerCore({
     const onTimeUpdate = () => {
       if (video.currentTime > 0) setFirstFrameRendered(true);
       setCurrentTime(video.currentTime);
+      const ws = watchdogStateRef.current;
+      if (ws) watchdogOnProgress(ws, Date.now(), video.currentTime);
       // Auto-save history every 5 seconds for VOD
       if (isMovieOrSeries && account?.id && video.currentTime > 10) {
         const now = Date.now();
@@ -775,8 +956,7 @@ export function usePlayerCore({
           }
         }
       }
-      setTerminalError('Impossibile riprodurre lo stream multimediale.');
-      setIsBuffering(false);
+      handleTerminalError('Impossibile riprodurre lo stream multimediale.');
     };
     const onEnded = () => {
       setIsPlaying(false);
@@ -821,7 +1001,47 @@ export function usePlayerCore({
     video.addEventListener('webkitbeginfullscreen', onNativeFullscreenBegin as EventListener);
     video.addEventListener('webkitendfullscreen', onNativeFullscreenEnd as EventListener);
 
+    // Watchdog stallo (Fase 3, Blocco 4): ogni 5 s controlla se la
+    // riproduzione è ferma senza avanzamento e, se serve, tenta il
+    // recupero (leggero, poi fallback). Il controllo è solo una lettura
+    // di `currentTime` e stato: a riproduzione fluida non costa niente.
+    // L'intervallo vive finché il player è montato su questo stream e
+    // viene fermato dal cleanup qui sotto (cambio canale / chiusura /
+    // unmount). Lo stato si legge dal ref a ogni tick, così un reset
+    // da `retry()` o dal lifecycle non lascia un intervallo stantio.
+    const watchdogInterval = setInterval(() => {
+      const videoEl = webVideoRef.current;
+      const ws = watchdogStateRef.current;
+      if (!videoEl || !ws) return;
+      const action = evaluateWatchdog(ws, {
+        now: Date.now(),
+        // `paused` vale come pausa volontaria solo se la riproduzione è
+        // già partita almeno una volta: prima del primo `playing`
+        // (es. manifest fallito o appeso) `paused` è lo stato iniziale,
+        // non una scelta dell'utente — e un avvio che non parte mai è
+        // uno stallo, non una pausa.
+        paused: videoEl.paused && firstPlaybackAtRef.current !== null,
+        seeking: videoEl.seeking,
+        ended: videoEl.ended,
+        switching: isSwitchingRef.current,
+        currentTime: videoEl.currentTime,
+      });
+      // Sincronizza il contatore stalli in diagnostica (solo se cambiato,
+      // per non ri-renderizzare a ogni tick).
+      setDiagnostics(prev => (prev.stallsDetected === ws.stallsDetected ? prev : { ...prev, stallsDetected: ws.stallsDetected }));
+      if (action === 'soft-recovery') {
+        watchdogOnRecovery(ws, Date.now());
+        console.info('[PlayerCore] Watchdog: stallo rilevato, tentativo di recupero leggero.');
+        attemptSoftRecovery();
+      } else if (action === 'fallback-recovery') {
+        watchdogOnRecovery(ws, Date.now());
+        console.info('[PlayerCore] Watchdog: stallo persistente, passo al fallback.');
+        attemptFallbackRecovery();
+      }
+    }, STALL_CHECK_INTERVAL_MS);
+
     return () => {
+      clearInterval(watchdogInterval);
       document.removeEventListener('fullscreenchange', syncFullscreenState);
       document.removeEventListener('webkitfullscreenchange', syncFullscreenState as EventListener);
       video.removeEventListener('webkitbeginfullscreen', onNativeFullscreenBegin as EventListener);
@@ -840,7 +1060,7 @@ export function usePlayerCore({
       video.removeEventListener('error', onError);
       video.removeEventListener('ended', onEnded);
     };
-  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession]);
+  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery]);
 
   // Controls Handlers
   const togglePlayPause = useCallback(() => {
@@ -1110,27 +1330,46 @@ export function usePlayerCore({
     await saveProgress();
     destroyEngines();
     // Invalida la sessione: nessun fallback in sospeso deve ripartire dopo
-    // la chiusura.
+    // la chiusura. Annulla anche un eventuale retry automatico in sospeso.
+    clearPendingAutoRetry();
     streamSession.bump();
     onClose();
-  }, [saveProgress, destroyEngines, onClose, streamSession]);
+  }, [saveProgress, destroyEngines, onClose, streamSession, clearPendingAutoRetry]);
 
-  const retry = useCallback(() => {
+  // Nuovo tentativo sullo stesso canale (Fase 3, Blocco 4: il retry
+  // automatico dopo errore terminale passa da qui). Invalida la sessione
+  // precedente così un fallback in sospeso del tentativo fallito non può
+  // sovrascrivere il nuovo caricamento. Il retry automatico NON azzera
+  // `autoRetryAttemptedRef`: altrimenti il tentativo ritentato otterrebbe
+  // un altro retry automatico e il loop non finirebbe mai. Quello manuale
+  // sì: è un nuovo tentativo voluto dall'utente, che ha diritto a 1 retry
+  // automatico se fallisce di nuovo. In entrambi i casi il watchdog
+  // riparte da zero.
+  const performRetry = useCallback((isAutoRetry: boolean) => {
     if (stream?.streamUrl) {
-      // Nuovo tentativo sullo stesso canale: invalida la sessione precedente
-      // così un fallback in sospeso del tentativo fallito non può
-      // sovrascrivere il nuovo caricamento.
+      clearPendingAutoRetry();
       streamSession.bump();
       hlsFallbackAttemptedRef.current = false;
+      manifestReloadAttemptedRef.current = false;
       h264FallbackAttemptedRef.current = false;
       liveFallbackAttemptedRef.current = false;
       liveFormatFallbackAttemptedRef.current = false;
       liveTranscodeFallbackAttemptedRef.current = false;
       mediaRecoveryAttemptedRef.current = false;
+      watchdogStateRef.current = createWatchdogState();
+      if (!isAutoRetry) {
+        autoRetryAttemptedRef.current = false;
+      }
       isSwitchingRef.current = false;
       loadStream(stream.streamUrl);
     }
-  }, [stream, loadStream, streamSession]);
+  }, [stream, loadStream, streamSession, clearPendingAutoRetry]);
+
+  const retry = useCallback(() => {
+    performRetry(false);
+  }, [performRetry]);
+
+  autoRetryRef.current = () => performRetry(true);
 
   return {
     webVideoRef,
