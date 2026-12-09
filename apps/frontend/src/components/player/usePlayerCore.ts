@@ -5,6 +5,7 @@ import { createInitialDiagnostics, PlayerDiagnostics, sanitizePlayerDiagnosticMe
 import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
 import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
+import { computeLiveBehindSeconds, liveEdgeSeekTarget, resolveLiveEdge, type LiveEdgeInput } from '../../services/liveEdge';
 import { resolveSubtitleSelection, resolveSubtitleTrackList } from '../../services/subtitleTracks';
 import { extractRawLiveSourceUrl, mapMediaInfoAudioTracks, mapNativeAudioTracks, type NativeAudioTrackLike } from '../../services/audioTracks';
 import {
@@ -111,6 +112,13 @@ export function usePlayerCore({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferPercent, setBufferPercent] = useState(0);
+  // Ritardo dalla diretta in secondi (solo live, Fase 3 Blocco 6):
+  // null quando il bordo live non è misurabile. Il ref tiene il valore
+  // arrotondato per aggiornare lo stato solo quando cambia davvero
+  // (timeupdate scatta ~4 volte al secondo: senza questo filtro ogni
+  // tick ri-renderizzerebbe il player).
+  const [liveBehindSeconds, setLiveBehindSeconds] = useState<number | null>(null);
+  const liveBehindRoundedRef = useRef<number | null>(null);
   const [diagnostics, setDiagnostics] = useState<PlayerDiagnostics>(createInitialDiagnostics);
 
   // Audio & Aspect Ratio
@@ -323,6 +331,62 @@ export function usePlayerCore({
     }
   }, []);
 
+  // Lettura del bordo live (Fase 3, Blocco 6): prima posizione valida
+  // tra liveSyncPosition HLS.js, fine seekable e fine buffered (vedi
+  // `liveEdge.ts`). La lettura è un accesso DOM puro, senza setState.
+  const readLiveEdgeParts = useCallback((video: HTMLVideoElement): LiveEdgeInput => {
+    const hls = hlsRef.current;
+    const liveSync = hls && Number.isFinite(hls.liveSyncPosition) ? hls.liveSyncPosition : null;
+    let seekableEnd: number | null = null;
+    try {
+      if (video.seekable && video.seekable.length > 0) {
+        const end = video.seekable.end(video.seekable.length - 1);
+        if (Number.isFinite(end)) seekableEnd = end;
+      }
+    } catch {}
+    let bufferedEnd: number | null = null;
+    try {
+      if (video.buffered && video.buffered.length > 0) {
+        const end = video.buffered.end(video.buffered.length - 1);
+        if (Number.isFinite(end)) bufferedEnd = end;
+      }
+    } catch {}
+    return { currentTime: video.currentTime, hlsLiveSyncPosition: liveSync, seekableEnd, bufferedEnd };
+  }, []);
+
+  // Aggiorna il ritardo dalla diretta (solo live): lo stato cambia
+  // solo quando il valore arrotondato cambia, per non ri-renderizzare
+  // a ogni timeupdate. Chiamato da timeupdate/progress e dal tick del
+  // watchdog (ogni 5 s): quest'ultimo copre il caso in pausa, quando
+  // timeupdate non scatta ma il buffer continua a riempirsi.
+  const updateLiveBehind = useCallback((video: HTMLVideoElement) => {
+    if (!isLive) return;
+    const behind = computeLiveBehindSeconds(readLiveEdgeParts(video));
+    const rounded = behind === null ? null : Math.round(behind);
+    if (rounded !== liveBehindRoundedRef.current) {
+      liveBehindRoundedRef.current = rounded;
+      setLiveBehindSeconds(behind);
+    }
+  }, [isLive, readLiveEdgeParts]);
+
+  // Torna alla diretta (Fase 3, Blocco 6): salta al bordo live meno
+  // 1 s di margine e riprende la riproduzione se era in pausa (tornare
+  // alla diretta significa guardare il live, non restare fermi dietro).
+  // Non usa `seekTo`: per i live `duration` è 0/NaN e `seekTo` non fa
+  // niente. Se il bordo non è misurabile, non fa niente.
+  const seekToLiveEdge = useCallback(() => {
+    const video = webVideoRef.current;
+    if (!video || !isLive) return;
+    const edge = resolveLiveEdge(readLiveEdgeParts(video));
+    if (edge === null) return;
+    const target = liveEdgeSeekTarget(edge);
+    try { video.currentTime = target; } catch {}
+    setCurrentTime(target);
+    liveBehindRoundedRef.current = 0;
+    setLiveBehindSeconds(0);
+    void triggerPlay(video);
+  }, [isLive, readLiveEdgeParts, triggerPlay]);
+
   // Stream Loader
   const withQueryParam = (rawUrl: string, key: string, value: string) => {
     try {
@@ -352,6 +416,9 @@ export function usePlayerCore({
     setFirstFrameRendered(false);
     setErrorMsg(null);
     setIsPlaying(true);
+    // Nuovo caricamento: il ritardo dalla diretta riparte da zero.
+    liveBehindRoundedRef.current = null;
+    setLiveBehindSeconds(null);
 
     const cleanUrl = targetUrl.toLowerCase();
     let path = cleanUrl;
@@ -944,6 +1011,8 @@ export function usePlayerCore({
       setCurrentTime(video.currentTime);
       const ws = watchdogStateRef.current;
       if (ws) watchdogOnProgress(ws, Date.now(), video.currentTime);
+      // Ritardo dalla diretta (solo live, Fase 3 Blocco 6).
+      if (isLive) updateLiveBehind(video);
       // Auto-save history every 5 seconds for VOD
       if (isMovieOrSeries && account?.id && video.currentTime > 10) {
         const now = Date.now();
@@ -962,6 +1031,9 @@ export function usePlayerCore({
         const end = video.buffered.end(video.buffered.length - 1);
         setBufferPercent(Math.min(100, (end / video.duration) * 100));
       }
+      // Ritardo dalla diretta (solo live, Fase 3 Blocco 6): `progress`
+      // scatta anche in pausa, quando il buffer continua a riempirsi.
+      if (isLive) updateLiveBehind(video);
     };
     const onVolumeChange = () => {
       setVolume(video.volume);
@@ -1104,6 +1176,10 @@ export function usePlayerCore({
       // Sincronizza il contatore stalli in diagnostica (solo se cambiato,
       // per non ri-renderizzare a ogni tick).
       setDiagnostics(prev => (prev.stallsDetected === ws.stallsDetected ? prev : { ...prev, stallsDetected: ws.stallsDetected }));
+      // Ritardo dalla diretta (solo live, Fase 3 Blocco 6): il tick
+      // ogni 5 s copre il caso in pausa, quando `timeupdate` non scatta
+      // ma il buffer continua a riempirsi e il ritardo cresce.
+      if (isLive) updateLiveBehind(videoEl);
       if (action === 'soft-recovery') {
         watchdogOnRecovery(ws, Date.now());
         console.info('[PlayerCore] Watchdog: stallo rilevato, tentativo di recupero leggero.');
@@ -1139,7 +1215,7 @@ export function usePlayerCore({
       video.removeEventListener('error', onError);
       video.removeEventListener('ended', onEnded);
     };
-  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery, refreshNativeAudioTracks]);
+  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery, refreshNativeAudioTracks, updateLiveBehind]);
 
   // Controls Handlers
   const togglePlayPause = useCallback(() => {
@@ -1564,6 +1640,8 @@ export function usePlayerCore({
     changeVolume,
     seekTo,
     seekRelative,
+    liveBehindSeconds,
+    seekToLiveEdge,
     cycleVideoFit,
     toggleFullscreen,
     togglePictureInPicture,

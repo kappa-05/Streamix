@@ -31,6 +31,7 @@ import { StorageService } from './src/services/storage';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
 import { hashForTab, parseHash } from './src/services/hashRouting';
 import { inferMediaType } from './src/services/mediaType';
+import { getZapTarget, resolveZapList } from './src/services/liveZap';
 import { EPGService } from './src/services/epgService';
 import { NewContentService } from './src/services/NewContentService';
 
@@ -715,6 +716,26 @@ function App() {
     });
   };
 
+  // Lista da scorrere con lo zapping (Fase 3, Blocco 6): la categoria
+  // del canale in riproduzione nel catalogo live completo, altrimenti
+  // l'intero catalogo; `null` se il canale non è nel catalogo (in
+  // quel caso i pulsanti di zapping non vengono mostrati).
+  const zapList = useMemo(() => {
+    if (!playingStream || playingStream.type !== 'live') return null;
+    return resolveZapList(liveChannels, String(playingStream.streamId), playingStream.rawItem?.category_id);
+  }, [playingStream, liveChannels]);
+
+  // Cambio canale da zapping (Fase 3, Blocco 6): passa dal percorso
+  // normale di cambio canale (`handlePressItem` con typeOverride
+  // 'live'), quindi con la guardia `streamSession` del Blocco 1 —
+  // niente race sul cambio rapido.
+  const handleZapChannel = useCallback((direction: 'prev' | 'next') => {
+    if (!zapList || !playingStream) return;
+    const target = getZapTarget(zapList, String(playingStream.streamId), direction);
+    if (!target) return;
+    handlePressItem(target, 'live');
+  }, [zapList, playingStream]);
+
   const handlePlayVod = (item: VodStream, initialSeekTime?: number) => {
     if (!account) return;
 
@@ -1031,6 +1052,9 @@ function App() {
         stream={playingStream}
         account={account}
         isMinimized={isMiniPlayer}
+        onZapPrev={() => handleZapChannel('prev')}
+        onZapNext={() => handleZapChannel('next')}
+        canZap={zapList !== null && zapList.length > 1}
         onToggleMinimize={() => setIsMiniPlayer((prev) => !prev)}
         onWatchProgressUpdated={async () => {
           if (account) {

@@ -614,3 +614,100 @@ confronto prova che lista e cambio vengono dal nuovo codice.
 - Il test `live.ts` è H.264 yuv420p + 2 AAC: con yuv444p (default
   di `testsrc`) il browser MSE rifiuterebbe il video; i file di
   prova vanno generati con `-pix_fmt yuv420p`.
+
+## Blocco 6 — Torna alla diretta + zapping
+
+**Obiettivo:** dopo una pausa su un live, tornare al live edge con
+un pulsante; cambiare canale dal player senza chiudere (zapping).
+
+**File modificati:**
+- `apps/frontend/src/services/liveEdge.ts` (nuovo) + `liveEdge.test.ts`
+  (13 test): logica pura del ritardo dalla diretta. Bordo live = prima
+  posizione valida tra `hls.liveSyncPosition`, fine `seekable`, fine
+  `buffered` (quest'ultima per live TS/MSE, dove il buffer continua a
+  riempirsi anche in pausa). Soglia **10 s** (esclusiva): sotto i 10 s
+  il ritardo è normale latenza di buffer, sopra è "dietro la diretta"
+  e il pulsante va mostrato. Il salto atterra 1 s prima del bordo
+  (margine di sicurezza, per non restare incollati all'ultimo
+  frammento).
+- `apps/frontend/src/services/liveZap.ts` (nuovo) + `liveZap.test.ts`
+  (12 test): logica pura dello zapping. Lista = categoria del canale
+  in riproduzione nel catalogo live completo, altrimenti tutto il
+  catalogo; `null` se il canale non è nel catalogo (niente zapping,
+  mai inventare una lista). Scorrimento **circolare con wrap-around**
+  (come CH+/CH- di un telecomando): dopo l'ultimo si torna al primo.
+  Con meno di 2 canali, prev/next restituiscono null.
+- `apps/frontend/src/components/player/usePlayerCore.ts` (+80/−7):
+  stato `liveBehindSeconds` (aggiornato solo quando il valore
+  arrotondato cambia, per non ri-renderizzare a ogni timeupdate),
+  lettura bordo da video/hls, aggiornamento in `timeupdate`,
+  `progress` e tick watchdog ogni 5 s (quest'ultimo copre la pausa,
+  quando timeupdate non scatta), reset a ogni caricamento, nuova
+  `seekToLiveEdge()` (salta al bordo −1 s e riprende la riproduzione;
+  non usa `seekTo`, che per i live non fa niente perché `duration`
+  è 0/NaN; se il bordo non è misurabile non fa niente). La logica
+  di riproduzione (engine, fallback, watchdog, sottotitoli, tracce)
+  non è toccata.
+- `apps/frontend/src/components/UniversalVideoPlayer.tsx` (+84/−7):
+  props `onZapPrev`/`onZapNext`/`canZap`; pulsanti prev/next (icone
+  chevron) ai lati di play/pausa, solo per i live con lista nota; il
+  badge DIRETTA diventa un pulsante rosso pieno "Torna alla diretta"
+  solo quando il ritardo supera i 10 s, altrimenti resta il badge
+  statico di prima; scorciatoie `Pag ↑`/`Pag ↓` (canale
+  successivo/precedente) e `D` (torna alla diretta, solo se dietro).
+- `apps/frontend/src/components/player/KeyboardShortcutsModal.tsx`:
+  due righe aggiunte alla guida scorciatoie.
+- `apps/frontend/App.tsx`: `zapList` (useMemo su `liveChannels` +
+  categoria del canale in riproduzione) e `handleZapChannel`, che
+  passa dal percorso normale `handlePressItem(target, 'live')` —
+  quindi con la guardia `streamSession` del Blocco 1, niente race.
+
+**Test (Vitest):** 25 nuovi test (`liveEdge.test.ts` 13:
+priorità sorgenti bordo, null/NaN/Infinity, ritardo clampato a 0,
+soglia 10 s esclusiva, target bordo −1 s; `liveZap.test.ts` 12:
+id canale, lista per categoria / tutto il catalogo / null,
+prev/next con wrap, lista di 1 elemento → null). Totale: **171/171**
+(146 + 25), `npx tsc --noEmit` pulito, Expo Web export OK.
+
+**Verifica headless (Chromium via CDP, driver `cdp-test.mjs`,
+4 live TS di 180 s generati in locale — 3 in categoria "Test Sport"
++ 1 solo in "News" — serviti come flussi senza fine con
+`ffmpeg -re -stream_loop -1`, playlist M3U di prova, backend reale
+in `/tmp` con patch solo-loopback alla guardia SSRF + `ALLOWED_ORIGINS`
+esteso — backend del repo intatto): risultati in
+`risultati-fixed.json` — **40/40 asserzioni PASS, 0 errori console,
+0 richieste fallite:**
+- Diretta: pausa a 1,05 s → bordo avanzato a 11,83 s (ritardo 10,8 s)
+  → pulsante "Diretta" visibile; click → ripresa a 15,00 s con
+  ritardo 1,0 s, in riproduzione; pulsante di nuovo nascosto.
+- Zapping: next Uno→Due→Tre, wrap Tre→Uno, prev Uno→Tre, scorciatoia
+  Pag ↓ → Due; ogni cambio con cleanup corretto (nuovo blob,
+  currentTime che avanza, nessun errore terminale).
+- Categoria con 1 solo canale (TG Solo, News): pulsanti zapping
+  nascosti; riproduzione OK.
+- Canale aperto da ricerca ("Canale Due"): zapping presente, next →
+  Canale Tre.
+- Confronto A/B (`git stash -u`, export vecchio, driver modo `old`,
+  `git stash pop`, albero integro, export ricostruito, run fixed di
+  nuovo 40/40): col vecchio codice i pulsanti Diretta e zapping sono
+  **assenti** — i controlli vengono dal nuovo codice.
+
+**Limiti noti e osservazioni:**
+- Il percorso HLS live (`hls.liveSyncPosition` / fine `seekable`)
+  è coperto dai test unit e dalla stessa `seekToLiveEdge`, ma la
+  verifica headless è sul percorso live TS (mpegts, fine `buffered`):
+  in VM non c'è un live HLS con sorgente infinita facile da
+  generare come i .ts in loop.
+- Per i live TS il bordo è la fine del buffer MSE: con
+  `autoCleanupSourceBuffer` (max 60 s indietro) il ritardo massimo
+  misurabile è ~60 s; oltre, il pulsante resta comunque visibile
+  (ritardo > 10 s) e il salto atterra al bordo corrente.
+- Il click sul centro del titolo di una card risultato di ricerca è
+  fragile nel driver (il titolo sta a 7 px dal bordo inferiore della
+  card): il driver clicca il centro della card, che apre il player
+  anche con click CDP reali. La card funziona con click reali
+  (verificato in sonda dedicata); non è un difetto del prodotto.
+- Con file finiti (non in loop) il bordo live coincide con la fine
+  del file: "Torna alla diretta" atterrerebbe alla fine e il video
+  finirebbe. Per questo i media di prova sono serviti in loop senza
+  fine, come un live vero.

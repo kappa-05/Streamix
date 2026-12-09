@@ -18,6 +18,8 @@ interface KeyboardShortcutsModalProps {
 const SHORTCUTS = [
   { key: 'Spazio / K', desc: 'Riproduci / Metti in pausa' },
   { key: '← / →', desc: 'Indietro / Avanti di 10 secondi' },
+  { key: 'Pag ↑ / Pag ↓', desc: 'Canale successivo / precedente (solo live)' },
+  { key: 'D', desc: 'Torna alla diretta (solo live, se in ritardo)' },
   { key: '↑ / ↓', desc: 'Aumenta / Diminuisci volume (±5%)' },
   { key: 'Rotella Mouse', desc: 'Regola volume rapidamente' },
   { key: 'Clic Video', desc: 'Riproduci / Pausa immediata' },

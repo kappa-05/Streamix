@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { PlayingStream, Account, SeriesEpisode } from '../types';
 import { usePlayerCore } from './player/usePlayerCore';
+import { isBehindLive } from '../services/liveEdge';
 import { SeamlessPosterBackdrop } from './player/SeamlessPosterBackdrop';
 import { TrackSelectionModal } from './player/TrackSelectionModal';
 import { QualitySelectionModal } from './player/QualitySelectionModal';
@@ -35,6 +36,12 @@ interface UniversalVideoPlayerProps {
     seriesName: string;
   } | null;
   onPlayNextEpisode?: () => void;
+  // Zapping canali (Fase 3, Blocco 6): solo live, solo se la lista
+  // da cui proviene il canale è nota (altrimenti canZap è false e
+  // i pulsanti non vengono mostrati).
+  onZapPrev?: () => void;
+  onZapNext?: () => void;
+  canZap?: boolean;
 }
 
 export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
@@ -47,7 +54,10 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
   onToggleMinimize,
   onWatchProgressUpdated,
   nextEpisode = null,
-  onPlayNextEpisode
+  onPlayNextEpisode,
+  onZapPrev,
+  onZapNext,
+  canZap = false
 }) => {
   const { width } = useWindowDimensions();
   const isCompactLayout = width < 600;
@@ -106,6 +116,8 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     changeVolume,
     seekTo,
     seekRelative,
+    liveBehindSeconds,
+    seekToLiveEdge,
     cycleVideoFit,
     toggleFullscreen,
     togglePictureInPicture,
@@ -282,6 +294,28 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
           e.preventDefault();
           changeVolume(volume - 0.05);
           break;
+        // Zapping canali (solo live, Fase 3 Blocco 6): Pag ↑/↓ come
+        // i tasti CH+/CH- di un telecomando TV.
+        case 'PageUp':
+          if (isLive && canZap) {
+            e.preventDefault();
+            onZapNext?.();
+          }
+          break;
+        case 'PageDown':
+          if (isLive && canZap) {
+            e.preventDefault();
+            onZapPrev?.();
+          }
+          break;
+        // Torna alla diretta (solo live e solo se dietro, Fase 3 Blocco 6).
+        case 'd':
+        case 'D':
+          if (isLive && isBehindLive(liveBehindSeconds)) {
+            e.preventDefault();
+            seekToLiveEdge();
+          }
+          break;
         case '?':
         case 'h':
         case 'H':
@@ -321,7 +355,13 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     duration,
     seekTo,
     handleClose,
-    setShortcutsModalVisible
+    setShortcutsModalVisible,
+    isLive,
+    canZap,
+    onZapPrev,
+    onZapNext,
+    liveBehindSeconds,
+    seekToLiveEdge
   ]);
 
   // Timeline scrubber calculation
@@ -722,9 +762,22 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
             <View style={[styles.bottomRow, isCompactLayout && styles.bottomRowCompact]}>
               {/* Left: Play/Pause, Skip, Time */}
               <View style={[styles.bottomLeft, isCompactLayout && styles.bottomLeftCompact]}>
+                {/* Zapping canali (solo live, Fase 3 Blocco 6) */}
+                {isLive && canZap && (
+                  <TouchableOpacity style={styles.ctrlBtn} onPress={onZapPrev} accessibilityLabel="Canale precedente">
+                    <Ionicons name="chevron-back" size={20} color="#fff" />
+                  </TouchableOpacity>
+                )}
+
                 <TouchableOpacity style={styles.ctrlBtn} onPress={togglePlayPause}>
                   <Ionicons name={isPlaying ? 'pause' : 'play'} size={22} color="#fff" />
                 </TouchableOpacity>
+
+                {isLive && canZap && (
+                  <TouchableOpacity style={styles.ctrlBtn} onPress={onZapNext} accessibilityLabel="Canale successivo">
+                    <Ionicons name="chevron-forward" size={20} color="#fff" />
+                  </TouchableOpacity>
+                )}
 
                 {!isLive && (
                   <>
@@ -738,10 +791,24 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                 )}
 
                 {isLive ? (
-                  <View style={styles.liveBadge}>
-                    <View style={styles.liveDot} />
-                    <Text style={styles.liveText}>DIRETTA</Text>
-                  </View>
+                  // Dietro la diretta (>10 s): il badge diventa un
+                  // pulsante "Torna alla diretta" (Fase 3, Blocco 6).
+                  // In diretta resta il badge statico di prima.
+                  isBehindLive(liveBehindSeconds) ? (
+                    <TouchableOpacity
+                      style={[styles.liveBadge, styles.liveBadgeAction]}
+                      onPress={seekToLiveEdge}
+                      accessibilityLabel="Torna alla diretta"
+                    >
+                      <Ionicons name="play-forward" size={12} color="#fff" />
+                      <Text style={styles.liveText}>DIRETTA</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.liveBadge}>
+                      <View style={styles.liveDot} />
+                      <Text style={styles.liveText}>DIRETTA</Text>
+                    </View>
+                  )
                 ) : (
                   <Text style={[styles.timeText, isCompactLayout && styles.timeTextCompact]}>
                     {formatTime(currentTime)} / {formatTime(duration)}
@@ -1423,6 +1490,11 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#ef4444'
+  },
+  // Badge "Diretta" quando è un pulsante (dietro la diretta, Fase 3
+  // Blocco 6): sfondo pieno per segnalare che si può premere.
+  liveBadgeAction: {
+    backgroundColor: '#ef4444'
   },
   liveDot: {
     width: 8,
