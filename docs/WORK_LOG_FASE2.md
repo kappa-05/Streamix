@@ -244,3 +244,80 @@ ri-verificato con export pulito).
 - Su nativo il pulsante "Ricarica" dell'ErrorBoundary non ricarica la
   pagina ma rimonta i figli: non testato su dispositivo fisico (nativo
   fuori ambito di questo blocco).
+
+## Blocco 4 — Suite test frontend minima
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Problema:** il frontend non aveva nessuna suite di test: zero file
+`*.test.*`, zero framework (niente jest/vitest/playwright) e nessuno script
+`test` in `package.json`. Il criterio di completamento della Fase 2
+("navigazione e login testati") era coperto solo da test manuali.
+
+**Cosa cambia:**
+- Vitest 5.1.2 aggiunto come devDependency (`npm install --save-dev
+  vitest`); nessun'altra dipendenza toccata (le uniche altre voci
+  cambiate in `package-lock.json` sono risoluzioni transitive di npm:
+  postcss 8.5.33 → 8.5.34, source-map-js 1.2.2 → 1.3.0, yaml hoisted
+  alla 2.9.1 richiesta da Vitest).
+- Nuovi script in `apps/frontend/package.json`: `npm test` (`vitest run`)
+  e `npm run test:watch` (`vitest` in watch mode).
+- Nuovo `apps/frontend/vitest.config.ts`: ambiente `node` (i servizi
+  testati sono puri, non serve jsdom), test inclusi da `src/**/*.test.ts`.
+  Nessun alias di path: `tsconfig.json` non ne definisce e il codice usa
+  solo import relativi.
+- 4 file di test, 45 test, tutti verdi:
+  - `src/services/m3uParser.test.ts` (8): playlist valida con attributi
+    e categorie; rilevamento VOD (gruppo/estensione) e serie
+    (gruppo/titolo S01E01); attributi mancanti (categoria `Generale`,
+    nome di ripiego `Canale N`); righe malformate (URL senza `#EXTINF`,
+    `#EXTINF` senza URL); playlist vuota; CRLF; righe vuote e commenti.
+  - `src/services/SearchService.test.ts` (13): indice e vocabolario;
+    ricerca per nome case-insensitive; prefissi; accenti; intersezione
+    dei termini; filtri per tipo via predicate (come fa `SearchScreen`);
+    nessun risultato; query vuota; fuzzy su refusi (distanza 1);
+    punteggio: titolo esatto > prefisso; limite; ricerca in anno/genere.
+  - `src/services/api.test.ts` (12): `fetchJSON` con `fetch` mockato e
+    `Platform` di react-native mockata (`OS: 'web'`): risposta ok;
+    errore 403 con `detail` (`ApiError` con titolo + dettaglio, `status`
+    e `detail` popolati); errore senza `detail`; titolo dal campo
+    `message`; corpo non JSON → errore generico `Errore HTTP 500`;
+    credenziali in URL nel `detail` mascherate; `detail` lungo troncato
+    a 300 caratteri; timeout (fetch che non risponde mai, 50 ms);
+    errore di rete propagato. In più `normalizeHost` (schema, rimozione
+    di `player_api.php` e slash finali, host vuoto).
+  - `src/services/storage.test.ts` (12): AsyncStorage mockato in memoria
+    (`vi.hoisted` + `vi.mock`): salvataggio/lettura account (più recente
+    per primo, aggiornamento senza duplicati); cancellazione account con
+    rimozione di attivo/preferiti/cronologia/cache; preferiti toggle
+    on/off e indipendenza per tipo; cronologia (aggiornamento senza
+    duplicati, cap a 50 voci, rimozione e svuotamento); cache con TTL
+    (categorie 24 h, stream 6 h: fresca letta, scaduta ignorata, anche
+    con seed diretto in AsyncStorage); `clearCache`.
+
+**Codice di prodotto:** nessuna modifica. I servizi erano già testabili:
+`m3uParser` e `SearchService` sono puri; `fetchJSON` accetta già
+`useProxy`/`timeoutMs` come parametri; `storage.ts` dipende solo da
+AsyncStorage (mockabile). Nessun refactor necessario.
+
+**Come lanciare i test:**
+- `cd apps/frontend && npm test` (una passata, exit code 0 se verdi)
+- `cd apps/frontend && npm run test:watch` (rivaluta a ogni salvataggio)
+
+**Test / verifiche:**
+- `npm test`: 4 file, **45/45 test verdi** (~1 s).
+- `npx tsc --noEmit`: pulito (copre anche i file di test e
+  `vitest.config.ts`).
+- Expo Web export (`npx expo export --platform web`): OK, `dist/` 6,4 MB.
+
+**Limiti noti:**
+- Copertura solo unit sui servizi puri: UI (componenti React Native Web),
+  navigazione tra tab, login end-to-end e player non sono coperti — lo
+  smoke E2E è previsto nel Blocco 9.
+- I test di `fetchJSON` mockano `fetch` e `Platform`: non verificano il
+  comportamento reale del proxy/backend (già coperto dai test headless
+  dei blocchi 1-3).
+- I test di `storage.ts` usano una cache in memoria del modulo che
+  persiste tra i test dello stesso file: i test usano account id diversi
+  per restare isolati; un futuro test che riusi lo stesso account id
+  dovrebbe prima svuotare la cache (es. `clearCache`).
