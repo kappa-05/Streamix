@@ -30,6 +30,7 @@ import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
 import { hashForTab, parseHash } from './src/services/hashRouting';
+import { inferMediaType } from './src/services/mediaType';
 import { EPGService } from './src/services/epgService';
 import { NewContentService } from './src/services/NewContentService';
 
@@ -601,9 +602,14 @@ function App() {
 
   const handleToggleFavorite = async (item: any) => {
     if (!account) return;
-    const type: MediaType = activeTab === 'favorites' || activeTab === 'home' || activeTab === 'search' || activeTab === 'settings'
-      ? (item.type || 'live')
-      : activeTab;
+    // Nei tab di contenuto il tipo è il tab stesso; altrove (Preferiti, Home,
+    // Ricerca, Impostazioni, Guida TV) va inferito dall'oggetto: gli stream
+    // Xtream/M3U non hanno il campo `type` e `item.type || 'live'` segnava
+    // come "live" anche film e serie, così la rimozione dai Preferiti
+    // aggiungeva un duplicato invece di rimuovere (Blocco 9 Fase 2).
+    const type: MediaType = (activeTab === 'live' || activeTab === 'vod' || activeTab === 'series')
+      ? activeTab
+      : inferMediaType(item);
     await StorageService.toggleFavorite(account.id, item, type);
     await loadFavorites(account.id);
   };

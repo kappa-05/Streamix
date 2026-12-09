@@ -610,3 +610,146 @@ viene ripristinata invece di essere azzerata.
 - Se l'app viene aperta senza account con un hash di tab (es. `#/vod`),
   la modale di login resta prioritaria; dopo il login, `handleLoginSuccess`
   carica i dati del tab iniziale (già letto dall'hash).
+
+---
+
+## Blocco 9 — Verifica live login M3U + smoke E2E (2026-12-09)
+
+**Obiettivo:** verifica end-to-end del login M3U (mai testato live finora;
+Giuseppe aveva testato solo Xtream) e smoke E2E dell'app. Blocco di
+verifica, non di feature: nessuna modifica al codice di prodotto salvo la
+correzione di un bug reale trovato durante i test (vedi sotto).
+
+**Ambiente di test (tutto in `/tmp/fase2-b9/`, niente nel repo):**
+- Playlist server Python su `:18899` (serve `/tmp/fase2-b9/media` con
+  `Access-Control-Allow-Origin: *` e supporto Range): playlist M3U di prova
+  realistica — Live "Sport" (Calcio Live Test → HLS, Tennis Live Test →
+  HLS), Live "News" (TG Test 24 → HLS), VOD "Cinema" (Film Test Azione /
+  Film Test Commedia → mp4 H.264+AAC), Serie "Serie TV" (Serie Test Dramma
+  S01E01/S01E02 → mp4). Media generati localmente con ffmpeg.
+- Backend reale su `:8080` (guardia SSRF attiva) e **backend di test su
+  `:8082`** — copia di `services/backend/server.py` in `/tmp` con
+  `STREAMIX_TEST_ALLOW_PRIVATE=1` che allenta la guardia SSRF **solo per
+  gli endpoint `/api/hls/*`** (vedi "Limiti noti": il DNS della VM risolve
+  ogni hostname in `198.18.0.0/15`, quindi la guardia bloccherebbe anche
+  URL pubblici; `/api/proxy` resta protetto e la fase B — 403 atteso —
+  non cambia). La copia non è nel repo: `diff` mostra solo le 10 righe
+  aggiunte in `_deny_unsafe_target`.
+- Export Expo Web su `:8081` (`EXPO_PUBLIC_API_URL` verso il backend di
+  test per il run finale; export verso `:8080` verificato nei run
+  precedenti). Driver CDP `/tmp/fase2-b9/cdp-test.mjs` (Chromium headless
+  159, niente Playwright: CDP diretto, come nei blocchi precedenti).
+
+**Checklist eseguita (run finale, tutto verde):**
+- **(A) Login immediato:** senza account la modale si apre subito, niente
+  X di chiusura, niente banner backend. ✅
+- **(B) Login M3U con proxy ON:** 403 atteso della guardia SSRF
+  (`Destinazione non consentita` / `Destinazione IP non pubblica`) mostrato
+  con titolo + dettaglio (Blocco 2). ✅
+- **(C) Login M3U con proxy OFF:** login riuscito, saluto
+  "Ciao Playlist Test", modale chiusa, account `m3u_...` salvato. ✅
+- **(D) Cataloghi:** Live (Calcio, Tennis, TG), VOD (2 film), Serie
+  (S01E01, S01E02) caricati e visibili. ✅
+- **(E) Ricerca:** `#/search?q=azione` trova il film,
+  `#/search?q=calcio` trova il canale. ✅
+- **(F) Preferiti:** aggiunta film → stella commutata → tab Preferiti lo
+  mostra → rimozione → film sparito e stato "Nessun preferito". ✅ (dopo
+  il fix sotto; prima del fix la rimozione falliva — vedi bug).
+- **(G0) Live HLS:** Calcio in riproduzione (currentTime ~2,3 s, 640 px,
+  non in pausa, nessun errore); chiusura player riuscita. ✅
+- **(G) VOD + cronologia:** dettagli film → Riproduci → video in
+  riproduzione oltre 12 s via pipeline HLS del backend → chiusura →
+  sezione "Continua a guardare" presente in Home con il film. ✅
+- **(H) Smoke E2E:** cambio tab → hash `#/vod`; refresh su `#/vod` →
+  VOD riaperto, hash conservato. ✅
+- **(I) Overflow desktop 1280x800:** nessuno. ✅
+- Zero errori console, zero eccezioni, zero richieste fallite in tutti i
+  run. **Desktop: 47/47 asserzioni verdi; mobile 390x844: 15/15;
+  tablet 1024x768 (UA iPad, shell mobile): 15/15** — login, cataloghi,
+  ricerca via `#/search?q=tennis`, tap tab Serie TV → `#/series`, niente
+  overflow. Screenshot verificati visivamente
+  (`/tmp/fase2-b9/A-login.png`, `B-proxy-403.png`, `C-home-m3u.png`,
+  `G0-live-playing.png`, `G-continue-watching.png`, `R-mobile-home.png`,
+  `R-tablet-home.png`).
+
+**Modifiche (solo il fix del bug + test):**
+- `src/services/mediaType.ts` (nuovo): `inferMediaType(item)` — ricava il
+  tipo (`live`/`vod`/`series`) dalla forma dell'oggetto: `series_id` senza
+  `stream_id` o `stream_type: 'series'` → serie; `stream_type: 'movie'` o
+  `container_extension` (M3U) → VOD; altrimenti il `type` già presente
+  (i preferiti salvati lo portano con sé); default `'live'`.
+- `src/services/mediaType.test.ts` (nuovo): 8 test (live/VOD/serie M3U e
+  Xtream, preferito salvato, oggetto vuoto/nullo).
+- `apps/frontend/App.tsx`: `handleToggleFavorite` ora usa
+  `inferMediaType(item)` per i tab che non identificano il tipo
+  (Preferiti, Home, Ricerca, Impostazioni, Guida TV); nei tab di contenuto
+  il tipo resta il tab stesso. Nessun'altra modifica al prodotto.
+
+**Bug trovato e corretto durante la verifica — rimozione preferiti:**
+rimuovere un film/serie dal tab Preferiti (o da Home/Ricerca/Guida TV)
+**non lo rimuoveva: aggiungeva un duplicato con tipo `'live'`**.
+Causa: `handleToggleFavorite` usava `item.type || 'live'` per quei tab,
+ma gli stream Xtream/M3U non hanno il campo `type` e la card dei
+Preferiti passa il `rawItem`; il `favId` cercato (`<acc>_live_<id>`)
+non corrispondeva a quello salvato (`<acc>_vod_<id>`), quindi
+`toggleFavorite` aggiungeva invece di rimuovere. Evidenza (localStorage
+`iptv_v2_fav_<acc>`): dopo l'aggiunta `["vod:m3u_4:Film Test Azione"]`;
+dopo la rimozione dal tab Preferiti
+`["live:m3u_4:Film Test Azione","vod:m3u_4:Film Test Azione"]` e il film
+restava visibile. Lo stesso errore colpiva l'aggiunta da Ricerca/Home
+(film salvato come `'live'`) e il tab Guida TV (tipo `'epg'`, non valido).
+Dopo il fix: rimozione → lista vuota e stato "Nessun preferito";
+run finale F tutto verde. Il bug riguardava solo il toggle dai tab
+"misti": aggiunta/rimozione dentro lo stesso tab di contenuto (VOD,
+Live, Serie) funzionava già perché il tipo era il tab.
+
+**Osservazioni (non bug, niente da correggere qui):**
+- **Parser M3U, live in `.mp4`:** un canale live con URL `.mp4` viene
+  classificato VOD (l'euristica sull'estensione prevale sul
+  `group-title`). È il comportamento intenzionale e coperto da test
+  (`m3uParser.test.ts`: gruppo "Documentari" + `.mkv` → VOD); i flussi
+  live reali sono HLS/TS, non file mp4 statici. La playlist di prova è
+  stata corretta di conseguenza (Tennis Live Test ora è HLS, non mp4).
+- **Chiusura player:** i controlli si nascondono dopo ~2,8 s
+  (`UniversalVideoPlayer`): per chiudere bisogna prima muovere il mouse
+  (li ri-mostra) e poi cliccare "Chiudi" nella top bar. "Chiudi player"
+  esiste solo a player minimizzato. Comportamento corretto per l'utente
+  reale; il driver è stato adeguato (mousemove via CDP + click "Chiudi").
+- **Switch "Bypass CORS":** in React Native Web rende
+  `<input type="checkbox" role="switch">` senza `aria-checked`: lo stato
+  va letto da `.checked`, non da `aria-checked`. Solo il driver.
+- **Ricerca mobile:** l'input della schermata di ricerca ha placeholder
+  `Cerca un contenuto...` (diverso dal desktop); il run responsive
+  verifica la ricerca via URL (`#/search?q=tennis`). Il tap sul tab
+  "Serie TV" va fatto via `aria-label`: il testo "Serie TV" compare anche
+  come intestazione di sezione nei risultati di ricerca.
+- **Scheda dettagli sopra la Home:** dopo la chiusura del player si torna
+  alla scheda del film (overlay); navigare a `#/` non la chiude — la
+  sezione "Continua a guardare" è stata verificata nel DOM dietro
+  l'overlay (lo screenshot `G-continue-watching.png` mostra la scheda
+  ancora aperta). Comportamento pre-esistente del routing (Blocco 8),
+  fuori da questo blocco.
+
+**Test / verifiche:**
+- `npm test`: 8 file, **90/90 test verdi** (82 preesistenti + 8 nuovi).
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK (sia verso
+  `:8080` sia verso `:8082` per il run finale).
+- Server di test fermati a fine blocco, nessun processo residuo.
+
+**Limiti noti:**
+- La riproduzione VOD/Serie è stata verificata **solo con il backend di
+  test** (`:8082`, guardia allentata solo per `/api/hls/*`): con il
+  backend reale in questa VM la pipeline HLS non può partire perché il
+  DNS della VM risolve tutto in `198.18.0.0/15` (non globale) e la guardia
+  SSRF rifiuta ogni URL (403 confermato anche per URL pubblici come
+  `samplelib.com`). Sulla macchina di Giuseppe il DNS risolve IP pubblici
+  reali, quindi la guardia si comporta normalmente (è lo stesso artefatto
+  già noto dal 2026-12-08: il `198.18.x` è del DNS della VM, non un
+  problema della guardia). La guardia stessa è verificata: 403 su
+  `/api/proxy` e su `/api/hls/master.m3u8` con URL locali.
+- La riproduzione di un **episodio di serie** non è stata verificata
+  end-to-end (solo il catalogo serie): il percorso è lo stesso HLS dei
+  VOD, ma resta da provare.
+- **Il test con la playlist reale di Giuseppe resta da fare da lui** quando
+  vuole (URL e credenziali reali mai usati in questo blocco).
