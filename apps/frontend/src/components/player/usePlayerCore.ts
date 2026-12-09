@@ -8,6 +8,19 @@ import { createStreamSessionGuard, StreamSessionGuard } from '../../services/str
 import { computeLiveBehindSeconds, liveEdgeSeekTarget, resolveLiveEdge, type LiveEdgeInput } from '../../services/liveEdge';
 import { resolveSubtitleSelection, resolveSubtitleTrackList } from '../../services/subtitleTracks';
 import { extractRawLiveSourceUrl, mapMediaInfoAudioTracks, mapNativeAudioTracks, type NativeAudioTrackLike } from '../../services/audioTracks';
+import { isLiveStream, mapHlsAudioTracks, mapHlsQualityLevels, resolvePlayerEngine } from '../../services/playerEngine';
+import {
+  classifyHlsError,
+  classifyHtml5Error,
+  classifyMpegtsError,
+  decideFallbackRecovery,
+  extractHlsMediaPlaylistUrl,
+  html5ErrorLabel,
+  isBackendHlsMasterUrl,
+  isBackendHlsMediaPlaylistUrl,
+  needsAudioTranscode,
+  withQueryParam,
+} from '../../services/playerFallback';
 import {
   AUTO_RETRY_DELAY_MS,
   STALL_CHECK_INTERVAL_MS,
@@ -243,11 +256,8 @@ export function usePlayerCore({
     } catch {}
   }, []);
 
-  // Stream type detection
-  const isLive = useMemo(() => {
-    if (!stream) return false;
-    return stream.type === 'live' || (!stream.rawItem?.container_extension && stream.type !== 'vod' && stream.type !== 'series');
-  }, [stream]);
+  // Stream type detection (logica pura in `playerEngine.ts`).
+  const isLive = useMemo(() => isLiveStream(stream), [stream]);
 
   const isMovieOrSeries = !isLive;
 
@@ -388,17 +398,6 @@ export function usePlayerCore({
   }, [isLive, readLiveEdgeParts, triggerPlay]);
 
   // Stream Loader
-  const withQueryParam = (rawUrl: string, key: string, value: string) => {
-    try {
-      const url = new URL(rawUrl, typeof window !== 'undefined' ? window.location.href : 'http://localhost');
-      url.searchParams.set(key, value);
-      return url.toString();
-    } catch {
-      const separator = rawUrl.includes('?') ? '&' : '?';
-      return `${rawUrl}${separator}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
-    }
-  };
-
   const loadStream = useCallback((targetUrl: string) => {
     destroyEngines();
     // Ogni caricamento è una nuova generazione: un retry automatico
@@ -423,11 +422,16 @@ export function usePlayerCore({
     const cleanUrl = targetUrl.toLowerCase();
     let path = cleanUrl;
     try { path = new URL(targetUrl, typeof window !== 'undefined' ? window.location.href : 'http://localhost').pathname.toLowerCase(); } catch {}
-    const isM3u8 = path.endsWith('.m3u8') || path.includes('/api/hls/');
-    const isTs = path.endsWith('.ts') || path.includes('/api/live_transcode') || (!path.endsWith('.m3u8') && stream?.extension === 'ts');
+    // Scelta del motore (logica pura in `playerEngine.ts`): la
+    // decisione dipende solo da URL/estensione e dal supporto delle
+    // librerie; l'istanziazione resta qui sotto, ramo per ramo.
+    const engine = resolvePlayerEngine(targetUrl, stream?.extension, {
+      hlsSupported: Boolean(HlsClass && HlsClass.isSupported()),
+      mpegtsSupported: Boolean(mpegts && mpegts.isSupported()),
+    });
 
     // 1. HLS Engine (Hls.js)
-    if (isM3u8 && HlsClass && HlsClass.isSupported()) {
+    if (engine === 'hls') {
       setDiagnostics(prev => ({ ...prev, engine: 'HLS.js' }));
       const hls = new HlsClass({
         enableWorker: true,
@@ -453,28 +457,14 @@ export function usePlayerCore({
         setIsBuffering(false);
         triggerPlay(video);
 
-        // Quality levels
+        // Quality levels (mappatura pura in `playerEngine.ts`).
         if (hls.levels && hls.levels.length > 1) {
-          const qList: QualityLevel[] = hls.levels.map((lvl: any, idx: number) => ({
-            id: idx,
-            label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)} kbps`,
-            height: lvl.height,
-            width: lvl.width,
-            bitrate: lvl.bitrate
-          }));
-          setQualityLevels(qList);
+          setQualityLevels(mapHlsQualityLevels(hls.levels));
         }
 
-        // Audio tracks
+        // Audio tracks (mappatura pura in `playerEngine.ts`).
         if (hls.audioTracks && hls.audioTracks.length > 0) {
-          const aList: MediaTrack[] = hls.audioTracks.map((t: any, idx: number) => ({
-            id: idx,
-            label: t.name || t.lang || `Traccia ${idx + 1}`,
-            language: t.lang || '',
-            active: idx === hls.audioTrack,
-            kind: 'audio'
-          }));
-          setAudioTracks(aList);
+          setAudioTracks(mapHlsAudioTracks(hls.audioTracks, hls.audioTrack ?? 0));
           setActiveAudioTrack(hls.audioTrack ?? 0);
         } else if (targetUrl.includes('/api/hls/')) {
           let rawMediaUrl = '';
@@ -488,16 +478,9 @@ export function usePlayerCore({
                 if (hlsRef.current !== hls || currentStreamUrlRef.current !== targetUrl) return;
                 const selectedAudio = Number(new URL(targetUrl, window.location.href).searchParams.get('audio_track') || 0);
                 if (info?.audio_tracks?.length > 0) {
-                  setAudioTracks(info.audio_tracks.map((t: any, idx: number) => {
-                    const id = t.stream_index !== undefined ? t.stream_index : idx;
-                    return {
-                      id,
-                      label: t.title || (t.language ? `Audio ${t.language.toUpperCase()}` : `Traccia ${idx + 1}`),
-                      language: t.language || '',
-                      active: id === selectedAudio,
-                      kind: 'audio'
-                    };
-                  }));
+                  // Stessa mappatura del ramo mpegts (servizio
+                  // `audioTracks.ts`, già testato nel Blocco 5).
+                  setAudioTracks(mapMediaInfoAudioTracks(info.audio_tracks, selectedAudio));
                   setActiveAudioTrack(selectedAudio);
                 }
                 // I sottotitoli NON vengono presi da qui: `info.subtitle_tracks`
@@ -537,79 +520,60 @@ export function usePlayerCore({
 
         addDiagnosticError(`HLS ${String(data.type || 'errore')}: ${String(data.details || 'dettaglio non disponibile')}`);
 
-        switch (data.type) {
-          case HlsClass.ErrorTypes.NETWORK_ERROR:
-            // Errore di rete fatale. Due recuperi distinti, uno per tipo:
-            // il manifest si ricarica con `loadSource()` (`startLoad()`
-            // da solo non lo ricarica: il loader non è in STOPPED e il
-            // player resterebbe fermo sullo spinner per sempre, senza
-            // mai arrivare all'errore terminale); i frammenti con
-            // `startLoad()`. Se il recupero del tipo già tentato fallisce
-            // di nuovo, errore terminale con retry automatico.
-            if (
-              data.details === HlsClass.ErrorDetails.MANIFEST_LOAD_ERROR ||
-              data.details === HlsClass.ErrorDetails.MANIFEST_LOAD_TIMEOUT
-            ) {
-              if (!manifestReloadAttemptedRef.current) {
-                manifestReloadAttemptedRef.current = true;
-                hls.loadSource(targetUrl);
-              } else {
-                handleTerminalError('Connessione al flusso interrotta. Riprova la riproduzione.');
-                hls.destroy();
-                if (hlsRef.current === hls) hlsRef.current = null;
-              }
-            } else if (!hlsFallbackAttemptedRef.current) {
-              hlsFallbackAttemptedRef.current = true;
-              hls.startLoad();
-            } else {
-              handleTerminalError('Connessione al flusso interrotta. Riprova la riproduzione.');
+        // Decisione del recupero (logica pura in `playerFallback.ts`):
+        // qui restano solo gli effetti (reload, recovery, destroy,
+        // fallback programmato, errore terminale).
+        const action = classifyHlsError({
+          type: String(data.type || ''),
+          details: String(data.details || ''),
+          isLive,
+          path,
+          targetUrl,
+          isSwitching: isSwitchingRef.current,
+          manifestReloadAttempted: manifestReloadAttemptedRef.current,
+          hlsFallbackAttempted: hlsFallbackAttemptedRef.current,
+          mediaRecoveryAttempted: mediaRecoveryAttemptedRef.current,
+        });
+        switch (action.kind) {
+          case 'manifest-reload':
+            // Errore di rete sul manifest: si ricarica con `loadSource()`
+            // (`startLoad()` da solo non lo ricarica: il loader non è in
+            // STOPPED e il player resterebbe fermo sullo spinner per
+            // sempre, senza mai arrivare all'errore terminale).
+            manifestReloadAttemptedRef.current = true;
+            hls.loadSource(targetUrl);
+            break;
+          case 'start-load':
+            hlsFallbackAttemptedRef.current = true;
+            hls.startLoad();
+            break;
+          case 'media-recovery':
+            mediaRecoveryAttemptedRef.current = true;
+            hls.recoverMediaError();
+            break;
+          case 'live-ts-fallback':
+          case 'h264-fallback':
+            isSwitchingRef.current = true;
+            streamSession.schedule(() => {
+              isSwitchingRef.current = false;
+              recordFallback();
+              loadStreamRef.current?.(action.url);
+            }, 200);
+            break;
+          case 'terminal':
+            handleTerminalError(action.message);
+            if (action.destroyHls) {
               hls.destroy();
               if (hlsRef.current === hls) hlsRef.current = null;
             }
             break;
-          case HlsClass.ErrorTypes.MEDIA_ERROR:
-            if (!mediaRecoveryAttemptedRef.current) {
-              mediaRecoveryAttemptedRef.current = true;
-              hls.recoverMediaError();
-            } else {
-              handleTerminalError('Formato multimediale non supportato o danneggiato.');
-            }
-            break;
-          default: {
-            // For live streams, try the provider's TS endpoint only when this is a direct HLS URL.
-            if (isLive && !isSwitchingRef.current && !path.includes('/api/hls/')) {
-              const altTs = targetUrl.replace(/\.m3u8(\?.*)?$/i, '.ts$1');
-              if (altTs !== targetUrl) {
-                isSwitchingRef.current = true;
-                streamSession.schedule(() => {
-                  isSwitchingRef.current = false;
-                  recordFallback();
-                  loadStreamRef.current?.(altTs);
-                }, 200);
-                return;
-              }
-            }
-            // The server HLS endpoint understands h264=1; preserve all existing query parameters.
-            if (!isLive && path.includes('/api/hls/master.m3u8') && !/[?&](?:h264|force_h264)=1(?:&|$)/i.test(targetUrl) && !isSwitchingRef.current) {
-              isSwitchingRef.current = true;
-              const forceH264Url = withQueryParam(targetUrl, 'h264', '1');
-              streamSession.schedule(() => {
-                isSwitchingRef.current = false;
-                recordFallback();
-                loadStreamRef.current?.(forceH264Url);
-              }, 200);
-              return;
-            }
-            handleTerminalError('Impossibile caricare il flusso multimediale.');
-            break;
-          }
         }
       });
       return;
     }
 
     // 2. MPEG-TS Engine (mpegts.js) for TS live streams
-    if (isTs && mpegts && mpegts.isSupported()) {
+    if (engine === 'mpegts') {
       setDiagnostics(prev => ({ ...prev, engine: 'MPEG-TS' }));
       try {
         const player = mpegts.createPlayer({
@@ -660,7 +624,9 @@ export function usePlayerCore({
           const audioCodec = String(
             info?.audioCodec || info?.audio_codec || info?.audioCodecName || ''
           );
-          const needsAacTranscode = /ac-?3|e-?ac-?3|dolby/i.test(audioCodec);
+          // Codec audio che il browser non decodifica (logica pura in
+          // `playerFallback.ts`): passa alla transcodifica AAC.
+          const needsAacTranscode = needsAudioTranscode(audioCodec);
 
           if (
             isLive &&
@@ -698,7 +664,15 @@ export function usePlayerCore({
           // passa alla transcodifica server, che converte video non-H.264 in
           // H.264 e audio non-AAC in AAC. Il ripiego scatta una sola volta
           // per canale; se fallisce anche quello, l'errore è definitivo.
-          if (isLive && !liveTranscodeFallbackAttemptedRef.current && !cleanUrl.includes('/api/live_transcode')) {
+          // Decisione del recupero (logica pura in `playerFallback.ts`).
+          const action = classifyMpegtsError({
+            isLive,
+            cleanUrl,
+            targetUrl,
+            liveTranscodeFallbackAttempted: liveTranscodeFallbackAttemptedRef.current,
+            liveFormatFallbackAttempted: liveFormatFallbackAttemptedRef.current,
+          });
+          if (action.kind === 'transcode-fallback') {
             liveTranscodeFallbackAttemptedRef.current = true;
             const transcodedUrl = XtreamAPI.getLiveTranscodeUrl(targetUrl);
             console.info('[Live] MPEG-TS non riproducibile dal browser, passo alla transcodifica server.');
@@ -710,22 +684,17 @@ export function usePlayerCore({
             }, 250);
             return;
           }
-          if (isLive && !liveFormatFallbackAttemptedRef.current && !cleanUrl.includes('/api/live_transcode')) {
-            const altM3u8 = targetUrl.replace(/\.ts(\?.*)?$/i, '.m3u8$1');
-            if (altM3u8 !== targetUrl) {
-              liveFormatFallbackAttemptedRef.current = true;
-              isSwitchingRef.current = true;
-              streamSession.schedule(() => {
-                isSwitchingRef.current = false;
-                recordFallback();
-                loadStreamRef.current?.(altM3u8);
-              }, 250);
-              return;
-            }
+          if (action.kind === 'format-fallback') {
+            liveFormatFallbackAttemptedRef.current = true;
+            isSwitchingRef.current = true;
+            streamSession.schedule(() => {
+              isSwitchingRef.current = false;
+              recordFallback();
+              loadStreamRef.current?.(action.url);
+            }, 250);
+            return;
           }
-          handleTerminalError(cleanUrl.includes('/api/live_transcode')
-            ? 'Il canale usa un formato che il browser non riesce a riprodurre nemmeno con la transcodifica.'
-            : 'Errore durante la lettura del flusso MPEG-TS. Prova a riavviare il canale.');
+          handleTerminalError(action.message);
         });
         return;
       } catch (e) {
@@ -815,21 +784,30 @@ export function usePlayerCore({
         loadStreamRef.current?.(fallbackUrl);
       }, 0);
     };
-    if (isLive && !liveTranscodeFallbackAttemptedRef.current && !activeUrl.toLowerCase().includes('/api/live_transcode')) {
+    // Decisione del fallback (logica pura in `playerFallback.ts`): qui
+    // restano solo la costruzione degli URL che richiedono `XtreamAPI`
+    // e l'impostazione dei flag di fallback già tentato.
+    const action = decideFallbackRecovery({
+      isLive,
+      activeUrl,
+      liveTranscodeFallbackAttempted: liveTranscodeFallbackAttemptedRef.current,
+      h264FallbackAttempted: h264FallbackAttemptedRef.current,
+    });
+    if (action.kind === 'transcode') {
       liveTranscodeFallbackAttemptedRef.current = true;
       reloadWithFallback(XtreamAPI.getLiveTranscodeUrl(activeUrl));
       return;
     }
-    if (!isLive && activeUrl.includes('/api/hls/') && !/[?&](?:h264|force_h264)=1(?:&|$)/i.test(activeUrl) && !h264FallbackAttemptedRef.current) {
+    if (action.kind === 'h264') {
       h264FallbackAttemptedRef.current = true;
-      reloadWithFallback(withQueryParam(activeUrl, 'h264', '1'));
+      reloadWithFallback(action.url);
       return;
     }
-    if (!isLive && !activeUrl.includes('/api/hls/')) {
+    if (action.kind === 'hls-pipeline') {
       reloadWithFallback(XtreamAPI.getHlsUrl(activeUrl, stream?.rawItem, true));
       return;
     }
-    reloadWithFallback(activeUrl);
+    reloadWithFallback(action.url);
   }, [isLive, stream, recordFallback, streamSession]);
 
   // Main lifecycle when stream changes
@@ -1042,57 +1020,52 @@ export function usePlayerCore({
     const onError = () => {
       const code = video.error ? video.error.code : 0;
       console.warn('HTML5 Video Error code:', code);
-      const html5ErrorLabels: Record<number, string> = {
-        1: 'riproduzione interrotta',
-        2: 'errore di rete',
-        3: 'errore di decodifica',
-        4: 'formato non supportato',
-      };
-      addDiagnosticError(`HTML5 codice ${code}: ${html5ErrorLabels[code] || 'errore sconosciuto'}`);
+      addDiagnosticError(`HTML5 codice ${code}: ${html5ErrorLabel(code)}`);
       const activeUrl = currentStreamUrlRef.current || stream?.streamUrl || '';
-      if (!isSwitchingRef.current && activeUrl) {
-        if (isLive) {
-          isSwitchingRef.current = true;
-          const clean = activeUrl;
-          const altM3u8 = clean.includes('.ts') ? clean.replace(/\.ts(\?.*)?$/i, '.m3u8$1') : clean;
-          if (altM3u8 !== clean) {
-            streamSession.schedule(() => {
-              isSwitchingRef.current = false;
-              recordFallback();
-              loadStream(altM3u8);
-            }, 300);
-            return;
-          }
-        } else {
-          // VOD / Movie / Series Error (Code 3: MEDIA_ERR_DECODE or Code 4: MEDIA_ERR_SRC_NOT_SUPPORTED)
-          const curUrl = activeUrl;
-          // If the stream wasn't routed through HLS yet, switch to server HLS pipeline with forceH264.
-          if (!curUrl.includes('/api/hls/')) {
-            isSwitchingRef.current = true;
-            console.log('[PlayerCore] Video error code', code, 'on movie/series. Falling back to server HLS remuxer...');
-            const fallbackUrl = XtreamAPI.getHlsUrl(curUrl, stream?.rawItem, true);
-            streamSession.schedule(() => {
-              isSwitchingRef.current = false;
-              recordFallback();
-              loadStream(fallbackUrl);
-            }, 200);
-            return;
-          } else if (!/[?&](?:h264|force_h264)=1(?:&|$)/i.test(curUrl) && !h264FallbackAttemptedRef.current) {
-            // Retry HLS once with forced H.264, preserving existing query parameters.
-            h264FallbackAttemptedRef.current = true;
-            isSwitchingRef.current = true;
-            console.log('[PlayerCore] HLS error code', code, 'on movie/series. Retrying with forced H.264 transcode...');
-            const forceH264Url = withQueryParam(curUrl, 'h264', '1');
-            streamSession.schedule(() => {
-              isSwitchingRef.current = false;
-              recordFallback();
-              loadStream(forceH264Url);
-            }, 200);
-            return;
-          }
-        }
+      // Decisione del recupero (logica pura in `playerFallback.ts`):
+      // qui restano solo gli effetti (ricarica, flag, log).
+      const action = classifyHtml5Error({
+        isLive,
+        activeUrl,
+        isSwitching: isSwitchingRef.current,
+        h264FallbackAttempted: h264FallbackAttemptedRef.current,
+      });
+      if (action.kind === 'live-m3u8-fallback') {
+        isSwitchingRef.current = true;
+        streamSession.schedule(() => {
+          isSwitchingRef.current = false;
+          recordFallback();
+          loadStream(action.url);
+        }, 300);
+        return;
       }
-      handleTerminalError('Impossibile riprodurre lo stream multimediale.');
+      if (action.kind === 'hls-pipeline-fallback') {
+        // VOD / Movie / Series Error (Code 3: MEDIA_ERR_DECODE or Code 4:
+        // MEDIA_ERR_SRC_NOT_SUPPORTED): se lo stream non passava ancora
+        // dalla pipeline HLS del server, passa a quella con forceH264.
+        isSwitchingRef.current = true;
+        console.log('[PlayerCore] Video error code', code, 'on movie/series. Falling back to server HLS remuxer...');
+        const fallbackUrl = XtreamAPI.getHlsUrl(activeUrl, stream?.rawItem, true);
+        streamSession.schedule(() => {
+          isSwitchingRef.current = false;
+          recordFallback();
+          loadStream(fallbackUrl);
+        }, 200);
+        return;
+      }
+      if (action.kind === 'h264-fallback') {
+        // Retry HLS once with forced H.264, preserving existing query parameters.
+        h264FallbackAttemptedRef.current = true;
+        isSwitchingRef.current = true;
+        console.log('[PlayerCore] HLS error code', code, 'on movie/series. Retrying with forced H.264 transcode...');
+        streamSession.schedule(() => {
+          isSwitchingRef.current = false;
+          recordFallback();
+          loadStream(action.url);
+        }, 200);
+        return;
+      }
+      handleTerminalError(action.message);
     };
     const onEnded = () => {
       setIsPlaying(false);
@@ -1391,8 +1364,8 @@ export function usePlayerCore({
     }
 
     const currentUrl = currentStreamUrlRef.current || '';
-    const isBackendMaster = currentUrl.includes('/api/hls/master.m3u8');
-    const isBackendMediaPlaylist = /\/api\/hls\/[^/?#]+\/(?:index|playlist)\.m3u8(?:[?#]|$)/i.test(currentUrl);
+    const isBackendMaster = isBackendHlsMasterUrl(currentUrl);
+    const isBackendMediaPlaylist = isBackendHlsMediaPlaylistUrl(currentUrl);
     if (isBackendMaster || isBackendMediaPlaylist) {
       const video = webVideoRef.current;
       pendingSeekRef.current = video && Number.isFinite(video.currentTime) ? video.currentTime : currentTime;
@@ -1405,9 +1378,11 @@ export function usePlayerCore({
           const masterResponse = await fetch(currentUrl, { cache: 'no-store' });
           if (!masterResponse.ok) throw new Error(`HTTP ${masterResponse.status}`);
           const masterText = await masterResponse.text();
-          const match = masterText.match(/(?:https?:\/\/[^\s]+)?\/api\/hls\/[^/\s"']+\/(?:index|playlist)\.m3u8/);
-          if (!match) throw new Error('Playlist HLS media non trovata');
-          mediaPlaylistUrl = new URL(match[0], currentUrl).toString();
+          // Estrazione della media playlist (logica pura in
+          // `playerFallback.ts`): null = master senza media playlist.
+          const extracted = extractHlsMediaPlaylistUrl(masterText, currentUrl);
+          if (!extracted) throw new Error('Playlist HLS media non trovata');
+          mediaPlaylistUrl = extracted;
         }
         if (!streamSession.isCurrent(sessionToken)) return;
         const nextUrl = withQueryParam(mediaPlaylistUrl, 'audio_track', String(idx));
@@ -1478,9 +1453,11 @@ export function usePlayerCore({
         const masterResponse = await fetch(masterUrl, { cache: 'no-store' });
         if (!masterResponse.ok) throw new Error(`HTTP ${masterResponse.status}`);
         const masterText = await masterResponse.text();
-        const match = masterText.match(/(?:https?:\/\/[^\s]+)?\/api\/hls\/[^/\s"']+\/(?:index|playlist)\.m3u8/);
-        if (!match) throw new Error('Playlist HLS media non trovata');
-        const mediaPlaylistUrl = new URL(match[0], masterUrl).toString();
+        // Estrazione della media playlist (logica pura in
+        // `playerFallback.ts`): null = master senza media playlist.
+        const extracted = extractHlsMediaPlaylistUrl(masterText, masterUrl);
+        if (!extracted) throw new Error('Playlist HLS media non trovata');
+        const mediaPlaylistUrl = extracted;
         if (!streamSession.isCurrent(sessionToken)) return;
         const nextUrl = withQueryParam(mediaPlaylistUrl, 'audio_track', String(idx));
         loadStreamRef.current?.(nextUrl);

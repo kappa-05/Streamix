@@ -711,3 +711,112 @@ esteso — backend del repo intatto): risultati in
   del file: "Torna alla diretta" atterrerebbe alla fine e il video
   finirebbe. Per questo i media di prova sono serviti in loop senza
   fine, come un live vero.
+
+## Blocco 7 — Suite test player
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Obiettivo:** consolidare la suite test del player. Finora la logica del
+player era verificata solo via prove headless manuali; i Blocchi 1-6
+avevano già estratto e testato logica pura in servizi dedicati
+(streamSession 9 test, subtitleTracks 10, stallWatchdog 11,
+audioTracks 12, liveEdge 13, liveZap 12). Questo blocco estrae solo la
+logica pura rimasta, a basso rischio, senza rifattorizzare il hook per
+il gusto di farlo: la logica che dipende da stato React, timer, DOM o
+istanze HLS/mpegts resta in `usePlayerCore` e viene coperta dalle
+prove headless.
+
+**Logica estratta (nuovi servizi, tutti puri e testati):**
+
+- `apps/frontend/src/services/playerEngine.ts` (+ test 30):
+  scelta del motore in base a URL/estensione/supporto librerie
+  (`resolvePlayerEngine`: HLS → MPEG-TS → HTML5, con le stesse
+  regole del hook: `.m3u8` senza Hls.js cade in HTML5 nativo, `.ts`
+  senza mpegts cade in HTML5; `.m3u8` con estensione `ts`: vince
+  HLS); rilevazione live (`isLiveStream`, stessa regola del hook);
+  mappature HLS → UI (`mapHlsQualityLevels`, `mapHlsAudioTracks`).
+- `apps/frontend/src/services/playerFallback.ts` (+ test 53):
+  costruzione URL di fallback (`withQueryParam` — spostato dal hook
+  invariato — `hasH264Forced`, `addH264Fallback`, `toTsUrl`,
+  `toM3u8Url`, `isBackendHlsMasterUrl`,
+  `isBackendHlsMediaPlaylistUrl`, `extractHlsMediaPlaylistUrl`);
+  decisione transcode audio (`needsAudioTranscode`: AC-3/E-AC-3/
+  Dolby); etichette errori HTML5 (`html5ErrorLabel`);
+  classificazione errori in azioni (`classifyHlsError` — manifest
+  reload / startLoad / media recovery / ripiego `.ts` live / ripiego
+  `h264=1` VOD / terminale con o senza destroy; `classifyMpegtsError`
+  — transcode / ripiego `.m3u8` / terminale; `classifyHtml5Error` —
+  ripiego `.m3u8` live / pipeline HLS / `h264=1` / terminale;
+  `decideFallbackRecovery` — stessa catena per il watchdog).
+- `apps/frontend/src/services/PlayerDiagnosticsService.test.ts`
+  (+ test 8): sanitizzazione messaggi diagnostici (URL rimossi,
+  credenziali in query redactate — solo con `?`/`&` davanti alla
+  chiave — resto invariato) e formattazione diagnostica. Il servizio
+  non aveva test.
+
+**Modifiche a `usePlayerCore.ts` (solo cablaggio, comportamento
+invariato):** `isLive` via `isLiveStream`; scelta motore via
+`resolvePlayerEngine`; mappature qualità/audio HLS via
+`mapHlsQualityLevels`/`mapHlsAudioTracks`; mappatura audio da
+media_info via `mapMediaInfoAudioTracks` (già testata nel Blocco 5,
+prima era duplicata inline); gestori ERROR HLS/mpegts/HTML5 e
+`attemptFallbackRecovery` via le funzioni di classificazione (il hook
+esegue solo gli effetti: reload, recovery, destroy, fallback
+programmato, errore terminale); estrazione media playlist via
+`extractHlsMediaPlaylistUrl` nei due rami di `handleSelectAudioTrack`;
+rilevazione AC3 via `needsAudioTranscode`; etichette HTML5 via
+`html5ErrorLabel`. `withQueryParam` locale rimosso (ora importato).
+Nessun messaggio di errore, soglia o timeout cambiato: le stringhe
+sono le stesse, verificate dai test sulle funzioni pure.
+
+**Consolidamento (verifica copertura esistente):** zapping rapido
+coperto da `streamSession` (guardia) + `liveZap` (prev/next) + prove
+headless Blocco 1/6; cambio traccia coperto da `audioTracks`
+(mappature) + prove headless Blocco 5. I percorsi prima verificati
+solo headless e ora coperti in unit sono le catene di errore/fallback
+(HLS, mpegts, HTML5, watchdog) e la scelta del motore. Nessun test
+finto: quello che non è testabile in unit resta headless (vedi sotto).
+
+**Test (Vitest):** 91 nuovi test (playerEngine 28, playerFallback 53,
+PlayerDiagnosticsService 10). Totale: **262/262** (171 + 91),
+`npx tsc --noEmit` pulito, Expo Web export OK.
+
+**Verifica headless di regressione (Chromium via CDP, driver
+`cdp-test.mjs` in `/tmp/fase3-b7/`, live TS + VOD generati in locale,
+playlist M3U di prova, backend reale in `/tmp` con patch
+solo-loopback alla guardia SSRF + `ALLOWED_ORIGINS` esteso — backend
+del repo intatto): risultati in `risultati-fixed.json` — **39/39
+asserzioni PASS, 0 errori console, richieste fallite solo sui flussi
+rotti attesi:** login M3U; live in riproduzione (currentTime che
+avanza); zapping a canale successivo; zapping rapido (5 cambi in
+<2 s, ultimo canale in riproduzione, nessun errore terminale); VOD
+H.264 in riproduzione via pipeline HLS (copy) e fino alla fine
+(`ended`); canale live `.ts` 404 → errore terminale corretto ("Il
+canale usa un formato che il browser non riesce a riprodurre nemmeno
+con la transcodifica"); VOD 404 → stallo senza crash ("Connessione
+allo stream...", nessun errore terminale entro 30 s — comportamento
+noto pre-esistente, vedi sotto). Nessuna regressione rispetto al
+comportamento pre-estrazione: le estrazioni non hanno cambiato
+motore, fallback né messaggi.
+
+**Note di verifica (driver, non prodotto):** la prima stesura del
+driver si aspettava un errore terminale rapido per il VOD 404, ma
+quello è un comportamento noto del Blocco 4 (master 200 + segmenti
+503 → stallo, errore terminale solo dopo minuti di retry HLS):
+confronto A/B con il vecchio codice (`git stash`, `probe-morto.mjs`,
+75 s) conferma lo stesso comportamento identico prima e dopo il
+Blocco 7 — nessuna regressione. Dopo la fine di un VOD resta aperta
+la schermata dettagli sopra i tab (comportamento pre-esistente
+dell'app, non toccato da questo blocco): il driver la chiude con la
+freccia "Torna indietro" prima di cambiare tab.
+
+**Cosa resta coperto solo da headless (con il motivo):**
+- Istanziazione dei motori (Hls.js, mpegts.js) e cablaggio eventi:
+  dipendono da istanze di librerie e dal DOM, non estraibili come
+  funzioni pure senza riscrivere il hook.
+- Percorso HLS nativo Safari (`video.audioTracks`, fullscreen
+  webkit): niente Safari in VM, coperto da test unit sulle mappature
+  e da prove headless solo su Chromium (dove l'API non esiste).
+- Interazioni DOM (modali, controlli, scorciatoie): stato React e
+  eventi, non logica pura.
+- Stabilità sessioni lunghe e dropped frames: oggetto del Blocco 8.
