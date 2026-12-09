@@ -84,6 +84,14 @@ export const EpgModal: React.FC<EpgModalProps> = ({
           </View>
 
           {/* Program Listings */}
+          {schedule.listings.length === 0 ? (
+            <View style={styles.emptySchedule}>
+              <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
+              <Text style={styles.emptyScheduleText}>
+                Guida non disponibile per questo canale
+              </Text>
+            </View>
+          ) : (
           <ScrollView style={styles.scheduleScroll} showsVerticalScrollIndicator={false}>
             {schedule.listings.map((prog, index) => {
               const isNow = prog.nowPlaying;
@@ -143,6 +151,7 @@ export const EpgModal: React.FC<EpgModalProps> = ({
               );
             })}
           </ScrollView>
+          )}
         </View>
       </View>
     </Modal>
@@ -267,6 +276,18 @@ const styles = StyleSheet.create({
   },
   scheduleScroll: {
     padding: 16
+  },
+  emptySchedule: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 40,
+    gap: 12
+  },
+  emptyScheduleText: {
+    color: colors.textMuted,
+    fontSize: 13,
+    textAlign: 'center'
   },
   programRow: {
     flexDirection: 'row',

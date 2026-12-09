@@ -171,6 +171,7 @@ export const MobileEpgView: React.FC<MobileEpgViewProps> = ({
           <Text style={styles.loadingText}>Caricamento programmazione...</Text>
         </View>
       ) : currentSchedule && currentSchedule.listings.length > 0 ? (
+        <View style={styles.programsWrapper}>
         <ScrollView style={styles.programsScroll} showsVerticalScrollIndicator={false}>
           {currentSchedule.listings.map((prog, index) => {
             const isNow = prog.nowPlaying;
@@ -223,10 +224,11 @@ export const MobileEpgView: React.FC<MobileEpgViewProps> = ({
             );
           })}
         </ScrollView>
+        </View>
       ) : (
         <View style={styles.centerContainer}>
           <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>Nessun palinsesto disponibile</Text>
+          <Text style={styles.emptyTitle}>Guida non disponibile per questo canale</Text>
           <Text style={styles.emptySub}>Il fornitore non ha pubblicato dati EPG per questo canale.</Text>
         </View>
       )}
@@ -382,6 +384,9 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 11,
     marginTop: 1
+  },
+  programsWrapper: {
+    flex: 1
   },
   watchNowBtn: {
     flexDirection: 'row',

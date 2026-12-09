@@ -300,7 +300,17 @@ function App() {
 
       if (tab === 'live') {
         setLiveCategories(cats);
-        if (targetCatId === 'all' || liveChannels.length === 0) {
+        // Non sovrascrivere mai il catalogo completo con una singola
+        // categoria: il caricamento in background (Blocco 5) può aver già
+        // messo in liveChannels il catalogo 'all' mentre questa chiamata
+        // era in volo. Il vecchio controllo su liveChannels.length era
+        // inaffidabile perché la closure cattura il valore del render in
+        // cui la funzione è stata creata (stale): se il background
+        // completava prima, la categoria singola vinceva la race e la
+        // ricerca/EPG restavano parziali finché non si apriva il tab Live.
+        // Il marcatore ref dice se il catalogo completo è già in
+        // liveChannels per questo account.
+        if (targetCatId === 'all' || liveFullCatalogAccountId.current !== targetAccount.id) {
           setLiveChannels(streamList as LiveStream[]);
         }
         if (targetCatId === 'all') {

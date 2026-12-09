@@ -28,13 +28,21 @@ export class EPGService {
           schedule = this.parseXtreamListings(streamId, stream.name, stream.stream_icon, data.epg_listings);
         }
       } catch (e) {
-        // Fallback to dynamic schedule generator
+        // Niente EPG: lo schedule resta vuoto (niente guida inventata).
       }
     }
 
-    // 2. If no EPG was returned, generate a dynamic schedule based on current real-time
+    // 2. Se il provider non fornisce EPG, niente guida inventata:
+    // restituiamo uno schedule vuoto; le viste mostrano "Guida non disponibile".
     if (!schedule || schedule.listings.length === 0) {
-      schedule = this.generateDynamicSchedule(streamId, stream.name, stream.stream_icon);
+      schedule = {
+        streamId,
+        channelName: stream.name,
+        channelLogo: stream.stream_icon,
+        current: undefined,
+        next: undefined,
+        listings: []
+      };
     }
 
     this.refreshProgress(schedule);
@@ -102,96 +110,6 @@ export class EPGService {
       current,
       next,
       listings: programs
-    };
-  }
-
-  private static generateDynamicSchedule(
-    streamId: string,
-    channelName: string,
-    channelLogo: string | undefined
-  ): EPGChannelSchedule {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const lowerName = channelName.toLowerCase();
-
-    // Select suitable template based on channel genre
-    let templates: { title: string; desc: string; durMins: number }[] = [];
-
-    if (lowerName.includes('sport') || lowerName.includes('calcio') || lowerName.includes('dazn')) {
-      templates = [
-        { title: 'Speciale Calcio & Gol', desc: 'Sintesi, analisi dei gol e commenti in studio sulle partite del weekend.', durMins: 60 },
-        { title: 'Diretta Sport Live', desc: 'Copertura in diretta delle gare con commento tecnico e interviste esclusive.', durMins: 90 },
-        { title: 'Zona Sport & Approfondimenti', desc: 'Rassegna stampa sportiva, calciomercato e statistiche.', durMins: 45 },
-        { title: 'Match Storico / Rewind', desc: 'I momenti indimenticabili che hanno fatto la storia dello sport mondiale.', durMins: 75 }
-      ];
-    } else if (lowerName.includes('cinema') || lowerName.includes('film') || lowerName.includes('movie')) {
-      templates = [
-        { title: 'Top Cinema - Prima Visione', desc: 'I grandi successi di Hollywood e cinema europeo con audio ad alta definizione.', durMins: 110 },
-        { title: 'Dietro le Quinte & Trailer', desc: 'Interviste ai registi, anticipazioni e retroscena dal set.', durMins: 25 },
-        { title: 'Film d\'Autore & Thriller', desc: 'Suspense, colpi di scena e recitazioni memorabili.', durMins: 95 },
-        { title: 'Grande Classico Remastered', desc: 'Pietra miliare della storia del cinema restaurata in 4K.', durMins: 105 }
-      ];
-    } else if (lowerName.includes('tg') || lowerName.includes('news') || lowerName.includes('notizie')) {
-      templates = [
-        { title: 'Telegiornale 24/7 in Diretta', desc: 'Notizie dell\'ultima ora dall\'Italia e dal mondo con collegamenti live.', durMins: 30 },
-        { title: 'Punto Economia & Mercati', desc: 'Borse internazionali, finanza e consigli per i consumatori.', durMins: 30 },
-        { title: 'Meteo & Previsioni Regionali', desc: 'Dettaglio meteo nazionale per le prossime 48 ore.', durMins: 15 },
-        { title: 'Approfondimento Esteri', desc: 'Reportage e documentari d\'inchiesta dai corrispondenti.', durMins: 45 }
-      ];
-    } else {
-      // General National Channel Template (Rai, Mediaset, etc.)
-      templates = [
-        { title: 'Mattina Informazione & Attualità', desc: 'Cronaca, storie quotidiane e ospiti in studio per aprire la giornata.', durMins: 60 },
-        { title: 'Mezzogiorno con Noi', desc: 'Rubrica di cucina, territorio, viaggi e benessere.', durMins: 75 },
-        { title: 'Telegiornale Live', desc: 'Il notiziario in diretta con servizi esclusivi e breaking news.', durMins: 35 },
-        { title: 'Grande Show Pomeridiano', desc: 'Spettacolo, musica e racconti con i protagonisti della TV.', durMins: 80 },
-        { title: 'Game Show del Preserale', desc: 'Il quiz a premi per tutta la famiglia prima di cena.', durMins: 50 },
-        { title: 'Edizione Principale del TG', desc: 'Tutte le notizie del giorno in prima serata.', durMins: 40 },
-        { title: 'Evento in Prima Serata', desc: 'Il grande appuntamento serale con film, serie o varietà.', durMins: 120 }
-      ];
-    }
-
-    // Build timeline spanning from -3 hours ago to +12 hours ahead
-    const listings: EPGProgram[] = [];
-    let curTime = nowSec - (nowSec % 1800) - 7200; // start 2h ago rounded to 30 mins
-    let templateIdx = 0;
-
-    for (let i = 0; i < 10; i++) {
-      const tmpl = templates[templateIdx % templates.length];
-      const durSec = tmpl.durMins * 60;
-      const startTs = curTime;
-      const stopTs = curTime + durSec;
-
-      listings.push({
-        id: `epg_gen_${streamId}_${i}`,
-        title: tmpl.title,
-        description: tmpl.desc,
-        start: this.formatTimeFromTimestamp(startTs),
-        end: this.formatTimeFromTimestamp(stopTs),
-        startTimestamp: startTs,
-        stopTimestamp: stopTs,
-        nowPlaying: startTs <= nowSec && nowSec < stopTs
-      });
-
-      curTime = stopTs;
-      templateIdx++;
-    }
-
-    const current = listings.find(p => p.nowPlaying) || listings.find(p => p.startTimestamp <= nowSec && nowSec < p.stopTimestamp);
-    let next: EPGProgram | undefined;
-    if (current) {
-      const idx = listings.indexOf(current);
-      if (idx >= 0 && idx + 1 < listings.length) {
-        next = listings[idx + 1];
-      }
-    }
-
-    return {
-      streamId,
-      channelName,
-      channelLogo,
-      current,
-      next,
-      listings
     };
   }
 

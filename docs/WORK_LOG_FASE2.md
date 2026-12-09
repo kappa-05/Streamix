@@ -21,6 +21,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 | Persistenza locale | ✅ |
 | Cataloghi Live / VOD / Serie | ✅ |
 | Ricerca | ✅ (catalogo live completo dal Blocco 5) |
+| Guida TV / EPG | ✅ (guida inventata rimossa dal Blocco 6: solo EPG reale, altrimenti "Guida non disponibile") |
 | Preferiti | ✅ |
 | Cronologia | ✅ |
 | Cache | ✅/parziale (senza cap) |
@@ -36,7 +37,7 @@ Gran parte della Fase 2 risulta già realizzata. Tabella dall'analisi gap:
 2. `detail` degli errori backend scartato nella login → Blocco 2.
 3. Nessuna suite test frontend/E2E; nessun ErrorBoundary/boot probe → Blocchi 3-4.
 4. Ricerca live parziale (solo prima categoria) → Blocco 5.
-5. EPG fittizia non etichettata come tale → Blocco 6.
+5. EPG fittizia → Blocco 6: rimossa del tutto (decisione di Giuseppe, non solo etichettata).
 6. Nessun retry / health check verso il backend → Blocco 7.
 7. Nessun routing URL → Blocco 8.
 8. Login M3U mai testato live + E2E → Blocco 9.
@@ -381,3 +382,91 @@ background dopo il boot, senza bloccare il primo render.
 - Per gli account M3U il catalogo completo è quello già in cache dopo
   `loadM3U`: se la playlist non è mai stata caricata, la ricerca live
   resta vuota finché non si apre il tab Live.
+
+## Blocco 6 — Rimozione della guida inventata
+
+**Data:** 2026-12-09. **Stato:** implementato e verificato, non committato.
+
+**Decisione dell'utente (2026-12-09):** la prima versione di questo blocco
+etichettava la guida inventata con un badge "ORARI INDICATIVI" (flag
+`isEstimated`, marcatore "STIMATO" sulle card). Giuseppe ha detto che non
+gli piace la guida inventata in sé, non solo l'assenza di etichetta.
+Il blocco è stato quindi rielaborato: la guida inventata è stata tolta
+del tutto, l'etichettatura rimossa con essa.
+
+**Problema:** quando il provider non forniva l'EPG, il frontend inventava
+una guida fittizia (`generateDynamicSchedule` in
+`src/services/epgService.ts`, titoli come "Speciale Calcio & Gol",
+"Top Cinema - Prima Visione") e la mostrava come se fosse reale.
+
+**Soluzione:** niente più programmi inventati, in nessuna vista.
+- `EPGService.getChannelEPG` non chiama più `generateDynamicSchedule`
+  (funzione rimossa: 0 occorrenze rimaste nel frontend): se il provider
+  non fornisce EPG — account M3U, `epg_listings` vuote, errore di rete —
+  restituisce uno schedule vuoto (`listings: []`, `current`/`next`
+  assenti), messo in cache come prima (TTL 10 min). L'EPG reale del
+  provider (`parseXtreamListings`) è invariata.
+- Rimosso il lavoro di etichettatura della prima versione: cancellato
+  `src/components/EstimatedEpgBadge.tsx`, tolto il flag `isEstimated`
+  da `EPGChannelSchedule` (`src/types/index.ts`) e da `epgService.ts`,
+  tolti badge e nota dalle tre viste guida e il marcatore "STIMATO"
+  dalle card live.
+- Le viste guida mostrano uno stato vuoto chiaro quando non c'è EPG
+  reale: `EpgGuideView.tsx` (desktop) e `EpgModal.tsx` (modale da card
+  live) mostrano "Guida non disponibile per questo canale";
+  `MobileEpgView.tsx` (mobile) mostra lo stesso titolo con il
+  sottotitolo "Il fornitore non ha pubblicato dati EPG per questo
+  canale." (stato vuoto già esistente, titolo allineato).
+- Le card live (`StreamCard.tsx`, `MobileLiveItem.tsx`) non mostrano più
+  programmi inventati: senza EPG reale tornano al fallback esistente
+  (badge LIVE / DIRETTA, nessun titolo di programma).
+- `EpgGuideView.tsx`: la riga del programma corrente nella lista canali
+  non mostra più il segnaposto "Programma in corso" quando non c'è un
+  programma reale; la riga compare solo con EPG reale.
+
+**Fix della race del Blocco 5 (MANTENUTO, indipendente dalla guida):**
+aprendo la guida subito dopo il boot, il caricamento della prima
+categoria in `loadCategoriesAndStreams` sovrascriveva
+`liveChannels` con la sola prima categoria anche se il caricamento
+in background aveva già messo il catalogo completo: il controllo
+`liveChannels.length === 0` usava il valore stale della closure.
+Ora la condizione usa il marcatore ref `liveFullCatalogAccountId`
+(che dice se il catalogo completo è già in `liveChannels` per
+l'account): la categoria singola non sovrascrive più il catalogo
+completo. Comportamento invariato negli altri casi (primo paint con
+prima categoria, tab Live che carica 'all', fallback se il
+background fallisce). Coperto dalla verifica headless (la guida mostra
+il canale della 2a categoria senza aprire prima il tab Live).
+
+**Test / verifiche:**
+- `npm test`: 6 file, **58/58 test verdi** (52 preesistenti + 6 nuovi in
+  `src/services/epgService.test.ts` con `XtreamAPI.fetchJSON` mockato:
+  account M3U → schedule vuoto; Xtream con `epg_listings` vuote →
+  schedule vuoto; Xtream con errore di rete → schedule vuoto; Xtream
+  con EPG reale → programmi del provider con programma corrente;
+  schedule vuoto in cache (secondo accesso identico, nessuna fetch);
+  EPG reale in cache (una sola fetch). Rimosse le asserzioni su
+  `isEstimated` della prima versione.
+- `npx tsc --noEmit`: pulito.
+- Expo Web export (`npx expo export --platform web`): OK.
+- Verifica headless (Chromium 159 via CDP, export su porta effimera,
+  fake provider Xtream con EPG reale solo per lo stream 101): desktop
+  **tutte le asserzioni passate** — guida su Rai Uno (EPG reale):
+  titolo "TG Reale delle 20" visibile, nessun titolo inventato; guida
+  su Zeta Sport Uno (senza EPG): "Guida non disponibile per questo
+  canale", zero programmi in lista; modale EPG dalla card live di Zeta:
+  stesso stato vuoto; card live di Zeta: nessun titolo di programma,
+  solo badge LIVE. Mobile (390x844): **tutte le asserzioni passate**
+  (guida con stato vuoto). Screenshot verificati visivamente.
+  0 errori console, 0 eccezioni, 0 richieste fallite in entrambi i
+  passaggi. Server di test fermati, nessun processo residuo.
+
+**Limiti noti:**
+- Se il provider non fornisce EPG, la guida è vuota per scelta: nessun
+  programma, nessun orario, nessun "in onda" per quel canale (le card
+  mostrano solo LIVE / DIRETTA). È il comportamento voluto da Giuseppe.
+- Uno schedule vuoto resta in cache 10 minuti come prima: se l'EPG del
+  provider compare dopo (es. errore di rete transitorio), la guida resta
+  vuota fino alla scadenza della cache o al cambio di canale.
+- Il dettaglio contenuto (`ContentDetailsScreen`) non mostra l'EPG,
+  quindi non serve alcuno stato vuoto lì.

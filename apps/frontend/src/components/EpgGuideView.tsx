@@ -175,9 +175,11 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                       >
                         {ch.name}
                       </Text>
-                      <Text style={styles.chProgSnippet} numberOfLines={1}>
-                        {nowProg ? nowProg.title : 'Programma in corso'}
-                      </Text>
+                      {nowProg && (
+                        <Text style={styles.chProgSnippet} numberOfLines={1}>
+                          {nowProg.title}
+                        </Text>
+                      )}
                     </View>
 
                     {isSelected && (
@@ -309,7 +311,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                 <View style={styles.emptySchedule}>
                   <Ionicons name="calendar-outline" size={32} color={colors.textMuted} />
                   <Text style={styles.emptyScheduleText}>
-                    Nessun programma disponibile per questo canale
+                    Guida non disponibile per questo canale
                   </Text>
                 </View>
               )}
