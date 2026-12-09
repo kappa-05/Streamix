@@ -90,6 +90,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
     activeQualityLevel,
     trackModalVisible,
     setTrackModalVisible,
+    openTrackModal,
     qualityModalVisible,
     setQualityModalVisible,
     speedModalVisible,
@@ -754,7 +755,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                 {(audioTracks.length > 1 || subtitleTracks.length > 0) && (
                   <TouchableOpacity
                     style={[styles.ctrlBtn, (activeSubtitleTrack !== -1 || audioTracks.length > 1) && styles.ctrlBtnActive]}
-                    onPress={() => setTrackModalVisible(true)}
+                    onPress={() => openTrackModal()}
                   >
                     <Ionicons name="chatbubble-ellipses-outline" size={20} color="#fff" />
                   </TouchableOpacity>

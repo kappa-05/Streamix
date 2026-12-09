@@ -493,3 +493,124 @@ da HLS.js interno.
   più raggiungibile dai controlli (l'overlay errore la copre): i
   contatori vanno letti prima che l'errore compaia, o dal report
   testuale.
+
+## Blocco 5 — Tracce audio live TS + Safari
+
+**Data:** 2026-12-09. Base: main `7cf93f3`. Stato: implementato e
+verificato headless, **non committato, non pushato** (in attesa di
+via libera di Giuseppe).
+
+**Problema (verificato nel codice dall'analisi gap):** tracce audio
+multiple assenti per live TS e Safari nativo. Per HLS.js diretto
+funzionava (`hls.audioTrack`) e per backend HLS funzionava via
+reload della media playlist con `audio_track` e seek preservato. Ma
+nel ramo mpegts (live TS) non veniva mai popolato `audioTracks`
+(niente `setAudioTracks` in `usePlayerCore.ts:427-541`), e su Safari
+(HLS nativo) `video.audioTracks` non veniva mai letto: il pulsante
+tracce non compariva e l'utente non poteva cambiare lingua.
+
+**Obiettivo:** (1) live TS: elencare le tracce audio da
+`/api/media_info` e consentire il cambio traccia via reload con
+`audio_track`, riutilizzando la logica esistente di
+`handleSelectAudioTrack` (con la guardia `streamSession` del
+Blocco 1); (2) Safari HLS nativo: leggere `video.audioTracks`,
+mostrarle nella modale e impostare `enabled = true` alla selezione;
+(3) non cambiare il comportamento dei percorsi che già funzionano
+(HLS.js diretto, backend HLS).
+
+**Perché il cambio live TS passa dalla pipeline HLS (decisione
+chiave):** dentro il motore mpegts non c'è modo di cambiare traccia:
+mpegts.js non espone tracce audio e `/api/live_transcode` mappa
+sempre solo `0:a:0` (il parametro `audio_track` verrebbe ignorato:
+offrirlo sarebbe una selezione fantasma). L'unica via frontend-only
+è la pipeline HLS del backend, che serve varianti per `audio_track`
+(verificato: segmento con `audio_track=0` = 440 Hz, con
+`audio_track=1` = 880 Hz — il cambio è reale, non solo un URL).
+Il backend non è stato toccato.
+
+**File modificati (diff stat: 2 file tracciati + 2 nuovi, +157/−4
+nel tracciato):**
+- `apps/frontend/src/services/audioTracks.ts` (nuovo) — logica pura:
+  `mapMediaInfoAudioTracks` (id = `stream_index`, etichetta da titolo
+  o lingua), `mapNativeAudioTracks` (id = indice, attiva = `enabled`;
+  lista assente/vuota → lista vuota, niente tracce finte),
+  `extractRawLiveSourceUrl` (scarta gli avvolgimenti `/api/proxy` e
+  `/api/live_transcode` per ottenere la sorgente grezza da probare e
+  da passare alla pipeline HLS).
+- `apps/frontend/src/services/audioTracks.test.ts` (nuovo) — 12 test.
+- `apps/frontend/src/components/player/usePlayerCore.ts` (+158/−4
+  circa) — ramo mpegts: fetch `/api/media_info` sulla sorgente
+  grezza (parallela alla riproduzione, con guardia di sessione) e
+  popolazione di `audioTracks`; `refreshNativeAudioTracks` +
+  `openTrackModal` (rilegge le tracce native prima di aprire la
+  modale); `handleSelectAudioTrack`: nuovo ramo Safari nativo
+  (`enabled = true` sulla traccia scelta, indice fuori intervallo
+  ignorato) e nuovo ramo live TS (traccia 0 = già in riproduzione su
+  mpegts, nessun reload; altrimenti master HLS dalla sorgente grezza
+  → media playlist + `audio_track=idx` → `loadStream`, con guardia
+  di sessione dopo l'await; per i live nessuna preservazione della
+  posizione — la sessione HLS nasce al cambio, il segmento 0 è il
+  live edge; per i VOD .ts diretti si preserva come nel ramo
+  backend HLS). Percorsi HLS.js diretto e backend HLS invariati.
+- `apps/frontend/src/components/UniversalVideoPlayer.tsx` (+3/−2) —
+  il pulsante tracce usa `openTrackModal` invece di
+  `setTrackModalVisible(true)` (la chiusura resta invariata).
+
+**Test (Vitest):** 12 nuovi test in `audioTracks.test.ts`:
+mapping da media_info (id, etichette, attiva, casi senza titolo /
+lingua / stream_index, lista vuota/assente → vuota), mapping
+native (attiva = enabled, lista assente/vuota → vuota),
+`extractRawLiveSourceUrl` (URL grezzo, proxy singolo e annidato,
+live_transcode, stringa vuota). Totale: **146/146** (134 + 12),
+`npx tsc --noEmit` pulito, Expo Web export OK.
+
+**Verifica headless (Chromium via CDP, driver `cdp-test.mjs`,
+media generati in locale, backend reale in `/tmp` con patch
+solo-loopback alla guardia SSRF + `ALLOWED_ORIGINS` esteso alla
+porta del frontend di prova — backend del repo intatto):
+live TS di 120 s con 2 audio reali (ITA 440 Hz, ENG 880 Hz) +
+VOD `film_subs.mp4` (2 audio + 2 sottotitoli). Risultati in
+`risultati-fixed.json` — **12/12 asserzioni PASS, 0 errori console,
+0 richieste fallite:**
+- A. Live TS: riproduzione via MPEG-TS (fetch media_info sulla
+  sorgente grezza + video MSE blob); pulsante tracce visibile
+  (2 tracce da media_info); modale tab "Audio (2)", righe
+  "Audio ITA" + "Audio ENG"; click ENG → richiesta `audio_track=1`
+  osservata (3 richieste) e 10 segmenti HLS con `audio_track=1`
+  scaricati; riproduzione continua senza errore (currentTime
+  0,00 → 1,70 dopo il cambio).
+- B. VOD backend HLS (regressione): riproduzione, modale
+  "Audio (2)", click English → `audio_track=1`, riproduzione
+  continua (currentTime 4,68 → 6,49).
+
+**Confronto A/B (`git stash -u`, export vecchio, driver modo `old`,
+`git stash pop`, albero integro, export ricostruito, run fixed di
+nuovo 12/12):** col vecchio codice il live TS parte ma
+`media_info` non viene mai richiesto e il pulsante tracce è
+**assente** — l'utente non può cambiare lingua sul live. Il
+confronto prova che lista e cambio vengono dal nuovo codice.
+
+**Limiti noti e osservazioni:**
+- Dopo il cambio traccia su un live TS, il canale resta sulla
+  pipeline HLS finché non viene riaperto: i cambi successivi usano
+  il ramo backend HLS (stessa sessione). La pipeline HLS ha
+  latenza da segmenti (6 s): dopo il cambio il live non è più a
+  ~1-2 s dal bordo ma segue la sessione HLS nata al cambio.
+  Riaprendo il canale si torna al percorso MPEG-TS a bassa latenza.
+- Anche dopo il fallback live_transcode (AC3/HEVC) la lista è
+  quella della sorgente e il cambio funziona: la pipeline HLS
+  riparte dalla sorgente grezza, non dall'output transcodificato.
+- Safari nativo **non verificabile in VM** (niente Safari): il ramo
+  `video.audioTracks` è coperto dai test unit
+  (`mapNativeAudioTracks`, lista assente → vuota) e dal refresh su
+  `loadedmetadata`/`canplay`/eventi `change`/`addtrack`, ma non da
+  prova live. In Chromium `video.audioTracks` non esiste e non si
+  offre niente (verificato: nessun percorso HTML5 offre tracce
+  finte).
+- Lo streaming .ts di mpegts.js non compare negli eventi Network
+  della pagina (passa dal service worker): la prova del percorso
+  MPEG-TS è la fetch media_info (esiste solo nel ramo mpegts per
+  URL .ts) + video MSE con `currentSrc` blob:.
+- Il test `live.ts` è H.264 yuv420p + 2 AAC: con yuv444p (default
+  di `testsrc`) il browser MSE rifiuterebbe il video; i file di
+  prova vanno generati con `-pix_fmt yuv420p`.

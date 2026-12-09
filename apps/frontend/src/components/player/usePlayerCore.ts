@@ -6,6 +6,7 @@ import { XtreamAPI } from '../../services/api';
 import { StorageService } from '../../services/storage';
 import { createStreamSessionGuard, StreamSessionGuard } from '../../services/streamSession';
 import { resolveSubtitleSelection, resolveSubtitleTrackList } from '../../services/subtitleTracks';
+import { extractRawLiveSourceUrl, mapMediaInfoAudioTracks, mapNativeAudioTracks, type NativeAudioTrackLike } from '../../services/audioTracks';
 import {
   AUTO_RETRY_DELAY_MS,
   STALL_CHECK_INTERVAL_MS,
@@ -339,6 +340,10 @@ export function usePlayerCore({
     // Ogni caricamento è una nuova generazione: un retry automatico
     // programmato prima di questo caricamento non deve più partire.
     loadGenerationRef.current += 1;
+    // Token della sessione di questo caricamento: le fetch asincrone
+    // (es. media_info qui sotto) appartengono a questa sessione e vanno
+    // ignorate se nel frattempo l'utente ha cambiato canale o chiuso.
+    const sessionToken = streamSession.token;
     const video = webVideoRef.current;
     if (!video || !targetUrl) return;
 
@@ -557,6 +562,32 @@ export function usePlayerCore({
         mpegtsRef.current = player;
         player.attachMediaElement(video);
         player.load();
+
+        // Tracce audio live TS (Fase 3, Blocco 5): mpegts.js non espone
+        // le tracce audio del flusso, ma `/api/media_info` le elenca
+        // (id = stream_index). La lista serve alla modale e al cambio
+        // traccia via pipeline HLS (vedi `handleSelectAudioTrack`): la
+        // fetch è parallela alla riproduzione e non la blocca; se
+        // fallisce, il pulsante tracce resta nascosto come prima. La
+        // sorgente probata è quella grezza (non il proxy né il
+        // live_transcode, che mappa sempre solo 0:a:0): anche dopo il
+        // fallback transcode la lista resta quella della sorgente, ed è
+        // quella giusta perché il cambio traccia ricarica dalla sorgente.
+        const rawSourceForInfo = extractRawLiveSourceUrl(targetUrl);
+        if (rawSourceForInfo) {
+          fetch(backendUrl(`/api/media_info?url=${encodeURIComponent(rawSourceForInfo)}`), { cache: 'no-store' })
+            .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+            .then(info => {
+              if (mpegtsRef.current !== player || currentStreamUrlRef.current !== targetUrl) return;
+              if (!streamSession.isCurrent(sessionToken)) return;
+              const tracks = mapMediaInfoAudioTracks(info?.audio_tracks, 0);
+              if (tracks.length > 0) {
+                setAudioTracks(tracks);
+                setActiveAudioTrack(0);
+              }
+            })
+            .catch(() => {});
+        }
 
         player.on(mpegts.Events.MEDIA_INFO, (info: any) => {
           const audioCodec = String(
@@ -815,6 +846,33 @@ export function usePlayerCore({
     };
   }, [visible, stream, isMovieOrSeries, account, loadStream, destroyEngines, streamSession, clearPendingAutoRetry]);
 
+  // Tracce audio native (Fase 3, Blocco 5): su Safari (HLS nativo,
+  // percorso HTML5) le tracce arrivano da `video.audioTracks`, non da
+  // HLS.js né da media_info. La lettura avviene solo quando NESSUN
+  // motore è attivo: con HLS.js o mpegts le tracce arrivano dai
+  // rispettivi motori. Se `audioTracks` non esiste (es. Chromium) non
+  // si offre niente (niente tracce finte in UI). Definita qui, prima
+  // dell'effect degli eventi video che la usa.
+  const refreshNativeAudioTracks = useCallback(() => {
+    const video = webVideoRef.current as (HTMLVideoElement & { audioTracks?: ArrayLike<NativeAudioTrackLike> }) | null;
+    if (!video) return;
+    if (hlsRef.current || mpegtsRef.current) return;
+    const native = video.audioTracks;
+    if (!native || native.length === 0) return;
+    const mapped = mapNativeAudioTracks(native);
+    if (mapped.length === 0) return;
+    setAudioTracks(mapped);
+    const activeIdx = mapped.findIndex(t => t.active);
+    setActiveAudioTrack(activeIdx >= 0 ? activeIdx : 0);
+  }, []);
+
+  // Apertura modale tracce: rilegge le tracce native prima di aprire,
+  // perché su Safari possono comparire dopo `loadedmetadata`.
+  const openTrackModal = useCallback(() => {
+    refreshNativeAudioTracks();
+    setTrackModalVisible(true);
+  }, [refreshNativeAudioTracks]);
+
   // Video Element Events Attachment
   useEffect(() => {
     const video = webVideoRef.current;
@@ -869,8 +927,14 @@ export function usePlayerCore({
     const onCanPlay = () => {
       setIsBuffering(false);
       applyPendingSeek(video);
+      // Su Safari le tracce audio native possono comparire dopo
+      // `loadedmetadata`: rileggile anche qui (Fase 3, Blocco 5).
+      refreshNativeAudioTracks();
     };
-    const onLoadedMetadata = () => applyPendingSeek(video);
+    const onLoadedMetadata = () => {
+      applyPendingSeek(video);
+      refreshNativeAudioTracks();
+    };
     const onLoadedData = () => {
       if (video.readyState >= 2) setFirstFrameRendered(true);
       applyPendingSeek(video);
@@ -1001,6 +1065,17 @@ export function usePlayerCore({
     video.addEventListener('webkitbeginfullscreen', onNativeFullscreenBegin as EventListener);
     video.addEventListener('webkitendfullscreen', onNativeFullscreenEnd as EventListener);
 
+    // Safari (Fase 3, Blocco 5): le tracce audio native possono
+    // arrivare o cambiare dopo `loadedmetadata`: ascolta i cambiamenti
+    // della lista, se l'API è disponibile (su Chromium `audioTracks`
+    // non esiste e non si fa niente).
+    const nativeAudioTrackList = (video as any).audioTracks as { addEventListener?: (type: string, listener: () => void) => void; removeEventListener?: (type: string, listener: () => void) => void } | undefined;
+    const onNativeAudioTracksChange = () => refreshNativeAudioTracks();
+    if (nativeAudioTrackList && typeof nativeAudioTrackList.addEventListener === 'function') {
+      nativeAudioTrackList.addEventListener('change', onNativeAudioTracksChange);
+      nativeAudioTrackList.addEventListener('addtrack', onNativeAudioTracksChange);
+    }
+
     // Watchdog stallo (Fase 3, Blocco 4): ogni 5 s controlla se la
     // riproduzione è ferma senza avanzamento e, se serve, tenta il
     // recupero (leggero, poi fallback). Il controllo è solo una lettura
@@ -1042,6 +1117,10 @@ export function usePlayerCore({
 
     return () => {
       clearInterval(watchdogInterval);
+      if (nativeAudioTrackList && typeof nativeAudioTrackList.removeEventListener === 'function') {
+        nativeAudioTrackList.removeEventListener('change', onNativeAudioTracksChange);
+        nativeAudioTrackList.removeEventListener('addtrack', onNativeAudioTracksChange);
+      }
       document.removeEventListener('fullscreenchange', syncFullscreenState);
       document.removeEventListener('webkitfullscreenchange', syncFullscreenState as EventListener);
       video.removeEventListener('webkitbeginfullscreen', onNativeFullscreenBegin as EventListener);
@@ -1060,7 +1139,7 @@ export function usePlayerCore({
       video.removeEventListener('error', onError);
       video.removeEventListener('ended', onEnded);
     };
-  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery]);
+  }, [stream, isMovieOrSeries, account, isLive, loadStream, saveProgress, applyPendingSeek, addDiagnosticError, recordFallback, setTerminalError, onPlaybackEnded, streamSession, attemptSoftRecovery, attemptFallbackRecovery, refreshNativeAudioTracks]);
 
   // Controls Handlers
   const togglePlayPause = useCallback(() => {
@@ -1268,12 +1347,84 @@ export function usePlayerCore({
         resumeSeekAppliedRef.current = true;
         setTerminalError('Impossibile cambiare la traccia audio. Riprova.');
       }
+    } else if (!hlsRef.current && !mpegtsRef.current && webVideoRef.current && (webVideoRef.current as any).audioTracks?.length > 0) {
+      // HLS nativo Safari (Fase 3, Blocco 5): il percorso HTML5 non ha
+      // motori attivi e il video espone `audioTracks`. Abilitare una
+      // traccia disattiva le altre da solo (una sola attiva per lista).
+      // Indice fuori intervallo: non segnare niente in UI.
+      const video = webVideoRef.current as HTMLVideoElement & { audioTracks: ArrayLike<{ enabled: boolean }> };
+      if (idx < 0 || idx >= video.audioTracks.length) {
+        setTrackModalVisible(false);
+        return;
+      }
+      for (let i = 0; i < video.audioTracks.length; i++) {
+        try { video.audioTracks[i].enabled = i === idx; } catch {}
+      }
+      setActiveAudioTrack(idx);
+      setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === idx })));
+    } else if (mpegtsRef.current) {
+      // Live TS via mpegts.js (Fase 3, Blocco 5): il motore non può
+      // cambiare traccia audio (mpegts.js non espone tracce e
+      // /api/live_transcode mappa sempre solo 0:a:0). Si passa alla
+      // pipeline HLS del backend, che serve varianti per `audio_track`:
+      // si costruisce il master dalla sorgente grezza, se ne ricava la
+      // media playlist e si ricarica con `audio_track=idx` (stessa
+      // logica del ramo backend HLS qui sopra). La traccia 0 è già
+      // quella in riproduzione su mpegts: selezionarla non ricarica
+      // niente. Per i live non si preserva la posizione: la sessione
+      // HLS nasce al momento del cambio, quindi il segmento 0 è il
+      // live edge; per i VOD (raro .ts diretto) si preserva come nel
+      // ramo backend HLS. Da qui in poi il canale resta sulla pipeline
+      // HLS finché non viene riaperto: i cambi successivi usano il
+      // ramo backend HLS.
+      if (idx === 0) {
+        setActiveAudioTrack(0);
+        setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === 0 })));
+        setTrackModalVisible(false);
+        return;
+      }
+      const rawSource = extractRawLiveSourceUrl(currentUrl || stream?.streamUrl || '');
+      if (!rawSource) {
+        setTerminalError('Impossibile cambiare la traccia audio. Riprova.');
+        setTrackModalVisible(false);
+        return;
+      }
+      const video = webVideoRef.current;
+      if (!isLive) {
+        pendingSeekRef.current = video && Number.isFinite(video.currentTime) ? video.currentTime : currentTime;
+        resumeSeekAppliedRef.current = pendingSeekRef.current <= 0;
+      } else {
+        pendingSeekRef.current = null;
+        resumeSeekAppliedRef.current = true;
+      }
+      try {
+        const masterUrl = XtreamAPI.getHlsUrl(rawSource, stream?.rawItem);
+        const masterResponse = await fetch(masterUrl, { cache: 'no-store' });
+        if (!masterResponse.ok) throw new Error(`HTTP ${masterResponse.status}`);
+        const masterText = await masterResponse.text();
+        const match = masterText.match(/(?:https?:\/\/[^\s]+)?\/api\/hls\/[^/\s"']+\/(?:index|playlist)\.m3u8/);
+        if (!match) throw new Error('Playlist HLS media non trovata');
+        const mediaPlaylistUrl = new URL(match[0], masterUrl).toString();
+        if (!streamSession.isCurrent(sessionToken)) return;
+        const nextUrl = withQueryParam(mediaPlaylistUrl, 'audio_track', String(idx));
+        loadStreamRef.current?.(nextUrl);
+        setActiveAudioTrack(idx);
+        setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === idx })));
+      } catch (error) {
+        // Se la sessione è cambiata, l'errore appartiene al vecchio canale:
+        // non mostrare un errore terminale sul nuovo.
+        if (!streamSession.isCurrent(sessionToken)) return;
+        console.warn('[PlayerCore] Impossibile cambiare traccia audio (live TS):', error);
+        pendingSeekRef.current = null;
+        resumeSeekAppliedRef.current = true;
+        setTerminalError('Impossibile cambiare la traccia audio. Riprova.');
+      }
     } else {
       setActiveAudioTrack(idx);
       setAudioTracks(prev => prev.map(track => ({ ...track, active: track.id === idx })));
     }
     setTrackModalVisible(false);
-  }, [currentTime, setTerminalError, streamSession]);
+  }, [currentTime, setTerminalError, streamSession, isLive, stream]);
 
   const handleSelectSubtitleTrack = useCallback((idx: number) => {
     const hls = hlsRef.current;
@@ -1397,6 +1548,7 @@ export function usePlayerCore({
     activeQualityLevel,
     trackModalVisible,
     setTrackModalVisible,
+    openTrackModal,
     qualityModalVisible,
     setQualityModalVisible,
     speedModalVisible,
