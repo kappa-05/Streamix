@@ -169,6 +169,103 @@ sblocca tutto il resto (4-7 dipendono da Auth attivo, 8 da 2+3+5).
 - Verifiche: test frontend 306/306 (20 file), `npx tsc --noEmit` pulito,
   export web OK.
 
+## Blocco 3 — Schema + RLS (PREPARAZIONE locale; applicazione remota in attesa)
+
+- Giuseppe ha creato il progetto Supabase (2026-12-10 ~13:48 CET) e ha
+  comunicato in chat URL e Publishable key. La chiave publishable è
+  pubblica per design ma NON è copiata in file committati, log o memoria:
+  vive solo in `~/workspace/fase4-b3/.env` (fuori dal repo, per i test
+  dello script di verifica). La Secret key (`service_role`) non è mai
+  stata chiesta, ricevuta o usata, e non deve mai entrare nel frontend.
+- Migration pronta in `supabase/migrations/0001_fase4_schema.sql`
+  (nuova cartella versionata, revisionabile):
+  - `profiles` (id uuid PK = `auth.uid()`, `display_name`, created/updated);
+  - `favorites` (id, user_id, `content_key`, type check 'live'/'vod'/'series',
+    title, series_name, season, episode, created/updated;
+    UNIQUE(user_id, content_key); indici su user_id e content_key);
+  - `watch_history` (id, user_id, `content_key`, type check 'vod'/'series',
+    title, series_name, season, episode, current_time/duration/percent
+    numeric con vincoli 0-100 e >= 0, updated_at; UNIQUE(user_id,
+    content_key); indici su user_id e updated_at).
+  - RLS ATTIVA su tutte e tre le tabelle, 12 policy owner-only
+    (SELECT/INSERT/UPDATE/DELETE solo dove `auth.uid() = user_id`, o
+    `auth.uid() = id` per profiles); GRANT solo al ruolo `authenticated`,
+    REVOKE da `anon`: nessun accesso anonimo alle righe.
+  - Niente trigger su `updated_at` (scelta deliberata: è la chiave del
+    merge last-write-wins del Blocco 8 e viene scritta dal client).
+  - Commenti SQL sul confine: nessun campo per credenziali, URL M3U,
+    `rawItem`, `accountId` IPTV — non esistono colonne per quei dati.
+- Corrispondenza col modello del Blocco 2 (`syncModel.ts`), verificata
+  campo per campo (disallineamenti documentati nella migration e qui):
+  1. `updatedAt` (epoch ms in TS) vs `updated_at` (timestamptz in SQL):
+     il mapper del Blocco 8 deve convertire ms ↔ ISO timestamptz.
+  2. `categoryId` di `SyncableFavorite` non ha colonna SQL: resta solo
+     locale e viene scartata in sync (aggiungibile con una nuova
+     migration se in futuro servirà).
+  3. `series_name`/`season`/`episode` in `favorites` non sono popolati
+     dal modello del Blocco 2: restano NULL finché il modello non verrà
+     esteso (il mapper non deve inventarli).
+  4. `current_time`/`duration`/`percent` numeric in SQL, interi in TS:
+     mappatura diretta. `key` del modello si chiama `content_key` in SQL.
+- Script di verifica pronto in `~/workspace/fase4-b3/verify-rls.mjs`
+  (Node, nessuna dipendenza; procedura in `~/workspace/fase4-b3/README.md`):
+  crea 2 utenti di prova via Auth API (email fittizie `fase4-b3-test-*`),
+  20 asserzioni PASS/FAIL — A/B scrivono e leggono solo le proprie righe,
+  A non legge (0 righe) e non scrive (403) i dati di B e viceversa,
+  A non modifica/cancella le righe di B (riga di B intatta dopo),
+  l'anonimo non legge nulla, A cancella i propri dati; poi cancella gli
+  utenti di prova (self-delete, con fallback manuale documentato:
+  dashboard o `delete from auth.users where email like 'fase4-b3-test-%'`).
+  Lo script non stampa mai token o chiavi per intero. Se la conferma
+  email è attiva nel progetto, lo script si ferma con uscita 2 e spiega
+  come procedere (disattivarla per il test, oppure creare gli utenti
+  dalla dashboard con "Auto Confirm User").
+- Verifiche locali: controllo strutturale SQL (parentesi bilanciate,
+  3 tabelle, 3 RLS, 12 policy, 4 indici, grant/revoke; le parole
+  vietate compaiono solo in commenti/`COMMENT ON` descrittivi, mai
+  come colonne). `psql`/`sqlparse`/`pg-mem` non disponibili in VM:
+  **la validazione sintattica definitiva avverrà all'esecuzione nel
+  SQL editor** (la procedura lo prevede). Sintassi dello script di
+  verifica OK (`node --check`).
+- **NULLA è stato applicato al progetto remoto in questo passaggio**:
+  nessuna tabella creata, nessuna policy attivata, nessun utente di
+  prova creato. L'applicazione avverrà dopo, dal SQL editor della
+  dashboard (serve il login Supabase di Giuseppe nel browser), e la
+  verifica RLS solo dopo l'applicazione.
+- Stato: preparazione completa, in attesa di applicazione remota e
+  verifica. Blocchi 4-8 restano bloccati finché la verifica RLS non è
+  verde.
+- Primo tentativo di applicazione (2026-12-10 ~14:00 CET, browser):
+  FALLITO due volte, nulla applicato. (1) Primo run: errore di incollaggio
+  nel browser ("operator too long" sulla riga dei `====` dell'intestazione)
+  — non era lo SQL. (2) Secondo run (cloud, incollaggio verificato):
+  errore GENUINO dello SQL — `current_time` è parola riservata in
+  Postgres (ERROR 42601, LINE 42, definizione di `watch_history`).
+  Verifiche post-tentativo: 0 tabelle, 0 policy — nessuna modifica al
+  progetto. Correzione: colonna virgolettata `"current_time"` nella
+  migration (definizione + check) con nota in commento; il nome è stato
+  mantenuto per non cambiare la mappatura col modello del Blocco 2; rimosse
+  anche le righe decorative `====` dallo SQL. Riapplicato con lo SQL corretto.
+- Applicazione remota (2026-12-10 ~14:10 CET, SQL editor dashboard):
+  controllo preliminare 0 righe; migration eseguita UNA volta, nessun
+  errore. Controlli post-applicazione: 3 tabelle (profiles, favorites,
+  watch_history), RLS attiva su tutte e 3, 12 policy (4 per tabella).
+  Nessun'altra tabella creata, nessun'altra impostazione toccata.
+- Verifica RLS (2026-12-10 ~14:12 CET, script `verify-rls.mjs`):
+  **24/24 asserzioni PASS** — A/B scrivono e leggono solo le proprie
+  righe; A non legge (0 righe) e non scrive (403) i dati di B e viceversa;
+  A non modifica/cancella le righe di B (riga di B intatta dopo); anonimo
+  non legge nulla (401); A cancella i propri dati. La conferma email
+  attiva nel progetto ha bloccato la signup via API: usati 2 utenti di
+  prova creati dalla dashboard con "Auto Confirm User" (email fittizie
+  `@example.com`, password di prova, in `.env` locale fuori dal repo).
+  Self-delete via API non riuscita (HTTP 405): pulizia manuale eseguita
+  via SQL editor (`delete from auth.users where email like
+  'fase4-b3-test-%'`, controllo count = 0 confermato ~14:16 CET).
+  Entrambi gli utenti di prova eliminati, nessuna riga orfana (cascata).
+- Stato: Blocco 3 COMPLETO (schema applicato + RLS verificata 24/24).
+  Blocchi 4-8 sbloccati.
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento
