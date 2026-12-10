@@ -23,6 +23,7 @@ import {
 } from '../services/streamixAuth';
 import { StreamixPasswordResetModal } from './StreamixPasswordResetModal';
 import { StreamixSetPasswordModal } from './StreamixSetPasswordModal';
+import { syncStatusText, type SyncStatusInfo } from '../services/syncService';
 
 type DeviceMode = 'auto' | 'mobile' | 'desktop';
 
@@ -42,6 +43,12 @@ interface SettingsScreenProps {
    */
   streamixUser?: { email: string; displayName?: string } | null;
   onOpenStreamixSignUp?: () => void;
+  /**
+   * Stato sync (Fase 4, Blocco 8): mostrato nella sezione Account
+   * Streamix quando c'è una sessione. Assente in guest (nessuna sync).
+   */
+  syncStatus?: SyncStatusInfo | null;
+  onSyncNow?: () => void;
 }
 
 const modeOptions: { value: DeviceMode; label: string; description: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -59,7 +66,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onRefresh,
   onOpenInstallPwa,
   streamixUser,
-  onOpenStreamixSignUp
+  onOpenStreamixSignUp,
+  syncStatus,
+  onSyncNow
 }) => {
   // Login/logout Streamix (Fase 4, Blocco 5): la sezione Account
   // Streamix qui sotto mostra il modulo di login quando non c'è
@@ -310,6 +319,29 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <Text style={styles.accountMeta}>Account confermato · {streamixUser.email}</Text>
               </View>
               <View style={[styles.statusDot, styles.statusOn]} />
+            </View>
+            {/* Sincronizzazione (Fase 4, Blocco 8): preferiti e cronologia
+                tra dispositivi. Non blocca l'app: offline o in errore i
+                dati locali restano intatti e la sync viene ritentata. */}
+            <View style={styles.syncBox}>
+              <Ionicons name="cloud-outline" size={18} color={colors.textPrimary} />
+              <View style={styles.syncInfo}>
+                <Text style={styles.syncTitle}>Sincronizzazione</Text>
+                <Text style={styles.syncText}>{syncStatusText(syncStatus ?? { status: 'idle', lastSyncAt: null })}</Text>
+                {(syncStatus?.status === 'offline' || syncStatus?.status === 'error') && (
+                  <Text style={styles.syncNote}>I dati su questo dispositivo sono al sicuro: la sincronizzazione verrà ritentata da sola al ritorno della rete o al prossimo avvio.</Text>
+                )}
+              </View>
+              {onSyncNow && (
+                <TouchableOpacity
+                  style={[styles.syncBtn, syncStatus?.status === 'syncing' && styles.submitBtnDisabled]}
+                  onPress={() => void onSyncNow()}
+                  disabled={syncStatus?.status === 'syncing'}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.syncBtnText}>Sincronizza ora</Text>
+                </TouchableOpacity>
+              )}
             </View>
             {logoutError && (
               <View style={styles.errorBox}>
@@ -657,6 +689,14 @@ const styles = StyleSheet.create({
   errorBoxText: { color: colors.accentRed, fontSize: 12, flex: 1 },
   infoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(66, 201, 138, 0.12)', borderWidth: 1, borderColor: 'rgba(66, 201, 138, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
   infoBoxText: { color: colors.accentGreen, fontSize: 12, flex: 1 },
+  // Sincronizzazione (Fase 4, Blocco 8).
+  syncBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 9, padding: 12, marginBottom: 12 },
+  syncInfo: { flex: 1 },
+  syncTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', marginBottom: 2 },
+  syncText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  syncNote: { color: colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 4 },
+  syncBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 10, height: 32 },
+  syncBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
   submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, height: 40, borderRadius: 6, marginTop: 6 },
   submitBtnDisabled: { opacity: 0.6 },
   submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },

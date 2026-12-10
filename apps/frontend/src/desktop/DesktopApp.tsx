@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { colors } from '../theme/colors';
 import { NewContentItem } from '../services/NewContentService';
+import type { SyncStatusInfo } from '../services/syncService';
 import {
   Account,
   Category,
@@ -70,6 +71,9 @@ interface DesktopAppProps {
   /** Account Streamix (Fase 4, Blocco 4): opzionale, passato a Impostazioni. */
   streamixUser?: { email: string; displayName?: string } | null;
   onOpenStreamixSignUp?: () => void;
+  /** Stato sync (Fase 4, Blocco 8): opzionale, passato a Impostazioni. */
+  syncStatus?: SyncStatusInfo | null;
+  onSyncNow?: () => void;
 }
 
 export const DesktopApp: React.FC<DesktopAppProps> = ({
@@ -110,7 +114,9 @@ export const DesktopApp: React.FC<DesktopAppProps> = ({
   onToggleMobileMode,
   onOpenInstallPwa,
   streamixUser,
-  onOpenStreamixSignUp
+  onOpenStreamixSignUp,
+  syncStatus,
+  onSyncNow
 }) => {
   const { width } = useWindowDimensions();
 
@@ -227,6 +233,8 @@ export const DesktopApp: React.FC<DesktopAppProps> = ({
             onOpenInstallPwa={onOpenInstallPwa}
             streamixUser={streamixUser}
             onOpenStreamixSignUp={onOpenStreamixSignUp}
+            syncStatus={syncStatus}
+            onSyncNow={onSyncNow}
           />
         ) : activeTab === 'home' ? (
           <HomeScreen

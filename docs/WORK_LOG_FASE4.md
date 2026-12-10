@@ -786,6 +786,172 @@ verificare con la run live se Supabase accetta la signup con quel
   distribuzione della Edge Function `delete-account` (serve per la
   cancellazione completa del record auth).
 
+## Blocco 8 — Sincronizzazione preferiti + cronologia (2026-12-10, verificato; restano le decisioni su sync per-utente e last-write-wins)
+
+- Nuovo motore `src/services/syncService.ts` (`StreamixSyncEngine`,
+  una istanza in `App.tsx`): attivo SOLO con sessione Streamix; in
+  guest non parte nessuna chiamata e l'app resta identica a prima.
+  Sync completa (download + upload, merge last-write-wins su
+  `updatedAt`) al login, al rilevamento della sessione all'avvio e da
+  "Sincronizza ora" (forzata); sync con debounce (~3 s, intervallo
+  minimo 10 s tra automatiche) dopo ogni modifica locale (preferito
+  aggiunto/rimosso, posizione salvata, voce di cronologia rimossa).
+  Offline: i dati locali restano intatti, la sync fallisce con stato
+  'offline'/'error' e viene ritentata al ritorno della rete (listener
+  `online`), al prossimo login o con "Sincronizza ora". Le scritture
+  remote avvengono PRIMA di quelle locali (se falliscono, i locali
+  restano intatti); ogni upload passa la guardia `isSyncSafePayload`
+  (Blocco 2). Stato persistente per utente in AsyncStorage
+  (`iptv_v2_sync_<userId>`): `lastSyncAt`, chiavi viste in remoto,
+  `updatedAt` stabili dei preferiti, tombstone (30 giorni).
+- Merge last-write-wins (`mergeSyncTable`, pura e testata): a parità
+  di `updatedAt` vince il locale (nessuna scrittura). Cancellazioni
+  come tombstone (chiave + istante) propagate in cloud; una riga
+  cancellata su un altro dispositivo sparisce anche qui; una
+  cancellazione NON resuscita (tombstone 30 giorni). Una cancellazione
+  fatta da OSPITE non viene propagata (niente tombstone senza utente):
+  al login successivo la riga torna dal cloud.
+- Risoluzione delle shell scaricate contro il catalogo locale
+  (titolo + tipo normalizzati): il preferito torna un oggetto locale
+  completo se il contenuto esiste sul dispositivo, altrimenti resta
+  una shell (titolo visibile, non riproducibile finché il catalogo
+  non lo contiene). La cronologia di serie scaricata mostra titolo e
+  posizione; la ripresa richiede di aprire l'episodio dalla serie
+  (l'oggetto episodio non è sincronizzabile).
+- I 5 disallineamenti Blocco 2/3 risolti, SOLO lato app (migration e
+  schema remoto NON toccati):
+  1. `updatedAt` epoch ms ↔ `updated_at` timestamptz: `epochMsToIso`
+     in upload, `isoToEpochMs` in download; niente trigger server.
+  2. `categoryId` senza colonna SQL: scartata in upload, resta solo
+     locale.
+  3. `series_name`/`season`/`episode` in `favorites`: si popola SOLO
+     `series_name` per i preferiti di serie (il titolo È il nome della
+     serie, non un dato inventato); `season`/`episode` restano NULL
+     (il preferito è dell'intera serie).
+  4. Numerici SQL vs interi TS: interi (floor) in upload, `Number()`
+     + clamp in download; `key` ↔ `content_key` in entrambe le
+     direzioni (disallineamento 5); `user_id` passato a parte in
+     upload (è l'owner, imposto dalla sessione).
+- UI: sezione "Sincronizzazione" in `SettingsScreen.tsx` (solo con
+  sessione; assente in guest) con stato in italiano (`Sincronizzato ·
+  HH:MM`, `Sincronizzazione in corso…`, `Non sincronizzato — offline`,
+  `Errore di sincronizzazione, riprovo al prossimo avvio`) e pulsante
+  "Sincronizza ora" (disabilitato durante la sync). Props propagate
+  in `DesktopApp.tsx` e `MobileApp.tsx`. `storage.ts`: nuovi
+  `setFavorites`/`setHistory` (scrittura intera lista per applicare
+  il merge). `App.tsx`: sync al login/avvio, debounce dopo le
+  modifiche locali, tombstone alle rimozioni, risoluzione delle shell
+  quando arriva il catalogo completo.
+- Test Vitest: nuovi `syncService.test.ts` e `syncModelSql.test.ts`
+  (merge, risoluzione shell, motore con client fittizio, mapper
+  SQL). Totale **492/492**, tsc pulito, export web OK.
+
+### Diagnosi e fix della Parte 2 live (2026-12-10)
+
+- Prima run (driver CDP `~/workspace/fase4-b8/cdp-b8.mjs`, due profili
+  Chromium A/B, utente confermato da dashboard): **27/48 PASS**.
+  Diagnosi, fallimento per fallimento:
+  1. **Login Streamix in A fallito, in B riuscito** — ARTEFATTO DEL
+     DRIVER, non bug dell'app: dopo la riproduzione da ospite il
+     driver cliccava "Chiudi player", ma il pulsante esiste solo con
+     i controlli visibili (auto-hide dopo 2,8 s di riproduzione), così
+     il player restava aperto sopra tutta la UI e il click su "Accedi"
+     non inviava nulla (zero richieste `/auth/v1/token`, zero errori
+     console, nessun token). Confermato da un probe dedicato
+     (`probe-b8.mjs`, `probe2-b8.mjs`): pulsante assente dopo 4 s di
+     riproduzione, login fallito con player aperto, login riuscito
+     dopo la chiusura con Esc. Fix driver: chiusura del player con
+     Esc (`closePlayer()`, con fallback mouse-move + X) e retry del
+     login con verifica del token.
+  2. **Cronologia di B non in cloud dopo "Sincronizza ora"** — BUG
+     REALE DELL'APP (non race): B scaricava la posizione 26 s come
+     shell (id = chiave contenuto) e poi, riproducendo, salvava 40 s
+     come voce reale (id = ID provider): in locale restavano DUE voci
+     con la STESSA chiave e la mappa di merge teneva l'ultima in
+     ordine di array (la shell stantia), così la posizione nuova non
+     saliva mai (cloud fermo a 26 s). Fix minimo in `syncService.ts`:
+     nella costruzione delle mappe locali vince la voce con
+     `updatedAt` maggiore per chiave; in `applyFavoriteDownloads` /
+     `applyHistoryDownloads` le occorrenze duplicate della stessa
+     chiave si scartano (la prima in ordine, la più recente, vale).
+     Test di regressione aggiunto (`chiave duplicata in locale...`:
+     fallisce senza il fix, passa con il fix). Nella stessa run
+     emerse anche la **race di `syncNow`**: l'attesa sul testo
+     "Sincronizzato" scattava sul valore vecchio della sync
+     precedente — fix driver: attesa di una transizione reale
+     ("in corso" → "Sincronizzato") e polling PostgREST/locale con
+     retry per i check sugli effetti.
+  3. **Contraddizioni apparenti** (preferito "ri-aggiunto" FAIL ma
+     "ancora in locale" PASS; "sparito dopo sync" FAIL ma "sparito in
+     locale" PASS; "cancellato in cloud 0 righe" PASS vacuamente) —
+     tutte spiegate dalla stessa cascata: il player aperto impediva
+     i click in A (la rimozione in 3d non era mai avvenuta in locale,
+     quindi la ri-aggiunta offline non trovava il pulsante "Aggiungi")
+     e la race di `syncNow` faceva controllare la UI di B prima che
+     la sync vera finisse. Fix driver: verifica dell'effetto locale
+     dopo ogni click, pre-check NON VACUO prima della cancellazione
+     (righe >= 1 in cloud), ri-navigazione della tab dopo la sync.
+     In più, lato app, l'hook `onSyncRun` (vedi sotto) ricarica le
+     liste quando una sync scarica o cancella in locale.
+  4. **Stato offline vuoto in A** — due cause, entrambe lato test:
+     A non era loggato (cascata dal punto 1), quindi la sezione sync
+     non esisteva proprio in guest (corretto per disegno); e il
+     getter del driver cercava un testo che inizia per "Sincronizz",
+     mentre il testo offline è "Non sincronizzato — offline". Fix
+     driver: getter sullo stato esatto + test offline con profilo
+     loggato. In più è emerso un **BUG REALE DELL'APP**: con
+     supabase.co bloccato lo stato era 'error' invece di 'offline',
+     perché supabase-js converte i fallimenti di rete in un oggetto
+     errore semplice (`{ message: "TypeError: Failed to fetch", ... }`,
+     non `instanceof Error`) e `isNetworkSyncError` leggeva solo
+     `e.message` per gli `Error` (`String(e)` = "[object Object]").
+     Fix minimo in `syncService.ts`: si leggono `message` e `details`
+     anche dagli oggetti errore semplici (test aggiunto).
+  5. **"Nessuna chiamata Supabase dopo logout" (40 → 42)** —
+     ARTEFATTO DEL DRIVER: le 2 richieste erano la chiamata di logout
+     stessa (OPTIONS + POST `/auth/v1/logout`), contata perché il
+     conteggio partiva prima del logout. Fix driver: conteggio dopo
+     il logout completato (verificato: prima=42 dopo=42).
+- Altro fix app (gap reale, non osservato come fallimento ma trovato
+  leggendo il codice): le sync con debounce che scaricano voci da un
+  altro dispositivo non ricaricavano le liste in App (solo le sync
+  manuali lo facevano). Nuovo hook `onSyncRun` nel motore, chiamato a
+  fine di ogni sync: App ricarica preferiti/cronologia quando il
+  riepilogo ha download o cancellazioni locali (test aggiunto).
+- Verifica live finale (run 3, 2026-12-10 ~20:10 CET, cloud ripulito
+  prima: favorites 0, watch_history 0): **50/50 asserzioni PASS** —
+  login A e B, upload guest (preferito + posizione 15 s) in cloud,
+  download in B (Preferiti + "Continua a guardare"), A a 25 s in
+  cloud, B a 40 s in cloud (current_time=40), conflitto risolto in A
+  (40 s, vince la più recente), cancellazione propagata A → B
+  (righe 0, pre-check non vacuo), offline in A (dati intatti, stato
+  "Non sincronizzato — offline", 0 righe in cloud), ritorno rete
+  (preferito in cloud), logout in A (dati intatti, 0 chiamate dopo il
+  logout); zero errori console, zero richieste fallite impreviste.
+  ZERO email inviate in questo blocco.
+- La sincronizzazione funziona davvero end-to-end tra due dispositivi
+  (due profili Chromium, stesso utente Streamix, stesso account IPTV):
+  upload, download, conflitto last-write-wins, propagazione delle
+  cancellazioni, offline con retry, logout pulito.
+- Limiti (documentati, non nascosti): sync PER UTENTE (non per
+  provider): i preferiti di provider diversi si mescolano in un'unica
+  lista, riproducibili solo con l'account IPTV giusto collegato. Le
+  shell scaricate restano visibili con titolo ma non riproducibili se
+  il catalogo locale non contiene il contenuto. La cronologia di serie
+  scaricata richiede di aprire l'episodio dalla serie per la ripresa.
+  Cancellazione da ospite non propagata (la riga torna dal cloud al
+  login). Tombstone 30 giorni: un dispositivo offline più di 30 giorni
+  dopo una cancellazione può rivedere la riga.
+- Decisioni da confermare con Giuseppe (proposte, NON decise
+  esplicitamente): sync per-utente (preferiti di provider diversi
+  nella stessa lista) e in caso di conflitto vince la modifica più
+  recente (last-write-wins).
+- Stato: Blocco 8 IMPLEMENTATO e verificato (test 492/492, tsc
+  pulito, export web OK, live Parte 1 10/10, Parte 2 50/50 dopo
+  diagnosi e fix). Utente di prova `fase4-b8-test-1@gmail.com`
+  eliminato via dashboard dopo la verifica; controllo SQL `count(*)
+  ... like 'fase4-b8-test-%'` = 0 alle 20:13 CET.
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento

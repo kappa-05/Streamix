@@ -41,6 +41,12 @@ import { inferMediaType } from './src/services/mediaType';
 import { getZapTarget, resolveZapList } from './src/services/liveZap';
 import { EPGService } from './src/services/epgService';
 import { NewContentService } from './src/services/NewContentService';
+import { buildFavoriteKey, buildHistoryKey } from './src/services/syncModel';
+import {
+  StreamixSyncEngine,
+  type CatalogCandidate,
+  type SyncStatusInfo,
+} from './src/services/syncService';
 
 // Dedicated Desktop and Mobile UI Shells
 import { DesktopApp } from './src/desktop/DesktopApp';
@@ -108,6 +114,113 @@ function App() {
   // login IPTV. `streamixUser` è null in guest (nessuna sessione).
   const [streamixUser, setStreamixUser] = useState<StreamixSessionUser | null>(null);
   const [streamixSignUpVisible, setStreamixSignUpVisible] = useState(false);
+  // Sincronizzazione preferiti + cronologia (Fase 4, Blocco 8): attiva
+  // solo con sessione Streamix; in guest il motore non esiste e non
+  // parte nessuna chiamata. `syncStatus` alimenta l'indicatore in
+  // Impostazioni (sezione "Account Streamix").
+  const [syncStatus, setSyncStatus] = useState<SyncStatusInfo>({ status: 'idle', lastSyncAt: null });
+  const syncEngineRef = useRef<StreamixSyncEngine | null>(null);
+  // Ref specchio degli stati, perché i callback registrati una sola
+  // volta (ascolto auth, debounce sync) non vedrebbero gli stati nuovi.
+  // `accountRef` esiste già più sotto (listener hashchange) e viene
+  // aggiornato a ogni render: lo riuso qui.
+  const streamixUserRef = useRef<StreamixSessionUser | null>(null);
+  const catalogRef = useRef<{ liveChannels: LiveStream[]; homeVod: VodStream[]; homeSeries: SeriesItem[] }>({
+    liveChannels: [],
+    homeVod: [],
+    homeSeries: [],
+  });
+  useEffect(() => {
+    streamixUserRef.current = streamixUser;
+  }, [streamixUser]);
+  // Il catalogo va specchiato a ogni render: i callback registrati una
+  // sola volta (ascolto auth, debounce sync) costruiscono i candidati
+  // per la risoluzione delle shell da qui.
+  useEffect(() => {
+    catalogRef.current = { liveChannels, homeVod, homeSeries };
+  });
+
+  const getSyncEngine = (): StreamixSyncEngine | null => {
+    if (Platform.OS !== 'web' || !isSupabaseConfigured()) return null;
+    if (!syncEngineRef.current) {
+      syncEngineRef.current = new StreamixSyncEngine({
+        getClient: () => getSupabaseClient(),
+        onStatus: (info) => setSyncStatus(info),
+        // Una sync (anche con debounce) può scaricare o cancellare voci
+        // in locale da un altro dispositivo: in quel caso le liste in
+        // App vanno ricaricate, altrimenti la UI resterebbe ferma ai
+        // dati precedenti fino al prossimo reload. Le sync manuali
+        // ricaricano già di loro (runSyncAfterLogin): la doppia lettura
+        // è innocua (stesso storage).
+        onSyncRun: (summary) => {
+          if (
+            summary.downloadedFav + summary.downloadedHist +
+            summary.deletedLocalFav + summary.deletedLocalHist === 0
+          ) return;
+          const acc = accountRef.current;
+          if (!acc) return;
+          void loadFavorites(acc.id);
+          void loadHistory(acc.id);
+        },
+      });
+    }
+    return syncEngineRef.current;
+  };
+
+  // Candidati per risolvere le shell scaricate contro il catalogo
+  // locale: canali live completi, film e serie della Home.
+  const buildSyncCandidates = (): CatalogCandidate[] => {
+    const { liveChannels: full, homeVod: vod, homeSeries: series } = catalogRef.current;
+    return [
+      ...full.map((c) => ({
+        type: 'live' as const,
+        streamId: c.stream_id,
+        title: c.name,
+        icon: c.stream_icon,
+        categoryId: c.category_id,
+        rawItem: c,
+      })),
+      ...vod.map((v) => ({
+        type: 'vod' as const,
+        streamId: v.stream_id,
+        title: v.name,
+        icon: v.stream_icon,
+        categoryId: v.category_id,
+        rawItem: v,
+      })),
+      ...series.map((s) => ({
+        type: 'series' as const,
+        streamId: s.series_id,
+        title: s.name,
+        poster: s.cover,
+        rawItem: s,
+      })),
+    ];
+  };
+
+  // Sync completa + ricarica delle liste locali (dopo login Streamix,
+  // dopo il rilevamento della sessione all'avvio, da "Sincronizza ora").
+  const runSyncAfterLogin = useCallback(async () => {
+    const acc = accountRef.current;
+    const engine = getSyncEngine();
+    if (!acc || !engine) return;
+    await engine.syncNow(acc.id, buildSyncCandidates(), { force: true });
+    await loadFavorites(acc.id);
+    await loadHistory(acc.id);
+  }, []);
+
+  // Sync con debounce dopo una modifica locale (solo se loggati).
+  const scheduleSyncAfterLocalChange = useCallback(() => {
+    const acc = accountRef.current;
+    const engine = getSyncEngine();
+    if (!acc || !engine || !streamixUserRef.current) return;
+    engine.scheduleSync(acc.id, buildSyncCandidates());
+  }, []);
+
+  // "Sincronizza ora" da Impostazioni.
+  const handleSyncNow = useCallback(async () => {
+    await runSyncAfterLogin();
+  }, [runSyncAfterLogin]);
   // Recupero password (Fase 4, Blocco 6): true quando l'avvio rileva
   // un callback di recovery (`handleStreamixAuthCallback` →
   // `isRecovery: true`): l'app mostra "Imposta la nuova password".
@@ -244,6 +357,13 @@ function App() {
         if (result.sessionUser) {
           await ensureStreamixProfile(client, result.sessionUser);
           setStreamixUser(result.sessionUser);
+          // Sync (Fase 4, Blocco 8): sessione rilevata all'avvio ->
+          // download + upload con merge last-write-wins.
+          const engine = getSyncEngine();
+          if (engine) {
+            engine.setUserId(result.sessionUser.id);
+            await runSyncAfterLogin();
+          }
           if (result.isRecovery) {
             setStreamixRecoveryVisible(true);
           }
@@ -276,10 +396,19 @@ function App() {
         void (async () => {
           await ensureStreamixProfile(client, user);
           setStreamixUser(user);
+          // Sync (Fase 4, Blocco 8): login -> download + upload.
+          const engine = getSyncEngine();
+          if (engine) {
+            engine.setUserId(user.id);
+            await runSyncAfterLogin();
+          }
         })();
         return;
       }
       if (event === 'SIGNED_OUT') {
+        // Sync (Fase 4, Blocco 8): logout -> stop, nessun dato locale
+        // toccato, nessuna sync dopo il logout.
+        getSyncEngine()?.setUserId(null);
         setStreamixUser(null);
         return;
       }
@@ -490,6 +619,19 @@ function App() {
     if (full && full.length > 0) {
       setLiveChannels(full);
       liveFullCatalogAccountId.current = targetAccount.id;
+      // Sync (Fase 4, Blocco 8): il catalogo completo è arrivato, le
+      // shell scaricate e non risolte possono risolversi ora.
+      if (streamixUserRef.current) {
+        void (async () => {
+          const engine = getSyncEngine();
+          if (!engine) return;
+          const resolved = await engine.resolveShells(targetAccount.id, buildSyncCandidates());
+          if (resolved > 0) {
+            await loadFavorites(targetAccount.id);
+            await loadHistory(targetAccount.id);
+          }
+        })();
+      }
     }
   }, []);
 
@@ -670,6 +812,11 @@ function App() {
     liveFullCatalogAccountId.current = null;
     liveFullCatalogRequestId.current++;
     loadFullLiveCatalogInBackground(newAccount);
+    // Sync (Fase 4, Blocco 8): se c'è una sessione Streamix, i dati
+    // locali del nuovo account IPTV vanno sincronizzati.
+    if (streamixUserRef.current) {
+      scheduleSyncAfterLocalChange();
+    }
   };
 
   const handleLogout = async () => {
@@ -702,8 +849,18 @@ function App() {
     const type: MediaType = (activeTab === 'live' || activeTab === 'vod' || activeTab === 'series')
       ? activeTab
       : inferMediaType(item);
-    await StorageService.toggleFavorite(account.id, item, type);
+    const isNowFav = await StorageService.toggleFavorite(account.id, item, type);
     await loadFavorites(account.id);
+    // Sync (Fase 4, Blocco 8): rimozione -> tombstone per propagarla
+    // in cloud; aggiunta/rimozione -> sync con debounce.
+    const engine = getSyncEngine();
+    if (engine && streamixUserRef.current) {
+      if (!isNowFav) {
+        const key = buildFavoriteKey(type, item.name || item.title || '');
+        if (key) engine.recordFavoriteDeleted(key);
+      }
+      scheduleSyncAfterLocalChange();
+    }
   };
 
   const handleOpenEpg = async (stream: LiveStream) => {
@@ -856,8 +1013,17 @@ function App() {
     type: MediaType
   ) => {
     if (!account) return;
-    await StorageService.toggleFavorite(account.id, item, type);
+    const isNowFav = await StorageService.toggleFavorite(account.id, item, type);
     await loadFavorites(account.id);
+    // Sync (Fase 4, Blocco 8): come handleToggleFavorite.
+    const engine = getSyncEngine();
+    if (engine && streamixUserRef.current) {
+      if (!isNowFav) {
+        const key = buildFavoriteKey(type, item.name || item.title || '');
+        if (key) engine.recordFavoriteDeleted(key);
+      }
+      scheduleSyncAfterLocalChange();
+    }
   };
 
   const handlePlaySeriesEpisode = (
@@ -951,9 +1117,18 @@ function App() {
 
   const handleRemoveHistoryItem = useCallback(async (id: string) => {
     if (!account) return;
+    // Sync (Fase 4, Blocco 8): rimozione -> tombstone per propagarla
+    // in cloud (la chiave si ricava dalla voce prima di rimuoverla).
+    const item = history.find((h) => h.id === id);
     await StorageService.removeHistoryItem(account.id, id);
+    const engine = getSyncEngine();
+    if (engine && streamixUserRef.current && item) {
+      const key = buildHistoryKey(item);
+      if (key) engine.recordHistoryDeleted(key);
+      scheduleSyncAfterLocalChange();
+    }
     loadHistory(account.id);
-  }, [account, loadHistory]);
+  }, [account, history, loadHistory]);
 
   const handleOpenInstallPwa = useCallback(async () => {
     const res = await PwaInstallService.promptInstall();
@@ -1044,6 +1219,8 @@ function App() {
           onOpenInstallPwa={handleOpenInstallPwa}
           streamixUser={streamixUser}
           onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
+          syncStatus={syncStatus}
+          onSyncNow={handleSyncNow}
         />
       ) : (
         <DesktopApp
@@ -1085,6 +1262,8 @@ function App() {
           onOpenInstallPwa={handleOpenInstallPwa}
           streamixUser={streamixUser}
           onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
+          syncStatus={syncStatus}
+          onSyncNow={handleSyncNow}
         />
       )}
 
@@ -1154,6 +1333,9 @@ function App() {
         onWatchProgressUpdated={async () => {
           if (account) {
             await loadHistory(account.id);
+            // Sync (Fase 4, Blocco 8): posizione salvata -> sync con
+            // debounce (solo se loggati; in guest non succede niente).
+            scheduleSyncAfterLocalChange();
           }
         }}
         nextEpisode={nextSeriesEpisode}
@@ -1172,6 +1354,9 @@ function App() {
           setIsMiniPlayer(false);
           if (account) {
             loadHistory(account.id);
+            // Sync (Fase 4, Blocco 8): alla chiusura la posizione
+            // finale va sincronizzata (con debounce).
+            scheduleSyncAfterLocalChange();
           }
         }}
         onOpenEpg={() => {

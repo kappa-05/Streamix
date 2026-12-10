@@ -348,6 +348,16 @@ export class StorageService {
     return list.some(f => String(f.streamId) === String(streamId) && f.type === type);
   }
 
+  // Scrive l'intera lista dei preferiti (Fase 4, Blocco 8: la sync
+  // applica in locale il risultato del merge con il cloud).
+  static async setFavorites(accId: string, list: FavoriteItem[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.FAVORITES(accId), JSON.stringify(list));
+    } catch (e) {
+      console.error('Failed to set favorites:', e);
+    }
+  }
+
   static async toggleFavorite(accId: string, item: any, type: MediaType): Promise<boolean> {
     try {
       const list = await this.getFavorites(accId);
@@ -432,6 +442,16 @@ export class StorageService {
       await AsyncStorage.setItem(KEYS.HISTORY(accId), JSON.stringify(filtered));
     } catch (e) {
       console.error('Failed to remove history item:', e);
+    }
+  }
+
+  // Scrive l'intera cronologia (Fase 4, Blocco 8: la sync applica in
+  // locale il risultato del merge con il cloud).
+  static async setHistory(accId: string, list: WatchHistoryItem[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.HISTORY(accId), JSON.stringify(list));
+    } catch (e) {
+      console.error('Failed to set history:', e);
     }
   }
 

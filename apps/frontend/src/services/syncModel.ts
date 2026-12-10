@@ -294,3 +294,136 @@ export const findForbiddenSyncData = (value: unknown, path = '$'): string[] => {
 
 /** true quando il payload non contiene alcun dato vietato. */
 export const isSyncSafePayload = (value: unknown): boolean => findForbiddenSyncData(value).length === 0;
+
+// --- Mappatura sync <-> SQL (Blocco 8) ---------------------------------------
+//
+// Risolve i 5 disallineamenti documentati al Blocco 3 tra il modello TS
+// (SyncableFavorite/SyncableHistory) e lo schema SQL (migration
+// 0001_fase4_schema.sql). TUTTO lato client: la migration applicata e lo
+// schema remoto NON vengono toccati.
+//
+// 1. `updatedAt` (epoch ms in TS) vs `updated_at` (timestamptz in SQL):
+//    `epochMsToIso` in upload (ms -> ISO 8601 UTC), `isoToEpochMs` in
+//    download (ISO -> ms). `updated_at` resta la chiave del merge
+//    last-write-wins: non c'è trigger lato server che la sovrascriva.
+// 2. `categoryId` NON ha colonna SQL: è metadata solo locale e viene
+//    SCARTATA in upload; in download il preferito non ha categoria.
+//    (Aggiungibile in futuro con una nuova migration, mai modificando
+//    quella applicata.)
+// 3. `series_name`/`season`/`episode` in `favorites`: il modello del
+//    Blocco 2 non li popolava. Qui si popola SOLO `series_name`, e solo
+//    quando il preferito È una serie (allora il titolo È il nome della
+//    serie: non è un dato inventato, è lo stesso dato). `season` e
+//    `episode` restano NULL: un preferito è dell'intera serie, non di
+//    un singolo episodio.
+// 4. Numerici SQL (`current_time`/`duration`/`percent`) vs interi TS:
+//    in upload si inviano interi (floor); in download si coesionano a
+//    numero con `Number()` (PostgREST restituisce numeric come numero)
+//    e si clampano come nel modello locale.
+// 5. `key` (TS) si chiama `content_key` (SQL): rinominata in entrambe
+//    le direzioni. `user_id` non è nel modello TS (è l'owner della
+//    riga, imposto dalla sessione): va passato a parte in upload.
+
+/** Riga `favorites` come la restituisce PostgREST (campi JSON). */
+export interface SupabaseFavoriteRow {
+  content_key: string;
+  type: MediaType;
+  title: string;
+  series_name: string | null;
+  season: number | null;
+  episode: number | null;
+  updated_at: string;
+}
+
+/** Riga `watch_history` come la restituisce PostgREST (campi JSON). */
+export interface SupabaseHistoryRow {
+  content_key: string;
+  type: 'vod' | 'series';
+  title: string;
+  series_name: string | null;
+  season: number | null;
+  episode: number | null;
+  current_time: number;
+  duration: number | null;
+  percent: number;
+  updated_at: string;
+}
+
+/** Epoch ms -> ISO 8601 UTC (timestamptz). */
+export const epochMsToIso = (ms: number): string => new Date(ms).toISOString();
+
+/** ISO 8601 (timestamptz) -> epoch ms; valori non validi -> 0. */
+export const isoToEpochMs = (iso: string): number => {
+  const t = Date.parse(iso ?? '');
+  return Number.isFinite(t) ? t : 0;
+};
+
+/**
+ * Preferito sincronizzabile -> riga `favorites` da inviare a Supabase.
+ * `categoryId` viene scartata (disallineamento 2); `series_name` è il
+ * titolo solo per i preferiti di serie (disallineamento 3).
+ */
+export const toSupabaseFavoriteRow = (
+  sync: SyncableFavorite,
+  userId: string,
+): Record<string, unknown> => ({
+  user_id: userId,
+  content_key: sync.key,
+  type: sync.type,
+  title: sync.title,
+  series_name: sync.type === 'series' ? sync.title : null,
+  season: null,
+  episode: null,
+  updated_at: epochMsToIso(sync.updatedAt),
+});
+
+/** Riga `favorites` -> preferito sincronizzabile (download). */
+export const fromSupabaseFavoriteRow = (row: SupabaseFavoriteRow): SyncableFavorite => ({
+  key: row.content_key,
+  type: row.type,
+  title: row.title,
+  updatedAt: isoToEpochMs(row.updated_at),
+});
+
+/**
+ * Voce di cronologia sincronizzabile -> riga `watch_history`.
+ * I numerici partono come interi (disallineamento 4).
+ */
+export const toSupabaseHistoryRow = (
+  sync: SyncableHistory,
+  userId: string,
+): Record<string, unknown> => ({
+  user_id: userId,
+  content_key: sync.key,
+  type: sync.type,
+  title: sync.title,
+  series_name: sync.seriesName ?? null,
+  season: sync.seasonNum ?? null,
+  episode: sync.episodeNum ?? null,
+  current_time: Math.floor(sync.currentTime),
+  duration: Math.floor(sync.duration),
+  percent: Math.floor(sync.percent),
+  updated_at: epochMsToIso(sync.updatedAt),
+});
+
+/** Riga `watch_history` -> voce di cronologia sincronizzabile (download). */
+export const fromSupabaseHistoryRow = (row: SupabaseHistoryRow): SyncableHistory => {
+  const duration = clampNumber(Number(row.duration ?? 0), 0, Number.MAX_SAFE_INTEGER, 0);
+  const currentTime = duration > 0
+    ? Math.min(clampNumber(Number(row.current_time ?? 0), 0, Number.MAX_SAFE_INTEGER, 0), duration)
+    : clampNumber(Number(row.current_time ?? 0), 0, Number.MAX_SAFE_INTEGER, 0);
+  return {
+    key: row.content_key,
+    type: row.type,
+    title: row.title,
+    ...(row.series_name ? { seriesName: row.series_name } : {}),
+    ...(normalizeEpisodeNumber(row.season ?? undefined) !== undefined
+      ? { seasonNum: normalizeEpisodeNumber(row.season ?? undefined) } : {}),
+    ...(normalizeEpisodeNumber(row.episode ?? undefined) !== undefined
+      ? { episodeNum: normalizeEpisodeNumber(row.episode ?? undefined) } : {}),
+    currentTime,
+    duration,
+    percent: clampNumber(Number(row.percent ?? 0), 0, 100, 0),
+    updatedAt: isoToEpochMs(row.updated_at),
+  };
+};
