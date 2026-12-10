@@ -561,6 +561,149 @@ verificare con la run live se Supabase accetta la signup con quel
   export web OK, live 23/23). Resta solo il check UI dell'utente non
   confermato (serve ricarica del rate limiter).
 
+## Blocco 6 — Recupero password + cambio password (2026-12-10, verificato: live Parte 1 14/14, Parte 2 31/36, re-test recovery 18/18; resta solo il click sul link in casella reale)
+
+- Servizio `streamixAuth.ts` esteso (sopra `supabaseClient`, Blocco 1):
+  `requestStreamixPasswordReset` (resetPasswordForEmail con redirectTo
+  = origine dell'app; anti-enumerazione: Supabase risponde successo
+  anche per email non registrate e non invia nulla — la UI mostra
+  SEMPRE il messaggio generico senza rivelare se l'email è
+  registrata; solo errori veri — 429, rete, email malformata — tornano
+  come errore), `validatePasswordResetEmail`,
+  `validateNewPasswordInput` (nuova password min 8 caratteri come la
+  registrazione, conferma uguale),
+  `updateStreamixPassword` (cambio da sessione attiva: richiede la
+  password ATTUALE e la verifica con re-login silenzioso prima di
+  `updateUser` — Supabase non la richiederebbe, ma così chi trova il
+  dispositivo sbloccato non può cambiare la password e bloccare fuori
+  il proprietario; password attuale sbagliata → errore di campo e
+  `updateUser` NON chiamato; la sessione corrente resta valida),
+  `setStreamixRecoveryPassword` (impostazione da sessione di recovery:
+  niente password attuale — il link È l'autenticazione; serve solo
+  una sessione attiva).
+- Callback di recovery: `parseAuthCallbackUrl` legge ora anche `type`
+  (fragment o query); `handleStreamixAuthCallback` restituisce
+  `isRecovery: true` quando il callback è un recovery e c'è una
+  sessione di recovery attiva. Rilevamento in due modi: (a) flusso
+  implicito: `type=recovery` nel fragment; (b) flusso PKCE (default di
+  supabase-js): il link ha solo `?code=`, senza `type` — il recovery
+  si riconosce dal claim `amr` = `recovery` nell'access token JWT
+  (`isRecoveryAccessToken`, decodifica del payload in sola lettura;
+  l'oggetto `User` di supabase-js NON espone `amr`: il claim sta solo
+  nel JWT — primo tentativo con `user.amr` corretto dopo che `tsc` ha
+  segnalato che la proprietà non esiste). Il recovery NON viene
+  rilevato da una sessione persistente senza parametri nell'URL: chi
+  chiude la schermata senza impostare la password può cambiarla dopo
+  da Impostazioni e non viene disturbato a ogni avvio. Link di
+  recovery scaduto → errore "Richiedine uno nuovo dalla schermata di
+  accesso" (non di conferma email). Redirect URLs / Site URL NON
+  toccati (decisioni di Giuseppe, Fase 7).
+- UI: `StreamixPasswordResetModal` (modale "Recupera password" da
+  "Password dimenticata?" nel modulo login: campo email, stato
+  "Controlla la tua email" con messaggio generico anti-enumerazione);
+  `StreamixSetPasswordModal` (modale unica per "Cambia password"
+  — con password attuale — e "Imposta la nuova password" da recovery
+  — senza password attuale; stato "Password aggiornata", chiudibile
+  senza impostare la password). `SettingsScreen`: link "Password
+  dimenticata?" ora attivo (nota Blocco 6 rimossa); pulsante "Cambia
+  password" nella card account. `App.tsx`: se il boot rileva un
+  callback di recovery (`isRecovery`), apre la modale recovery.
+  `LoginModal.tsx` e boot gate IPTV NON toccati.
+- Test Vitest: nuovo file `streamixAuthPassword.test.ts`, 45 test
+  (validazione reset/nuova password, richiesta reset — successo,
+  429, rete, anti-enumerazione — cambio password — successo con
+  re-auth, password attuale sbagliata senza updateUser, senza
+  sessione, errore updateUser — recovery — parsing `type=recovery`
+  PKCE/implicito, JWT `amr` nei due formati, callback recovery in
+  tutti i percorsi). Totale 426/426, tsc pulito, export web OK
+  (bundle con env reale incorporata, contiene le nuove stringhe).
+- Verifica live Parte 1 (driver CDP `~/workspace/fase4-b6/cdp-b6.mjs`,
+  risultati in `risultati-live.json`, run 2, 2026-12-10 ~18:26 CET):
+  **14/14 asserzioni PASS** — login Xtream di prova, callback
+  recovery con token invalidi gestito senza crash (app avviata, nessuna
+  modale, URL ripulito), link "Password dimenticata?" attivo con nota
+  Blocco 6 sparita, modale recupero aperta, validazione email vuota e
+  malformata, reset con email NON registrata → stesso messaggio
+  generico e nessuna sessione creata, zero errori console, zero
+  richieste fallite impreviste.
+  - Nota infrastruttura (run 1 fallita, poi corretta): il backend di
+    test rifiuta via proxy le destinazioni con IP privato (guardia
+    SSRF di Fase 1, per disegno: "Destinazione IP non pubblica"),
+    quindi il login al provider di prova locale (127.0.0.1:18899) NON
+    può passare da `/api/proxy`; inoltre il backend era stato
+    riavviato senza `ALLOWED_ORIGINS` per l'origine 8899 (403 Origin
+    non autorizzata). Risolto: backend riavviato con
+    `ALLOWED_ORIGINS=http://127.0.0.1:8899,http://localhost:8899,...`
+    e driver che disattiva il toggle "Bypass CORS (Proxy Locale)"
+    nella modale (connessione DIRETTA al provider, funzione
+    dell'app). Resta una domanda aperta: come i login dei Blocchi 4-5
+    siano passati dal proxy (stesso server.py, stessi 403 attesi) —
+    nei loro risultati il login risultava sempre "sessione già
+    attiva", quindi il primo login riuscito non è tracciato nei file
+    rimasti; da approfondire solo se servirà ancora il proxy verso
+    il provider locale. Per il Blocco 6 il login IPTV è solo setup.
+- Verifica live Parte 2 (stesso driver, run 4, 2026-12-10 ~18:30 CET,
+  utente di prova confermato `fase4-b6-test-1@gmail.com` creato da
+  dashboard): **31/36 asserzioni PASS** — richiesta reset con email
+  registrata → "Controlla la tua email" (email inviata, NESSUN 429
+  questa volta); cambio password: password attuale sbagliata rifiutata,
+  cambio riuscito, login con la nuova password OK, login con la vecchia
+  rifiutato. Le 5 asserzioni fallite sono tutte a cascata dalla prima
+  ("recovery: modale Imposta la nuova password aperta"): il driver
+  navigava con `Page.navigate` verso `APP_URL#type=recovery`.
+- Re-test recovery via URL (driver `~/workspace/fase4-b6/cdp-b6-recovery.mjs`,
+  risultati in `risultati-recovery.json`, run 2, 2026-12-10 ~18:36 CET,
+  **18/18 asserzioni PASS**, ZERO email inviate — sessione ottenuta via
+  password grant API diretta e iniettata in localStorage, nessun
+  endpoint email toccato): **artefatto del driver CONFERMATO, nessun bug
+  dell'app**. Passo A (riproduzione): con navigazione solo-hash la modale
+  NON si apre e l'hash viene normalizzato a `#/` — la navigazione che
+  cambia solo il fragment non ricarica la pagina, l'effect di boot
+  (che chiama `handleStreamixAuthCallback` una sola volta al mount) non
+  riparte e il listener `hashchange` normalizza l'hash sconosciuto a
+  `#/` (è lo stesso meccanismo che nella Parte 1 faceva passare
+  l'asserzione "URL ripulito" con token invalidi). Passo B (caricamento
+  VERO con `#type=recovery` presente all'avvio, via replaceState +
+  Page.reload): la modale "Imposta la nuova password" SI apre, senza
+  campo "Password attuale", URL ripulito, "Password aggiornata" dopo
+  l'impostazione; poi logout, login con la nuova password riuscito,
+  login con la password precedente rifiutato e nessuna sessione,
+  guest/IPTV invariati, zero errori console, zero richieste fallite
+  impreviste. Nota: nella run 1 del re-test la coda (logout/login)
+  falliva perché dopo la chiusura della modale l'app è sulla home e
+  "Esci"/modulo login vivono nelle Impostazioni — corretto nel driver
+  con navigazione alle Impostazioni prima di ogni logout/login; la
+  password era già stata cambiata davvero ("Password aggiornata"
+  mostrata), quindi la run 2 ha usato come password corrente quella
+  impostata nella run 1. Il percorso reale (click sul link in email)
+  è un caricamento completo della pagina, quindi il flusso reale è
+  coperto dal passo B; resta non provato solo il click in casella
+  vera (vedi sotto).
+- AVVISO SUPABASE BOUNCE (2026-12-10 ~18:32 CET): Supabase ha avvisato
+  Giuseppe di un alto tasso di email rimbalzate sul progetto (invii di
+  prova a indirizzi fittizi `@gmail.com` dei Blocchi 4-6) e minaccia di
+  bloccare gli invii dal servizio email di default, dopodiché servirebbe
+  un provider SMTP personalizzato. REGOLA: mai più invii email di test
+  a indirizzi fittizi; i test dei flussi email futuri (conferma,
+  recupero) richiedono una casella reale di Giuseppe. Decisione aperta:
+  SMTP personalizzato per la produzione (Fase 7).
+- PENDENTE — click sul link di recupero in una casella REALE: mai
+  provato (indirizzi di prova fittizi `@gmail.com`, la mail rimbalza).
+  Il driver verifica la modale recovery con sessione reale e segnale
+  URL simulato, e il parsing in unit; il click vero sul link resta da
+  provare con una casella vera (serve la decisione di Giuseppe) e
+  richiede che l'origine di test sia in allowlist nelle Redirect URLs
+  (non verificato: il redirect di test `http://127.0.0.1:8899` non è
+  stato provato contro l'allowlist; NON modificare le impostazioni
+  remote senza autorizzazione).
+- Stato: Blocco 6 IMPLEMENTATO e verificato (test 426/426, tsc pulito,
+  export web OK, live Parte 1 14/14, Parte 2 31/36, re-test recovery
+  18/18 con artefatto del driver confermato). Utente di prova
+  `fase4-b6-test-1@gmail.com` eliminato via dashboard dopo la verifica
+  (controllo SQL `count(*) ... like 'fase4-b6-test-%'` = 0 alle 18:38
+  CET). Resta solo il click sul link in casella reale (serve casella
+  vera + decisione di Giuseppe).
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento

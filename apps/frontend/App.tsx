@@ -49,6 +49,7 @@ import { MobileApp } from './src/mobile/MobileApp';
 // Global Shared Modals
 import { LoginModal } from './src/components/LoginModal';
 import { StreamixSignUpModal } from './src/components/StreamixSignUpModal';
+import { StreamixSetPasswordModal } from './src/components/StreamixSetPasswordModal';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ContentDetailsScreen } from './src/components/ContentDetailsScreen';
 import { UniversalVideoPlayer } from './src/components/UniversalVideoPlayer';
@@ -107,6 +108,14 @@ function App() {
   // login IPTV. `streamixUser` è null in guest (nessuna sessione).
   const [streamixUser, setStreamixUser] = useState<StreamixSessionUser | null>(null);
   const [streamixSignUpVisible, setStreamixSignUpVisible] = useState(false);
+  // Recupero password (Fase 4, Blocco 6): true quando l'avvio rileva
+  // un callback di recovery (`handleStreamixAuthCallback` →
+  // `isRecovery: true`): l'app mostra "Imposta la nuova password".
+  // La modale si può chiudere senza impostare la password: l'utente
+  // resta loggato (sessione di recovery) e può cambiarla dopo da
+  // Impostazioni; non viene riaperta a ogni avvio (il recovery si
+  // rileva solo dal callback, non dalla sessione persistente).
+  const [streamixRecoveryVisible, setStreamixRecoveryVisible] = useState(false);
 
   // Boot gate: il primo render avviene solo dopo che initApp ha completato,
   // così non si vede mai il guscio vuoto prima che compaia la login.
@@ -220,6 +229,8 @@ function App() {
   // (e senza parametri di callback nell'URL) non succede niente.
   // Solo Web e solo con Supabase configurato. Se c'è una sessione,
   // la riga in `profiles` viene creata/aggiornata (upsert idempotente).
+  // Recupero password (Fase 4, Blocco 6): se il callback è un link di
+  // recovery (`result.isRecovery`), si apre "Imposta la nuova password".
   const streamixAuthChecked = useRef(false);
   useEffect(() => {
     if (!booted || streamixAuthChecked.current) return;
@@ -233,6 +244,9 @@ function App() {
         if (result.sessionUser) {
           await ensureStreamixProfile(client, result.sessionUser);
           setStreamixUser(result.sessionUser);
+          if (result.isRecovery) {
+            setStreamixRecoveryVisible(true);
+          }
         }
       } catch (e) {
         console.warn('Streamix auth callback non riuscito:', e);
@@ -1174,6 +1188,12 @@ function App() {
       <StreamixSignUpModal
         visible={streamixSignUpVisible}
         onClose={() => setStreamixSignUpVisible(false)}
+      />
+
+      <StreamixSetPasswordModal
+        visible={streamixRecoveryVisible}
+        mode="recovery"
+        onClose={() => setStreamixRecoveryVisible(false)}
       />
 
       <PwaInstallModal

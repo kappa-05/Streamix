@@ -1,5 +1,6 @@
 // Registrazione Streamix + conferma email (Fase 4, Blocco 4),
-// login/logout + sessione persistente (Fase 4, Blocco 5).
+// login/logout + sessione persistente (Fase 4, Blocco 5),
+// recupero password + cambio password (Fase 4, Blocco 6).
 //
 // L'account Streamix è OPZIONALE e SEPARATO dal login IPTV (che resta
 // in `LoginModal.tsx` con il suo boot gate): senza account Streamix
@@ -25,6 +26,20 @@
 //      Streamix; `subscribeStreamixAuthChanges` notifica login, logout
 //      e refresh del token così che l'app aggiorni `streamixUser`
 //      ovunque senza ricaricare.
+//   5. (Blocco 6) `requestStreamixPasswordReset` invia l'email di
+//      recupero (redirectTo = origine dell'app); il click sul link
+//      riporta all'app con `?code=` (PKCE) oppure con token nel
+//      fragment e `type=recovery` (flusso implicito).
+//      `handleStreamixAuthCallback` distingue il recovery e restituisce
+//      `isRecovery: true`: l'app mostra allora "Imposta la nuova
+//      password" (`setStreamixRecoveryPassword`, senza password
+//      attuale: il link È l'autenticazione). Da sessione attiva,
+//      invece, `updateStreamixPassword` richiede la password attuale
+//      (re-login silenzioso) prima di cambiarla.
+//      Anti-enumerazione: Supabase risponde successo al reset anche se
+//      l'email non è registrata (e non invia nulla); la UI mostra
+//      SEMPRE "Se l'account esiste, ti abbiamo inviato un'email",
+//      senza rivelare se l'email è registrata.
 //
 // Persistenza della sessione (supabase-js, default sul Web):
 // `persistSession: true` salva la sessione in `localStorage`, chiave
@@ -440,6 +455,197 @@ export const getStreamixSessionUser = async (
   }
 };
 
+// ---------------------------------------------------------------------------
+// Recupero password + cambio password (Fase 4, Blocco 6).
+// ---------------------------------------------------------------------------
+
+/** Valida l'email per la richiesta di recupero (funzione pura). */
+export const validatePasswordResetEmail = (email: string): { valid: boolean; error?: string } => {
+  const trimmed = (email || '').trim();
+  if (!trimmed) return { valid: false, error: "Inserisci l'indirizzo email." };
+  if (!EMAIL_RE.test(trimmed)) return { valid: false, error: "L'indirizzo email non è valido." };
+  return { valid: true };
+};
+
+export interface NewPasswordInput {
+  password: string;
+  confirmPassword: string;
+}
+
+export interface NewPasswordFieldErrors {
+  password?: string;
+  confirmPassword?: string;
+}
+
+export interface NewPasswordValidation {
+  valid: boolean;
+  errors: NewPasswordFieldErrors;
+}
+
+/**
+ * Valida una NUOVA password (funzione pura): minimo 8 caratteri, come
+ * la registrazione (Blocco 4), e conferma uguale. Vale sia per il
+ * cambio da sessione attiva sia per l'impostazione da link di recovery.
+ */
+export const validateNewPasswordInput = (input: NewPasswordInput): NewPasswordValidation => {
+  const errors: NewPasswordFieldErrors = {};
+  const password = input.password || '';
+  const confirmPassword = input.confirmPassword || '';
+  if (!password) {
+    errors.password = 'Inserisci la nuova password.';
+  } else if (password.length < MIN_SIGNUP_PASSWORD_LENGTH) {
+    errors.password = `La password deve avere almeno ${MIN_SIGNUP_PASSWORD_LENGTH} caratteri.`;
+  }
+  if (!confirmPassword) {
+    errors.confirmPassword = 'Ripeti la nuova password.';
+  } else if (password && confirmPassword !== password) {
+    errors.confirmPassword = 'Le due password non coincidono.';
+  }
+  return { valid: Object.keys(errors).length === 0, errors };
+};
+
+/**
+ * Invia l'email di recupero password.
+ *
+ * Anti-enumerazione (scelta di sicurezza, documentata): Supabase, con
+ * la protezione attiva, risponde successo anche se l'email NON è
+ * registrata — e in quel caso non invia nulla. La funzione restituisce
+ * quindi ok anche per email sconosciute: chi chiama mostra SEMPRE il
+ * messaggio generico "Se l'account esiste, ti abbiamo inviato
+ * un'email" senza rivelare se l'email è registrata. Solo gli errori
+ * veri (429 rate limit, rete, email malformata) tornano come errore.
+ *
+ * `redirectTo` è l'URL a cui Supabase rimanda dopo il click sul link
+ * (di solito `window.location.origin + '/'`): deve essere tra gli URL
+ * consentiti nelle impostazioni Auth del progetto, altrimenti Supabase
+ * usa il Site URL di default. Le Redirect URLs / Site URL NON si
+ * toccano da qui: sono decisioni di Giuseppe (Fase 7).
+ */
+export const requestStreamixPasswordReset = async (
+  client: SupabaseClient | null,
+  email: string,
+  redirectTo?: string,
+): Promise<{ ok: boolean; error?: string }> => {
+  if (!client) {
+    return { ok: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const validation = validatePasswordResetEmail(email);
+  if (!validation.valid) {
+    return { ok: false, error: validation.error };
+  }
+  try {
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      ...(redirectTo ? { redirectTo } : {}),
+    });
+    if (error) return { ok: false, error: mapAuthError(error) };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: mapAuthError(e) };
+  }
+};
+
+/** Applica la nuova password alla sessione attiva (updateUser). */
+const applyNewPassword = async (
+  client: SupabaseClient,
+  newPassword: string,
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) return { ok: false, error: mapAuthError(error) };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: mapAuthError(e) };
+  }
+};
+
+export interface ChangePasswordInput {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+/**
+ * Cambia la password da sessione attiva.
+ *
+ * Scelta di sicurezza: Supabase `updateUser` in sessione NON richiede
+ * la password attuale, ma qui la si richiede comunque e la si verifica
+ * con un re-login silenzioso (`signInWithPassword`) prima di cambiare:
+ * così chi trova il dispositivo sbloccato non può cambiare la password
+ * e bloccare fuori il proprietario. Se la password attuale è sbagliata
+ * il cambio non avviene e `updateUser` non viene chiamato.
+ * La sessione corrente resta valida dopo il cambio; le altre sessioni
+ * (altri dispositivi) restano attive finché il loro refresh token è
+ * valido — Supabase non le revoca con il cambio password.
+ */
+export const updateStreamixPassword = async (
+  client: SupabaseClient | null,
+  input: ChangePasswordInput,
+): Promise<{ ok: boolean; error?: string }> => {
+  if (!client) {
+    return { ok: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const validation = validateNewPasswordInput({ password: input.newPassword, confirmPassword: input.confirmPassword });
+  if (!validation.valid) {
+    const first = validation.errors.password || validation.errors.confirmPassword;
+    return { ok: false, error: first || 'Controlla i campi e riprova.' };
+  }
+  if (!input.currentPassword) {
+    return { ok: false, error: 'Inserisci la password attuale.' };
+  }
+  const sessionUser = await getStreamixSessionUser(client);
+  if (!sessionUser || !sessionUser.email) {
+    return { ok: false, error: 'Devi essere loggato per cambiare la password.' };
+  }
+  try {
+    const { error } = await client.auth.signInWithPassword({
+      email: sessionUser.email,
+      password: input.currentPassword,
+    });
+    if (error) {
+      const raw = String(error.message || '').toLowerCase();
+      if (raw.includes('invalid login credentials') || raw.includes('invalid credentials')) {
+        return { ok: false, error: 'La password attuale non è corretta.' };
+      }
+      return { ok: false, error: mapAuthError(error) };
+    }
+  } catch (e) {
+    return { ok: false, error: mapAuthError(e) };
+  }
+  return applyNewPassword(client, input.newPassword);
+};
+
+/**
+ * Imposta la nuova password dalla sessione di recovery (dopo il click
+ * sul link nella mail). Niente password attuale: il link di recovery
+ * È l'autenticazione — la sessione che ne deriva è la prova che
+ * l'utente possiede la casella. Serve solo una sessione attiva:
+ * chi chiama mostra questa schermata solo dopo un callback di recovery
+ * rilevato (`handleStreamixAuthCallback` → `isRecovery: true`).
+ * Dopo l'impostazione la sessione diventa una sessione normale e
+ * l'utente resta loggato con la nuova password.
+ */
+export const setStreamixRecoveryPassword = async (
+  client: SupabaseClient | null,
+  input: NewPasswordInput,
+): Promise<{ ok: boolean; error?: string }> => {
+  if (!client) {
+    return { ok: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const validation = validateNewPasswordInput(input);
+  if (!validation.valid) {
+    const first = validation.errors.password || validation.errors.confirmPassword;
+    return { ok: false, error: first || 'Controlla i campi e riprova.' };
+  }
+  const sessionUser = await getStreamixSessionUser(client);
+  if (!sessionUser) {
+    return {
+      ok: false,
+      error: 'Il link per reimpostare la password è scaduto o non è più valido. Richiedine uno nuovo dalla schermata di accesso.',
+    };
+  }
+  return applyNewPassword(client, input.password);
+};
+
 /**
  * Crea/aggiorna la riga in `profiles` (id = auth.uid()). Va chiamata
  * alla prima sessione rilevata (dopo la conferma) e a ogni avvio con
@@ -479,6 +685,13 @@ export interface ParsedAuthCallback {
   /** Token del flusso implicito (`#access_token=...`), se presenti. */
   accessToken?: string;
   refreshToken?: string;
+  /**
+   * Tipo di callback nel fragment o in query (`type=recovery`,
+   * `type=signup`, ...). Presente nel flusso implicito; ASSENTE nel
+   * flusso PKCE (il link ha solo `?code=`): in quel caso il recovery
+   * si riconosce dalla sessione (vedi `isRecoverySessionUser`).
+   */
+  type?: string;
   /** Errore segnalato da Supabase nell'URL (`error` + `error_description`). */
   error?: string;
   errorDescription?: string;
@@ -510,7 +723,60 @@ export const parseAuthCallbackUrl = (url: string): ParsedAuthCallback => {
   const refreshToken = hashParams.get('refresh_token');
   if (accessToken) out.accessToken = accessToken;
   if (refreshToken) out.refreshToken = refreshToken;
+  const type = parsed.searchParams.get('type') || hashParams.get('type');
+  if (type) out.type = type;
   return out;
+};
+
+/**
+ * Decodifica il payload di un JWT senza verificarne la firma: serve
+ * solo a leggere claim non sensibili della PROPRIA sessione (vedi
+ * `isRecoveryAccessToken`). Non è un controllo di sicurezza: il token
+ * arriva da Supabase Auth e la firma è già stata verificata dal
+ * server; qui lo si legge solo per decidere quale schermata mostrare.
+ */
+const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(
+      atob(payload)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join(''),
+    );
+    const parsed: unknown = JSON.parse(json);
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * true quando l'access token è di una sessione di recovery (link
+ * "reimposta password"): GoTrue marca il token con il claim `amr`
+ * contenente `recovery` (stringa RFC-8176 oppure oggetto
+ * `{ method: 'recovery' }`). Serve a distinguere il callback PKCE di
+ * recovery — il cui URL ha solo `?code=`, senza `type` — da quello di
+ * conferma email (Blocco 4). L'oggetto `User` di supabase-js NON
+ * espone `amr`: il claim sta solo nel JWT, da qui la decodifica.
+ * Se il token è assente o il claim manca, restituisce false: il
+ * recovery non viene rilevato, ma il login resta valido.
+ */
+export const isRecoveryAccessToken = (accessToken: string | null | undefined): boolean => {
+  if (!accessToken) return false;
+  const amr = decodeJwtPayload(accessToken)?.amr;
+  if (!Array.isArray(amr)) return false;
+  return amr.some((entry) => {
+    if (typeof entry === 'string') return entry.toLowerCase() === 'recovery';
+    if (entry && typeof entry === 'object' && 'method' in entry) {
+      const method = (entry as { method?: unknown }).method;
+      return typeof method === 'string' && method.toLowerCase() === 'recovery';
+    }
+    return false;
+  });
 };
 
 /** Rimuove i parametri Auth dall'URL corrente (code/error/token) senza ricaricare. */
@@ -548,13 +814,26 @@ export interface AuthCallbackResult {
   /** true se l'URL conteneva un callback Auth o una sessione già attiva. */
   handled: boolean;
   sessionUser: StreamixSessionUser | null;
+  /**
+   * true quando il callback è un link di RECOVERY (reimposta password)
+   * e c'è una sessione di recovery attiva: l'app mostra "Imposta la
+   * nuova password" invece del login generico. Rilevato in due modi:
+   * `type=recovery` nell'URL (flusso implicito) oppure claim `amr`
+   * `recovery` nell'access token della sessione (flusso PKCE: il link
+   * ha solo `?code=`, vedi `isRecoveryAccessToken`). NON viene
+   * rilevato da una sessione persistente senza parametri nell'URL: chi
+   * ha chiuso la schermata senza impostare la password può cambiarla
+   * comunque da Impostazioni ("Cambia password") e non viene
+   * disturbato a ogni avvio.
+   */
+  isRecovery?: boolean;
   /** Messaggio italiano quando il callback segnala un errore. */
   error?: string;
 }
 
 /**
- * Gestisce il ritorno dalla conferma email su Web e il ripristino
- * della sessione all'avvio.
+ * Gestisce il ritorno dalla conferma email e dal link di recupero
+ * password su Web, e il ripristino della sessione all'avvio.
  *
  * Ordine: (1) se una sessione esiste già (il client Supabase la
  * rileva da solo all'avvio, compreso lo scambio automatico del codice
@@ -568,6 +847,15 @@ export interface AuthCallbackResult {
  * riusabile in cronologia). Senza callback e senza sessione restituisce
  * `handled: false` e l'app resta in guest: nessun errore, nessun
  * cambiamento visibile.
+ *
+ * Recovery (Blocco 6): `type=recovery` nel fragment (flusso implicito)
+ * oppure, con PKCE, l'access token della sessione scambiata/rilevata
+ * con claim `amr` `recovery` (l'oggetto `User` di supabase-js non
+ * espone `amr`: il claim sta solo nel JWT, vedi
+ * `isRecoveryAccessToken`). In entrambi i casi il risultato ha
+ * `isRecovery: true` e l'app apre "Imposta la nuova password". Se il
+ * link di recovery è scaduto, l'errore dice di richiederne uno nuovo
+ * dalla schermata di accesso (non di conferma email).
  */
 export const handleStreamixAuthCallback = async (
   client: SupabaseClient | null,
@@ -575,22 +863,35 @@ export const handleStreamixAuthCallback = async (
 ): Promise<AuthCallbackResult> => {
   if (!client) return { handled: false, sessionUser: null };
   const parsed = parseAuthCallbackUrl(url);
-  const hasAuthParams = Boolean(parsed.code || parsed.accessToken || parsed.error);
+  const isRecoveryUrl = parsed.type === 'recovery';
+  const hasAuthParams = Boolean(parsed.code || parsed.accessToken || parsed.error || parsed.type);
 
-  const readSession = async (): Promise<StreamixSessionUser | null> => {
+  const readSessionInfo = async (): Promise<{
+    sessionUser: StreamixSessionUser | null;
+    accessToken: string | null;
+  }> => {
     try {
       const { data, error } = await client.auth.getSession();
-      if (error || !data.session?.user) return null;
-      return sessionUserFromSupabaseUser(data.session.user);
+      if (error || !data.session?.user) return { sessionUser: null, accessToken: null };
+      return {
+        sessionUser: sessionUserFromSupabaseUser(data.session.user),
+        accessToken: data.session.access_token ?? null,
+      };
     } catch {
-      return null;
+      return { sessionUser: null, accessToken: null };
     }
   };
+  // Il recovery si riconosce dall'URL (flusso implicito) oppure dal
+  // claim `amr` dell'access token (flusso PKCE), ma solo se l'URL
+  // porta parametri Auth: una sessione persistente senza parametri non
+  // riapre la schermata.
+  const recoveryOf = (accessToken: string | null): boolean =>
+    isRecoveryUrl || (hasAuthParams && isRecoveryAccessToken(accessToken));
 
-  let sessionUser = await readSession();
+  let { sessionUser, accessToken } = await readSessionInfo();
   if (sessionUser) {
     if (hasAuthParams) cleanAuthParamsFromUrl();
-    return { handled: true, sessionUser };
+    return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
   }
 
   if (parsed.error) {
@@ -598,7 +899,10 @@ export const handleStreamixAuthCallback = async (
     return {
       handled: true,
       sessionUser: null,
-      error: mapAuthError({ message: parsed.errorDescription || parsed.error }),
+      isRecovery: isRecoveryUrl || undefined,
+      error: isRecoveryUrl
+        ? 'Il link per reimpostare la password è scaduto o non è più valido. Richiedine uno nuovo dalla schermata di accesso.'
+        : mapAuthError({ message: parsed.errorDescription || parsed.error }),
     };
   }
 
@@ -606,14 +910,14 @@ export const handleStreamixAuthCallback = async (
     try {
       const { error } = await client.auth.exchangeCodeForSession(parsed.code);
       if (!error) {
-        sessionUser = await readSession();
+        ({ sessionUser, accessToken } = await readSessionInfo());
       } else {
         // Lo scambio può fallire se il client ha già scambiato lo stesso
         // codice in parallelo (rilevamento automatico all'avvio): in
         // quel caso la sessione arriva da sé poco dopo.
         for (let attempt = 0; attempt < 5 && !sessionUser; attempt++) {
           await sleep(300);
-          sessionUser = await readSession();
+          ({ sessionUser, accessToken } = await readSessionInfo());
         }
         if (!sessionUser) {
           cleanAuthParamsFromUrl();
@@ -623,7 +927,7 @@ export const handleStreamixAuthCallback = async (
     } catch (e) {
       for (let attempt = 0; attempt < 5 && !sessionUser; attempt++) {
         await sleep(300);
-        sessionUser = await readSession();
+        ({ sessionUser, accessToken } = await readSessionInfo());
       }
       if (!sessionUser) {
         cleanAuthParamsFromUrl();
@@ -632,7 +936,7 @@ export const handleStreamixAuthCallback = async (
     }
     if (sessionUser) {
       cleanAuthParamsFromUrl();
-      return { handled: true, sessionUser };
+      return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
     }
     cleanAuthParamsFromUrl();
     return {
@@ -652,16 +956,16 @@ export const handleStreamixAuthCallback = async (
         cleanAuthParamsFromUrl();
         return { handled: true, sessionUser: null, error: mapAuthError(error) };
       }
-      sessionUser = await readSession();
+      ({ sessionUser, accessToken } = await readSessionInfo());
       cleanAuthParamsFromUrl();
-      return { handled: true, sessionUser };
+      return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
     } catch (e) {
       cleanAuthParamsFromUrl();
       return { handled: true, sessionUser: null, error: mapAuthError(e) };
     }
   }
 
-  return { handled: hasAuthParams, sessionUser: null };
+  return { handled: hasAuthParams, sessionUser: null, isRecovery: isRecoveryUrl || undefined };
 };
 
 /** Scorciatoia usata dall'app: client condiviso (null in guest). */

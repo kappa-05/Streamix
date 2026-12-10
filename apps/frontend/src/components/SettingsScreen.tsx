@@ -18,6 +18,8 @@ import {
   signOutStreamix,
   validateSignInInput,
 } from '../services/streamixAuth';
+import { StreamixPasswordResetModal } from './StreamixPasswordResetModal';
+import { StreamixSetPasswordModal } from './StreamixSetPasswordModal';
 
 type DeviceMode = 'auto' | 'mobile' | 'desktop';
 
@@ -66,6 +68,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   // dell'account, dopo l'uscita torna il modulo. Il logout chiude
   // SOLO la sessione Streamix: account IPTV, preferiti e cronologia
   // locali non vengono toccati.
+  // Recupero/cambio password (Fase 4, Blocco 6): "Password
+  // dimenticata?" apre la modale di recupero; "Cambia password" apre
+  // la modale di cambio (con password attuale, verificata con
+  // re-login silenzioso). Entrambe sono modali locali a questa
+  // schermata e non toccano il login IPTV.
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -79,6 +86,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [resendLoading, setResendLoading] = useState(false);
   const [resendDone, setResendDone] = useState(false);
   const [resendError, setResendError] = useState<string | null>(null);
+  const [resetModalVisible, setResetModalVisible] = useState(false);
+  const [changePasswordVisible, setChangePasswordVisible] = useState(false);
 
   const handleSignIn = async () => {
     const validation = validateSignInInput({ email: loginEmail, password: loginPassword });
@@ -241,6 +250,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </View>
             )}
             <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => setChangePasswordVisible(true)}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="key-outline" size={18} color={colors.textPrimary} />
+              <Text style={styles.actionText}>Cambia password</Text>
+              <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+            </TouchableOpacity>
+            <TouchableOpacity
               style={[styles.actionButton, logoutLoading && styles.actionButtonDisabled]}
               onPress={() => void handleSignOut()}
               disabled={logoutLoading}
@@ -354,13 +372,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <TouchableOpacity onPress={onOpenStreamixSignUp} activeOpacity={0.75}>
                 <Text style={styles.linkText}>Non hai un account? Crea account</Text>
               </TouchableOpacity>
-              <TouchableOpacity disabled activeOpacity={0.75}>
-                <Text style={[styles.linkText, styles.linkDisabled]}>Password dimenticata?</Text>
+              <TouchableOpacity onPress={() => setResetModalVisible(true)} activeOpacity={0.75}>
+                <Text style={styles.linkText}>Password dimenticata?</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.helper}>Il recupero password arriva con il Blocco 6: per ora, se hai dimenticato la password, dovrai aspettare il prossimo aggiornamento.</Text>
           </>
         )}
+        <StreamixPasswordResetModal visible={resetModalVisible} onClose={() => setResetModalVisible(false)} />
+        <StreamixSetPasswordModal visible={changePasswordVisible} mode="change" onClose={() => setChangePasswordVisible(false)} />
       </View>
     )}
 
