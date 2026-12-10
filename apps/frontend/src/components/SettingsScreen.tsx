@@ -20,6 +20,14 @@ interface SettingsScreenProps {
   onLogout: () => void;
   onRefresh: () => void;
   onOpenInstallPwa?: () => void;
+  /**
+   * Account Streamix (Fase 4, Blocco 4): separato dall'account IPTV.
+   * `onOpenStreamixSignUp` è presente solo quando Supabase è
+   * configurato: se assente, l'intera sezione è nascosta e le
+   * Impostazioni restano identiche a prima (guest).
+   */
+  streamixUser?: { email: string; displayName?: string } | null;
+  onOpenStreamixSignUp?: () => void;
 }
 
 const modeOptions: { value: DeviceMode; label: string; description: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -35,7 +43,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onOpenLogin,
   onLogout,
   onRefresh,
-  onOpenInstallPwa
+  onOpenInstallPwa,
+  streamixUser,
+  onOpenStreamixSignUp
 }) => (
   <ScrollView style={styles.container} contentContainerStyle={styles.content}>
     <View style={styles.heading}>
@@ -108,6 +118,36 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </TouchableOpacity>
       )}
     </View>
+
+    {onOpenStreamixSignUp && (
+      <View style={styles.section}>
+        <View style={styles.sectionHeading}>
+          <Ionicons name="cloud-outline" size={19} color={colors.primary} />
+          <Text style={styles.sectionTitle}>Account Streamix</Text>
+        </View>
+        {streamixUser ? (
+          <View style={styles.accountCard}>
+            <View style={styles.accountIcon}>
+              <Ionicons name="person" size={20} color={colors.primary} />
+            </View>
+            <View style={styles.accountInfo}>
+              <Text style={styles.accountName}>{streamixUser.displayName || streamixUser.email}</Text>
+              <Text style={styles.accountMeta}>Account confermato · {streamixUser.email}</Text>
+            </View>
+            <View style={[styles.statusDot, styles.statusOn]} />
+          </View>
+        ) : (
+          <>
+            <Text style={styles.helper}>Facoltativo: l'account Streamix serve per sincronizzare preferiti e cronologia tra dispositivi. Senza account, Streamix funziona come sempre e i dati IPTV restano solo su questo dispositivo.</Text>
+            <TouchableOpacity style={styles.actionButton} onPress={onOpenStreamixSignUp} activeOpacity={0.75}>
+              <Ionicons name="person-add-outline" size={18} color={colors.textPrimary} />
+              <Text style={styles.actionText}>Crea account Streamix</Text>
+              <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
+    )}
 
     <View style={styles.section}>
       <View style={styles.sectionHeading}>

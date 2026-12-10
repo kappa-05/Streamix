@@ -266,6 +266,218 @@ sblocca tutto il resto (4-7 dipendono da Auth attivo, 8 da 2+3+5).
 - Stato: Blocco 3 COMPLETO (schema applicato + RLS verificata 24/24).
   Blocchi 4-8 sbloccati.
 
+## Blocco 4 — Registrazione + conferma email (2026-12-10, in corso)
+
+Registrazione Streamix separata dal login IPTV (che resta in
+`LoginModal.tsx`, intatto) e dal boot gate IPTV (`App.tsx:98-100,206-227`,
+intatto). Account opzionale: senza account Streamix l'app è identica a
+oggi (guest invariato). La conferma email è ATTIVA nel progetto (default
+Supabase, scoperto al Blocco 3): dopo la registrazione l'utente NON è
+loggato finché non conferma.
+
+### File
+- `apps/frontend/src/services/streamixAuth.ts` (nuovo): `signUpStreamix`
+  (registrazione via Supabase Auth; con conferma attiva restituisce
+  `needsConfirmation: true` e nessuna sessione; rileva l'email già
+  registrata sia dall'errore 422 sia dal caso enumeration-protection —
+  successo con `identities` vuote; `display_name` in `user_metadata`),
+  `resendStreamixConfirmation`, `getStreamixSessionUser`,
+  `ensureStreamixProfile` (upsert in `profiles`, id = auth.uid(),
+  idempotente, RLS owner-only), `parseAuthCallbackUrl` (puro: codice PKCE
+  `?code=`, token impliciti in hash, `error`/`error_description`),
+  `handleStreamixAuthCallback` (sessione prima — il client può
+  auto-scambiare il codice alla creazione; poi `exchangeCodeForSession`
+  con retry 5×300 ms per la corsa parallela; token hash via `setSession`;
+  errori mappati in italiano; parametri auth rimossi dall'URL con
+  replaceState), `mapAuthError` (puro: già registrato, password debole,
+  email non valida, email non confermata, rate limit, link scaduto/non
+  valido, rete), `validateSignUpInput` (puro: email valida; password
+  **minimo 8 caratteri** — più dei 6 di Supabase, regola scelta e
+  documentata; conferma uguale; display name facoltativo, max 60),
+  `getStreamixClient()`, `getEmailRedirectTo()` =
+  `window.location.origin + '/'` (da allowlistare nel progetto; valore
+  produzione TBD in Fase 7).
+- `apps/frontend/src/components/StreamixSignUpModal.tsx` (nuovo):
+  modale dedicata (nome visualizzato facoltativo, email, password,
+  conferma password con mostra/nascondi, errori di campo, caricamento,
+  stato "Controlla la tua email" con indirizzo e pulsante "Reinvia email
+  di conferma"). Nota privacy: i dati IPTV non si sincronizzano mai.
+- `apps/frontend/src/components/SettingsScreen.tsx`: nuova sezione
+  "Account Streamix" (solo se `onOpenStreamixSignUp` è fornito: nascosta
+  quando Supabase non è configurato). "Crea account Streamix" da sloggato;
+  email + "Account confermato" da loggato.
+- `apps/frontend/App.tsx`: stato `streamixUser` / `streamixSignUpVisible`;
+  effect di boot (dopo `booted`, solo Web, solo se Supabase configurato,
+  una sola volta) che chiama `handleStreamixAuthCallback`, poi
+  `ensureStreamixProfile` e imposta l'utente di sessione; modale montata
+  accanto a `LoginModal`.
+- `apps/frontend/src/desktop/DesktopApp.tsx`,
+  `apps/frontend/src/mobile/MobileApp.tsx`: propagazione delle prop
+  opzionali `streamixUser` / `onOpenStreamixSignUp` a `SettingsScreen`.
+- `apps/frontend/src/services/streamixAuth.test.ts` (nuovo): **51 test**
+  (validazione, mappatura errori, parsing/gestione callback incl. corsa
+  parallela e token impliciti, signup/resend/sessione/profilo con client
+  mock). Correzioni in corso di verifica: descrizione errore di test in
+  italiano vs inglese di Supabase; ordine dei rami di mapping (link
+  scaduto prima di email-non-valida).
+
+### Bug trovato e corretto in `supabaseClient.ts` (Blocco 1)
+`resolveSupabaseConfig(process.env)` passava `process.env` come
+parametro: il bundler Expo incorpora le `EXPO_PUBLIC_*` SOLO sugli
+accessi diretti `process.env.EXPO_PUBLIC_*`. In bundle l'URL restava una
+lettura a runtime (sempre assente sul Web) e l'app restava in guest anche
+con il progetto configurato — la sezione Account Streamix non compariva
+(verifica live run 1: 8/22). Correzione: nuovo `readEnvConfig()` che
+legge le due variabili con accesso DIRETTO a `process.env`, usato da
+`getSupabaseStatus()` e `getSupabaseClient()`; `resolveSupabaseConfig`
+resta pura e testabile. Commento nel codice spiega il vincolo. Dopo la
+correzione il bundle contiene URL e chiave (verificato con grep) e la
+sezione compare (run 2: 15/22).
+
+### Configurazione remota cambiata
+Nessuna modifica al progetto remoto in questo blocco (finora). Redirect
+URL / Site URL invariati: l'app passa
+`emailRedirectTo = window.location.origin + '/'`; per il test del click
+sul link reale serve allowlistare l'origine di test
+(`http://127.0.0.1:8899`) nelle Redirect URLs del progetto (solo URL
+minimi di test, da fare via dashboard; produzione TBD in Fase 7). Da
+verificare con la run live se Supabase accetta la signup con quel
+`redirect_to` non allowlistato.
+
+### Verifiche
+- `npm test`: **357/357** (21 file, +51 del Blocco 4). `npx tsc --noEmit`
+  pulito. Export Web OK (`dist/index.html`).
+- Verifica live (headless Chromium, CDP, export + backend locale + fake
+  provider Xtream come nei blocchi precedenti; script
+  `~/workspace/fase4-b4/cdp-b4.mjs`, risultati
+  `~/workspace/fase4-b4/risultati-live.json`):
+  - Run 1 (8/22): sezione assente per il bug di `supabaseClient.ts`
+    (vedi sopra); guest e login IPTV invariati; 0 errori console.
+  - Run 2 (15/22): sezione visibile; validazione client 4/4 PASS
+    (email vuota, malformata, password corta, conferma diversa); signup
+    fallita con "Connessione non disponibile" — il Chromium headless non
+    raggiungeva internet: la VM esce via proxy egress
+    (`hatch-egress-proxy:3128`, env `HTTPS_PROXY`), che Chrome non usa da
+    solo. Tentativi falliti: flag `--proxy-server` con credenziali,
+    senza credenziali, auth via CDP `Fetch.authRequired`, IP IPv6.
+    Risolto con un forward proxy locale
+    (`~/workspace/fase4-b4/fwd-proxy.mjs`, 127.0.0.1:3129, aggiunge
+    `Proxy-Authorization` verso l'egress) e Chrome con
+    `--proxy-server=http://127.0.0.1:3129 --proxy-bypass-list=localhost,127.0.0.1`
+    (sonda: `fetch` health Supabase da pagina = HTTP 401 atteso).
+  - Run 3 (14/22, 15:25 CET): browser connesso a Supabase, ma tutte e 3 le signup
+    tornano **HTTP 429 `over_email_send_rate_limit`** ("email rate limit
+    exceeded"). Causa: le signup via API dello script di verifica RLS del
+    Blocco 3 (`verify-rls.mjs:104-120`) hanno inviato email di conferma e
+    hanno esaurito il budget email orario del piano free. La modale
+    mappa correttamente il 429 in "Troppi tentativi. Aspetta qualche
+    minuto e riprova." (verificato da screenshot). Re-run programmata
+    dopo l'azzeramento della finestra (~15:20 CET).
+  - Run 4 (15/21, 16:30 CET) INVALIDA: l'attesa in background era stata
+    uccisa con SIGTERM alle 15:35 (disruption del runtime) e con lei
+    tutti i server di test (backend :8080, frontend :8899, provider
+    :18899, proxy :3129 — verificato: tutte le porte morte). La run ha
+    caricato l'app dalla cache di Chrome (banner "Backend non
+    raggiungibile" visibile negli screenshot) e la signup è fallita con
+    "Connessione non disponibile" (proxy morto). I passi UI passano
+    comunque (modale, validazione, guest), ma signup/reinvio/duplicato
+    non hanno mai raggiunto Supabase. Server riavviati e riverificati
+    (8080: 200, 8899: 200, 18899: 404 atteso, 3129: 501 atteso,
+    Supabase via proxy: 401 atteso).
+  - Bug del driver trovato e corretto (run 4): `waitFor` valuta STRINGHE
+    di espressione via `evalJs`, non funzioni — `modalOpen` definita come
+    funzione non veniva mai valutata e l'attesa scadeva sempre. Ora
+    `modalOpenExpr` (stringa); 3 punti aggiornati. Altro bug driver:
+    `innerText` non include i placeholder, quindi l'attesa "modale
+    aperta" su 'Almeno 8 caratteri' non poteva mai passare — ora attesa
+    su `input[placeholder="Almeno 8 caratteri"]` (come espressione
+    stringa, vedi sopra).
+  - Run 5 (15/21, 16:37 CET, server riavviati): modale aperta PASS,
+    validazione 4/4 PASS, guest invariato, 0 errori console. Ma la signup
+    principale torna **400 "L'indirizzo email non è valido"** per
+    `...@streamix-test-xyz123.com`: GoTrue valida il dominio (servono
+    record MX — un dominio inesistente è rifiutato, così come
+    `@example.com`). La duplicata torna 429 (limiter). Azioni: dominio di
+    test cambiato in `@gmail.com` (dominio con MX; local-part fittizia
+    `fase4-b4-test-*`: la mail rimbalza, nessun destinatario reale;
+    l'utente di prova va eliminato dalla dashboard dopo il test, come
+    quelli del Blocco 3). Modello del limiter aggiornato: il check è
+    PRIMA della validazione (la 400 della principale ha consumato
+    l'unico gettone disponibile; la duplicata poi 429); ricarica lenta
+    (~1 gettone/ora stimata dai dati). Re-run programmata alle 17:40 CET.
+  - Run 6 (18/21, 17:36 CET — **signup principale VERIFICATA LIVE**):
+    l'attesa fino alle 17:40 è stata uccisa con SIGTERM a 57 min e i
+    server di test erano di nuovo morti; riavviati con `setsid nohup`
+    (8080: 200, 8899: 200, 18899: 404 atteso, 3129: 501 atteso) e driver
+    lanciato subito. **PASS: stato "Controlla la tua email" mostrato,
+    email mostrata nello stato di attesa, guest invariato (nessun token
+    auth in localStorage), validazione client 4/4, modale aperta, 0
+    errori console. Via API: signin con l'utente di prova rifiutato con
+    HTTP 400 `email_not_confirmed` "Email not confirmed" — l'utente
+    ESISTE nel progetto ma NON è confermato (comportamento atteso).**
+    Email di test in `~/workspace/fase4-b4/risultati-live.json`
+    (`fase4-b4-test-*@gmail.com`, password di test nello stesso file —
+    mai nel registro né in chat). Reinvio e duplicato restano 429
+    (`/auth/v1/resend` e `/auth/v1/signup`): la signup principale ha
+    consumato l'unico gettone disponibile. Da verificare dopo la
+    ricarica: reinvio conferma, duplicato ("Esiste già un account"),
+    password debole (`password1` via singola chiamata API).
+  - Run 7 — VERIFICA CONFERMA (18:50 CET, script
+    `~/workspace/fase4-b4/cdp-b4-confirm.mjs`, risultati
+    `~/workspace/fase4-b4/risultati-conferma.json`): **13/13 PASS**.
+    L'utente di prova è stato confermato dalla dashboard
+    (`email_confirmed_at` 2026-12-10T16:47:15Z). Sign-in API ora riesce
+    (HTTP 200; prima: 400 "Email not confirmed"). Sessione impostata
+    nello storage del browser (formato supabase-js) e app ricaricata:
+    l'effect di boot rileva la sessione, `ensureStreamixProfile` fa
+    l'upsert, Impostazioni mostra "Account confermato" + email e NON
+    mostra più "Crea account Streamix"; sessione persistita in
+    localStorage dopo la ricarica. Riga `profiles` verificata via
+    PostgREST con il token dell'utente: id = UID, display_name
+    "Utente Prova B4". Guest/login IPTV invariati (Serie TV, nessuna
+    modale login). Zero errori console, zero richieste fallite.
+    Screenshot: `~/workspace/fase4-b4/07-conferma.png.png`.
+    L'utente di prova NON è stato eliminato: pronto per l'eliminazione
+    dalla dashboard (parent/browser).
+- Da completare: eliminare l'utente di prova dalla dashboard dopo il
+  test. Redirect URLs: per il test del click sul link reale serve
+  allowlistare l'origine di test (`http://127.0.0.1:8899`) nelle
+  Redirect URLs del progetto (solo URL minimi di test; produzione TBD
+  in Fase 7).
+- Stato: Blocco 4 IMPLEMENTATO e verificato in locale; verifica live
+  PARZIALE ma con il flusso principale provato (signup → stato attesa →
+  utente non confermato → conferma dashboard → sessione attiva + riga
+  profiles, run 6: 18/21, run 7: 13/13). Restano: reinvio, duplicato,
+  password debole (rate limiter), eliminazione utente di prova, click
+  sul link in casella reale (non provabile con indirizzo fittizio).
+    placeholder, quindi l'attesa "modale aperta" su 'Almeno 8 caratteri'
+    non poteva mai passare — ora attesa su
+    `input[placeholder="Almeno 8 caratteri"]` (come espressione stringa,
+    vedi sopra).
+- Da completare (verifica live in corso): signup di un account di prova
+  `fase4-b4-test-*@example.com`, stato "Controlla la tua email", reinvio,
+  duplicato ("Esiste già un account"), signin utente non confermato
+  rifiutato con "Email not confirmed", guest invariato; conferma
+  dashboard + sessione attiva + riga `profiles` VERIFICATI (run 7,
+  13/13); resta da eliminare l'utente di prova. Email `@example.com` non recapitata: il click sul
+  link nella mail vera NON è provabile con questa casella — procedura per
+  il test reale: casella vera, click sul link, verificare sessione attiva
+  e riga `profiles` (documentare onestamente).
+
+### Limiti noti
+- Click sul link di conferma in una casella reale non provato (vedi
+  sopra); gestione callback coperta da unit test (51) ma non end-to-end
+  con link vero.
+- Rate limit email del piano free: 3 signup con conferma ravvicinate
+  possono esaurire il budget orario; la UI segnala "Troppi tentativi"
+  in italiano.
+- Stato: Blocco 4 IMPLEMENTATO e verificato in locale; verifica live
+  PARZIALE con il flusso principale provato (signup → stato attesa →
+  utente non confermato → conferma dashboard → sessione attiva + riga
+  profiles, run 6: 18/21, run 7: 13/13). Restano: reinvio, duplicato,
+  password debole (rate limiter), eliminazione utente di prova, click
+  sul link in casella reale.
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento

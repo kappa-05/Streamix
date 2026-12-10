@@ -67,6 +67,9 @@ interface DesktopAppProps {
   onRemoveHistoryItem?: (id: string) => void;
   onToggleMobileMode?: () => void;
   onOpenInstallPwa?: () => void;
+  /** Account Streamix (Fase 4, Blocco 4): opzionale, passato a Impostazioni. */
+  streamixUser?: { email: string; displayName?: string } | null;
+  onOpenStreamixSignUp?: () => void;
 }
 
 export const DesktopApp: React.FC<DesktopAppProps> = ({
@@ -105,7 +108,9 @@ export const DesktopApp: React.FC<DesktopAppProps> = ({
   onPressHistoryItem,
   onRemoveHistoryItem,
   onToggleMobileMode,
-  onOpenInstallPwa
+  onOpenInstallPwa,
+  streamixUser,
+  onOpenStreamixSignUp
 }) => {
   const { width } = useWindowDimensions();
 
@@ -220,6 +225,8 @@ export const DesktopApp: React.FC<DesktopAppProps> = ({
             onLogout={onLogout}
             onRefresh={onRefresh}
             onOpenInstallPwa={onOpenInstallPwa}
+            streamixUser={streamixUser}
+            onOpenStreamixSignUp={onOpenStreamixSignUp}
           />
         ) : activeTab === 'home' ? (
           <HomeScreen

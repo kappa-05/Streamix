@@ -98,9 +98,28 @@ export const resetSupabaseClientCache = (): void => {
   cachedConfigKey = null;
 };
 
+/**
+ * Legge la configurazione dall'ambiente corrente. ATTENZIONE: le due
+ * variabili vanno lette con accesso DIRETTO a `process.env` (mai
+ * passando `process.env` come argomento a un'altra funzione): il
+ * bundler Expo incorpora le `EXPO_PUBLIC_*` SOLO sugli accessi diretti
+ * `process.env.EXPO_PUBLIC_*` in fase di build; un accesso indiretto
+ * (es. `resolveSupabaseConfig(process.env)`) resta una lettura a
+ * runtime e sul Web restituisce sempre "mancante", lasciando l'app in
+ * guest anche con il progetto configurato (bug trovato nella verifica
+ * live del Blocco 4: la sezione Account Streamix non compariva).
+ * `resolveSupabaseConfig` resta pura e testabile; questa è l'unica
+ * funzione che tocca `process.env`.
+ */
+const readEnvConfig = (): { config: SupabaseConfig | null; reason: SupabaseStatusReason } =>
+  resolveSupabaseConfig({
+    EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+    EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+  });
+
 /** Stato della configurazione letto dall'env corrente. */
 export const getSupabaseStatus = (): SupabaseStatus => {
-  const { config, reason } = resolveSupabaseConfig(process.env);
+  const { config, reason } = readEnvConfig();
   return { configured: config !== null, reason };
 };
 
@@ -114,7 +133,7 @@ export const isSupabaseConfigured = (): boolean => getSupabaseStatus().configure
  * un errore visibile all'utente per questo motivo.
  */
 export const getSupabaseClient = (): SupabaseClient | null => {
-  const { config } = resolveSupabaseConfig(process.env);
+  const { config } = readEnvConfig();
   const configKey = config ? `${config.url}\n${config.anonKey}` : null;
   if (configKey !== cachedConfigKey) {
     cachedConfigKey = configKey;

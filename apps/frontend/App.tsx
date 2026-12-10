@@ -28,6 +28,12 @@ import {
 } from './src/types';
 import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
+import { getSupabaseClient, isSupabaseConfigured } from './src/services/supabaseClient';
+import {
+  ensureStreamixProfile,
+  handleStreamixAuthCallback,
+  type StreamixSessionUser,
+} from './src/services/streamixAuth';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
 import { hashForTab, parseHash } from './src/services/hashRouting';
 import { inferMediaType } from './src/services/mediaType';
@@ -41,6 +47,7 @@ import { MobileApp } from './src/mobile/MobileApp';
 
 // Global Shared Modals
 import { LoginModal } from './src/components/LoginModal';
+import { StreamixSignUpModal } from './src/components/StreamixSignUpModal';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ContentDetailsScreen } from './src/components/ContentDetailsScreen';
 import { UniversalVideoPlayer } from './src/components/UniversalVideoPlayer';
@@ -94,6 +101,11 @@ function App() {
   // Authentication State
   const [account, setAccount] = useState<Account | null>(null);
   const [loginModalVisible, setLoginModalVisible] = useState(false);
+
+  // Account Streamix (Fase 4, Blocco 4): opzionale e separato dal
+  // login IPTV. `streamixUser` è null in guest (nessuna sessione).
+  const [streamixUser, setStreamixUser] = useState<StreamixSessionUser | null>(null);
+  const [streamixSignUpVisible, setStreamixSignUpVisible] = useState(false);
 
   // Boot gate: il primo render avviene solo dopo che initApp ha completato,
   // così non si vede mai il guscio vuoto prima che compaia la login.
@@ -200,6 +212,32 @@ function App() {
       void checkBackendHealth();
     }
   }, [booted, checkBackendHealth]);
+
+  // Account Streamix (Fase 4, Blocco 4): rilevamento sessione all'avvio
+  // e gestione del ritorno dalla conferma email. Non blocca il boot
+  // gate né il login IPTV e non cambia nulla in guest: senza sessione
+  // (e senza parametri di callback nell'URL) non succede niente.
+  // Solo Web e solo con Supabase configurato. Se c'è una sessione,
+  // la riga in `profiles` viene creata/aggiornata (upsert idempotente).
+  const streamixAuthChecked = useRef(false);
+  useEffect(() => {
+    if (!booted || streamixAuthChecked.current) return;
+    streamixAuthChecked.current = true;
+    if (Platform.OS !== 'web' || !isSupabaseConfigured()) return;
+    void (async () => {
+      try {
+        const client = getSupabaseClient();
+        if (!client) return;
+        const result = await handleStreamixAuthCallback(client);
+        if (result.sessionUser) {
+          await ensureStreamixProfile(client, result.sessionUser);
+          setStreamixUser(result.sessionUser);
+        }
+      } catch (e) {
+        console.warn('Streamix auth callback non riuscito:', e);
+      }
+    })();
+  }, [booted]);
 
   const initApp = async () => {
     try {
@@ -951,6 +989,8 @@ function App() {
           onLogout={handleLogout}
           onToggleDesktopMode={() => handleSetDeviceMode('desktop')}
           onOpenInstallPwa={handleOpenInstallPwa}
+          streamixUser={streamixUser}
+          onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
         />
       ) : (
         <DesktopApp
@@ -990,6 +1030,8 @@ function App() {
           onLogout={handleLogout}
           onToggleMobileMode={() => handleSetDeviceMode('mobile')}
           onOpenInstallPwa={handleOpenInstallPwa}
+          streamixUser={streamixUser}
+          onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
         />
       )}
 
@@ -1091,6 +1133,11 @@ function App() {
         onClose={() => setLoginModalVisible(false)}
         onLoginSuccess={handleLoginSuccess}
         canClose={account !== null}
+      />
+
+      <StreamixSignUpModal
+        visible={streamixSignUpVisible}
+        onClose={() => setStreamixSignUpVisible(false)}
       />
 
       <PwaInstallModal
