@@ -24,6 +24,7 @@ import {
 import { StreamixPasswordResetModal } from './StreamixPasswordResetModal';
 import { StreamixSetPasswordModal } from './StreamixSetPasswordModal';
 import { syncStatusText, type SyncStatusInfo } from '../services/syncService';
+import type { StreamixSessionNotice } from '../services/streamixAuth';
 
 type DeviceMode = 'auto' | 'mobile' | 'desktop';
 
@@ -43,6 +44,14 @@ interface SettingsScreenProps {
    */
   streamixUser?: { email: string; displayName?: string } | null;
   onOpenStreamixSignUp?: () => void;
+  /**
+   * Avviso account (Fase 4, Blocco 9): sessione scaduta, sessione non
+   * ripristinata offline, errore del link di conferma/recovery.
+   * Mostrato nella sezione Account quando non c'è sessione; si chiude
+   * con la X o al login riuscito.
+   */
+  streamixSessionNotice?: StreamixSessionNotice | null;
+  onDismissStreamixSessionNotice?: () => void;
   /**
    * Stato sync (Fase 4, Blocco 8): mostrato nella sezione Account
    * Streamix quando c'è una sessione. Assente in guest (nessuna sync).
@@ -67,6 +76,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onOpenInstallPwa,
   streamixUser,
   onOpenStreamixSignUp,
+  streamixSessionNotice,
+  onDismissStreamixSessionNotice,
   syncStatus,
   onSyncNow
 }) => {
@@ -515,6 +526,24 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </>
         ) : (
           <>
+            {/* Avviso account (Fase 4, Blocco 9): sessione scaduta, non
+                ripristinata offline o link scaduto. Non blocca nulla:
+                si chiude con la X, sparisce al login riuscito. */}
+            {streamixSessionNotice && (
+              <View style={styles.noticeBox}>
+                <Ionicons name="alert-circle-outline" size={16} color="#e8b85b" />
+                <Text style={styles.noticeBoxText}>{streamixSessionNotice.message}</Text>
+                {onDismissStreamixSessionNotice && (
+                  <TouchableOpacity
+                    onPress={onDismissStreamixSessionNotice}
+                    accessibilityLabel="Chiudi avviso account Streamix"
+                    activeOpacity={0.75}
+                  >
+                    <Ionicons name="close-outline" size={18} color={colors.textMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
             <Text style={styles.helper}>Facoltativo: l'account Streamix serve per sincronizzare preferiti e cronologia tra dispositivi. Senza account, Streamix funziona come sempre e i dati IPTV restano solo su questo dispositivo.</Text>
             {signedOutInfo && (
               <View style={styles.infoBox}>
@@ -689,6 +718,9 @@ const styles = StyleSheet.create({
   errorBoxText: { color: colors.accentRed, fontSize: 12, flex: 1 },
   infoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(66, 201, 138, 0.12)', borderWidth: 1, borderColor: 'rgba(66, 201, 138, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
   infoBoxText: { color: colors.accentGreen, fontSize: 12, flex: 1 },
+  // Avviso account (Fase 4, Blocco 9): ambra, come il banner in App.
+  noticeBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(232, 184, 91, 0.12)', borderWidth: 1, borderColor: 'rgba(232, 184, 91, 0.4)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
+  noticeBoxText: { color: colors.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
   // Sincronizzazione (Fase 4, Blocco 8).
   syncBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 9, padding: 12, marginBottom: 12 },
   syncInfo: { flex: 1 },

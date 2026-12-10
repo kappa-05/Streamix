@@ -952,6 +952,146 @@ verificare con la run live se Supabase accetta la signup con quel
   eliminato via dashboard dopo la verifica; controllo SQL `count(*)
   ... like 'fase4-b8-test-%'` = 0 alle 20:13 CET.
 
+## Blocco 9 — Errori e stati auth (2026-12-10, in corso)
+
+Audit dei percorsi di errore/stato dell'account Streamix (Blocchi
+4-8), fatto leggendo il codice esistente prima di correggere:
+
+- BUCO 1 — `mapAuthError` non mappava gli errori di sessione
+  scaduta: "Invalid Refresh Token", "JWT expired", "session expired",
+  "User from sub claim in JWT does not exist", codici
+  `refresh_token_not_found` / `session_expired` → cadevano nel
+  generico "Si è verificato un errore. Riprova." senza dire
+  all'utente di rientrare.
+- BUCO 2 — `mapAuthError` leggeva solo `message`, non `code` e
+  `status` degli errori GoTrue: i 429 con codice
+  `over_email_send_rate_limit` / `over_request_rate_limit` e il
+  messaggio di cooldown del reinvio ("For security purposes, you can
+  only request this once every 60 seconds") non venivano riconosciuti
+  come rate limit.
+- BUCO 3 — Sessione scaduta/non valida all'avvio: SILENT.
+  `handleStreamixAuthCallback` restituiva `sessionUser: null` e
+  l'app andava in guest senza spiegare niente (l'utente poteva
+  pensare di essere stato disconnesso o che l'account fosse sparito).
+  Lo stesso all'avvio offline con sessione salvata: guest silenzioso.
+- BUCO 4 — SIGNED_OUT a sessione attiva (refresh fallito durante
+  l'uso, token revocato): l'ascolto in App lo trattava come un
+  logout volontario, senza alcun avviso.
+- BUCO 5 — Errori del callback all'avvio (link di conferma/recovery
+  scaduto) ignorati: `result.error` di
+  `handleStreamixAuthCallback` non veniva mai mostrato in App.
+- VERIFICATO OK — offline nei form: login/registrazione/recupero
+  con rete assente mappano già in "Connessione non disponibile.
+  Controlla la rete e riprova." (test in unit); email non
+  confermata: messaggio + "Reinvia email di conferma" nel login e
+  nella modale di registrazione; 429: mappato nei messaggi comuni;
+  nessun messaggio tecnico trapelato in UI (il `message` grezzo
+  della sync non viene renderizzato; modali e Impostazioni mostrano
+  solo errori già mappati).
+- NOTO, NON CORRETTO QUI — se l'upsert in `profiles` fallisce al
+  login (es. offline), nessun messaggio dedicato: la riga viene
+  riallineata al prossimo accesso (comportamento documentato al
+  Blocco 7) e l'indicatore sync mostra comunque lo stato offline.
+
+Correzioni applicate (solo frontend, nessun commit):
+
+- `streamixAuth.ts`: `mapAuthError` ora legge `message` + `code` +
+  `status`, mappa la sessione scaduta (prima del controllo link
+  scaduto; \"Token has expired or is invalid\" resta sul messaggio
+  link), mappa status 429 / codici `rate_limit` / cooldown reinvio
+  su \"Troppi tentativi. Aspetta qualche minuto e riprova.\", mappa
+  timeout/abort sul messaggio di connessione; nuovo helper
+  `isNetworkAuthError` (legge `message`/`details` anche su oggetti
+  semplici); nuovo `hasStoredStreamixSession()` (chiavi
+  `sb-*-auth-token` in localStorage); costanti
+  `STREAMIX_SESSION_EXPIRED_MESSAGE` e
+  `STREAMIX_SESSION_OFFLINE_MESSAGE`; nuovo tipo
+  `StreamixSessionNotice` (`expired` | `offline` |
+  `callback-error`) e `StreamixBootSessionStatus` (`active` |
+  `none` | `expired` | `offline`) restituito come `sessionStatus`
+  da `handleStreamixAuthCallback`; flag di logout volontario
+  (`markVoluntaryStreamixSignOut` /
+  `consumeVoluntaryStreamixSignOut`, impostato in
+  `signOutStreamix`) per distinguere il SIGNED_OUT inatteso da
+  quello volontario.
+- `App.tsx`: nuovo stato `streamixSessionNotice`; l'effect di boot
+  mostra l'avviso per `sessionStatus` `expired`/`offline` e per
+  `result.error` (errore callback); il listener azzera l'avviso su
+  SIGNED_IN e mostra l'avviso scaduta su SIGNED_OUT inatteso con
+  sessione precedente; banner non bloccante chiudibile (riusa gli
+  stili del banner backend) passato a entrambi gli shell.
+- `SettingsScreen.tsx` (+ `DesktopApp.tsx`, `MobileApp.tsx`):
+  nuove prop `streamixSessionNotice` /
+  `onDismissStreamixSessionNotice`; box ambra con messaggio e X
+  nella sezione Account (ramo guest).
+- Nuovo test `streamixAuthSessionStates.test.ts` (31 test):
+  mapping sessione scaduta, rate limit (status 429, codici,
+  cooldown), rete/timeout, sweep \"nessun messaggio tecnico\",
+  `isNetworkAuthError`, `hasStoredStreamixSession`,
+  `sessionStatus`, flag logout volontario, testi degli avvisi.
+- Verifica codice: `npm test` 523/523 (27 file), `npx tsc
+  --noEmit` pulito, `git diff --check` pulito, export web OK.
+
+Verifica live — Parte 1 (senza utente confermato), driver
+`~/workspace/fase4-b9/cdp-b9.mjs`, esito
+`~/workspace/fase4-b9/risultati-live.json`:
+
+- Prima esecuzione 13/20; diagnosi e fix (nessuna modifica al
+  codice app, solo bundle e driver):
+  1. Bundle servito STALE: l'export precedeva la correzione
+     snapshot in `handleStreamixAuthCallback`
+     (`hadStoredSession` catturato a inizio funzione, prima di
+     ogni `await`, perché supabase-js può rimuovere il token
+     invalido da localStorage durante il recupero automatico
+     prima che `getSession()` ritorni). Riesportato; bundle
+     verificato con le stringhe degli avvisi.
+  2. Preferito di controllo non salvato + login offline senza
+     messaggio: artefatti del driver — la modale dettaglio serie
+     copriva la lista e i click cadevano sulla modale (stessa
+     lezione del Blocco 8). Ora il preferito si aggiunge
+     direttamente dalla lista serie, come al Blocco 8.
+  3. `console.error` \"AuthApiError: Refresh token is not
+     valid\": log INTERNO di supabase-js (GoTrueClient: il suo
+     auto-refresh stampa l'errore quando il refresh token è
+     invalido, codice `invalid_grant`, fuori dalla sua lista di
+     casi \"warn\"). L'app non lo stampa: mostra il proprio
+     avviso italiano e non logga l'errore. Escluso
+     dall'asserzione zero-errori con questa motivazione.
+  4. Avviso boot offline assente: supabase-js ritenta il refresh
+     in backoff fino a 30 s (`AUTO_REFRESH_TICK_DURATION_MS`)
+     prima di arrendersi; solo allora `getSession()` ritorna
+     l'errore di rete. Il timeout del driver (20 s) era troppo
+     corto; portato a 45 s. Comportamento della libreria, non
+     bug dell'app (l'avviso arriva, dopo ~30 s).
+- Seconda esecuzione **21/21 PASS**: login Xtream, sezione
+  Account, login offline → \"Connessione non disponibile\",
+  nessuna sessione creata, modulo ancora visibile (retry);
+  token manomesso → banner \"La sessione Streamix è scaduta\",
+  IPTV funzionante, avviso anche in Account, nessuna sessione,
+  dati locali intatti (preferito presente); boot offline →
+  avviso \"sessione non è stata ripristinata\"; callback link
+  scaduto → avviso; dismiss con \"Chiudi\"; nessun messaggio
+  tecnico; zero errori console (escluso il log interno di cui
+  sopra); zero richieste fallite impreviste.
+
+Verifica live — Parte 2 (run 3, 2026-12-10 ~20:44 CET, utente
+confermato creato da dashboard): **9/9 asserzioni PASS** — login
+reale → token manomesso → banner scaduta dopo reload (IPTV
+funzionante, dati locali intatti) → nuovo login riuscito (avviso
+sparito) → logout volontario SENZA avviso di scadenza. Totale live
+Blocco 9: **30/30** (Parte 1 21/21 + Parte 2 9/9). Pulizia: utente
+di prova `fase4-b9-test-1@gmail.com` eliminato via dashboard dopo
+la verifica; controllo SQL `count(*) ... like 'fase4-b9-test-%'`
+= 0 alle 20:44 CET. Nessun altro utente toccato.
+
+Limiti (come da compito): 429 coperto in unit e al Blocco 4
+(screenshot + unit), non forzato live; email non confermata
+coperta dalla prova API del Blocco 4 (400
+`email_not_confirmed`) + unit — il test live in UI richiede la
+casella reale di Giuseppe (decisione sua, in sospeso dal Blocco
+4); SIGNED_OUT a sessione attiva coperto in unit tramite flag
+volontario, non live.
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento

@@ -30,9 +30,13 @@ import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
 import { getSupabaseClient, isSupabaseConfigured } from './src/services/supabaseClient';
 import {
+  consumeVoluntaryStreamixSignOut,
   ensureStreamixProfile,
   handleStreamixAuthCallback,
+  STREAMIX_SESSION_EXPIRED_MESSAGE,
+  STREAMIX_SESSION_OFFLINE_MESSAGE,
   subscribeStreamixAuthChanges,
+  type StreamixSessionNotice,
   type StreamixSessionUser,
 } from './src/services/streamixAuth';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
@@ -114,6 +118,11 @@ function App() {
   // login IPTV. `streamixUser` è null in guest (nessuna sessione).
   const [streamixUser, setStreamixUser] = useState<StreamixSessionUser | null>(null);
   const [streamixSignUpVisible, setStreamixSignUpVisible] = useState(false);
+  // Avviso non bloccante sullo stato dell'account (Fase 4, Blocco 9):
+  // sessione scaduta o non ripristinata all'avvio, errore del link di
+  // conferma/recovery. Non blocca il player IPTV né la navigazione;
+  // si chiude con la X e sparisce al login riuscito.
+  const [streamixSessionNotice, setStreamixSessionNotice] = useState<StreamixSessionNotice | null>(null);
   // Sincronizzazione preferiti + cronologia (Fase 4, Blocco 8): attiva
   // solo con sessione Streamix; in guest il motore non esiste e non
   // parte nessuna chiamata. `syncStatus` alimenta l'indicatore in
@@ -357,6 +366,7 @@ function App() {
         if (result.sessionUser) {
           await ensureStreamixProfile(client, result.sessionUser);
           setStreamixUser(result.sessionUser);
+          setStreamixSessionNotice(null);
           // Sync (Fase 4, Blocco 8): sessione rilevata all'avvio ->
           // download + upload con merge last-write-wins.
           const engine = getSyncEngine();
@@ -367,6 +377,17 @@ function App() {
           if (result.isRecovery) {
             setStreamixRecoveryVisible(true);
           }
+        } else if (result.error) {
+          // Link di conferma/recovery scaduto (Blocco 9): l'errore non
+          // va più perso in silenzio, ma mostrato come avviso.
+          setStreamixSessionNotice({ kind: 'callback-error', message: result.error });
+        } else if (result.sessionStatus === 'expired') {
+          // C'era una sessione salvata ma non è più valida (Blocco 9).
+          setStreamixSessionNotice({ kind: 'expired', message: STREAMIX_SESSION_EXPIRED_MESSAGE });
+        } else if (result.sessionStatus === 'offline') {
+          // C'era una sessione salvata ma la rete non ha permesso di
+          // verificarla (Blocco 9): i dati locali sono intatti.
+          setStreamixSessionNotice({ kind: 'offline', message: STREAMIX_SESSION_OFFLINE_MESSAGE });
         }
       } catch (e) {
         console.warn('Streamix auth callback non riuscito:', e);
@@ -396,6 +417,7 @@ function App() {
         void (async () => {
           await ensureStreamixProfile(client, user);
           setStreamixUser(user);
+          setStreamixSessionNotice(null);
           // Sync (Fase 4, Blocco 8): login -> download + upload.
           const engine = getSyncEngine();
           if (engine) {
@@ -409,7 +431,16 @@ function App() {
         // Sync (Fase 4, Blocco 8): logout -> stop, nessun dato locale
         // toccato, nessuna sync dopo il logout.
         getSyncEngine()?.setUserId(null);
+        // Sessione scaduta durante l'uso (Blocco 9): se il logout NON
+        // è stato volontario (refresh fallito, token revocato) e c'era
+        // una sessione, l'app torna in guest ma lo dice all'utente
+        // invece di farlo in silenzio. I dati locali restano intatti.
+        const wasVoluntary = consumeVoluntaryStreamixSignOut();
+        const hadSession = streamixUserRef.current !== null;
         setStreamixUser(null);
+        if (!wasVoluntary && hadSession) {
+          setStreamixSessionNotice({ kind: 'expired', message: STREAMIX_SESSION_EXPIRED_MESSAGE });
+        }
         return;
       }
       if ((event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') && user) {
@@ -1180,6 +1211,29 @@ function App() {
         </View>
       )}
 
+      {/* Avviso non bloccante sull'account Streamix (Fase 4, Blocco 9):
+          sessione scaduta o non ripristinata all'avvio, errore del link
+          di conferma/recovery. Non blocca il player né la navigazione:
+          si chiude con "Chiudi" e sparisce al login riuscito. */}
+      {streamixSessionNotice && (
+        <View style={styles.backendBanner} accessibilityRole="alert">
+          <View style={styles.backendBannerDot} />
+          <View style={styles.backendBannerTexts}>
+            <Text style={styles.backendBannerTitle}>
+              {streamixSessionNotice.kind === 'offline' ? 'Connessione non disponibile' : 'Account Streamix'}
+            </Text>
+            <Text style={styles.backendBannerSub}>{streamixSessionNotice.message}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.backendBannerButton}
+            onPress={() => setStreamixSessionNotice(null)}
+            accessibilityLabel="Chiudi avviso account Streamix"
+          >
+            <Text style={styles.backendBannerButtonText}>Chiudi</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Render Dedicated UI: Mobile or Desktop */}
       {activeMode === 'mobile' ? (
         <MobileApp
@@ -1219,6 +1273,8 @@ function App() {
           onOpenInstallPwa={handleOpenInstallPwa}
           streamixUser={streamixUser}
           onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
+          streamixSessionNotice={streamixSessionNotice}
+          onDismissStreamixSessionNotice={() => setStreamixSessionNotice(null)}
           syncStatus={syncStatus}
           onSyncNow={handleSyncNow}
         />
@@ -1262,6 +1318,8 @@ function App() {
           onOpenInstallPwa={handleOpenInstallPwa}
           streamixUser={streamixUser}
           onOpenStreamixSignUp={isSupabaseConfigured() ? () => setStreamixSignUpVisible(true) : undefined}
+          streamixSessionNotice={streamixSessionNotice}
+          onDismissStreamixSessionNotice={() => setStreamixSessionNotice(null)}
           syncStatus={syncStatus}
           onSyncNow={handleSyncNow}
         />

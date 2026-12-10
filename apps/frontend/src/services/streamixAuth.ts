@@ -133,23 +133,111 @@ export const validateSignUpInput = (input: SignUpInput): SignUpValidation => {
 };
 
 /**
+ * true quando un errore sembra un fallimento di rete (funzione pura).
+ * Stessi segnali del ramo "rete" di `mapAuthError`: `TypeError:
+ * Failed to fetch`, `Network request failed`, timeout/abort. Serve
+ * anche al controllo di sessione all'avvio (Blocco 9) per distinguere
+ * "offline" da "sessione scaduta" quando la sessione salvata non si
+ * ripristina: gli errori PostgREST/Supabase possono essere oggetti
+ * semplici (`{ message, ... }`, non `instanceof Error`), quindi si
+ * leggono `message` e `details` in entrambi i casi.
+ */
+export const isNetworkAuthError = (error: unknown): boolean => {
+  const message =
+    typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '')
+      : error instanceof Error
+        ? error.message
+        : String(error ?? '');
+  const details =
+    typeof error === 'object' && error !== null && 'details' in error
+      ? String((error as { details?: unknown }).details ?? '')
+      : '';
+  return /network|failed to fetch|fetch failed|network request failed|offline|timeout|timed out|abort/i.test(
+    `${message} ${details}`,
+  );
+};
+
+/** true quando in localStorage c'è un token di sessione Streamix salvato (solo Web). */
+export const hasStoredStreamixSession = (): boolean => {
+  try {
+    const ls = (globalThis as unknown as { localStorage?: Storage }).localStorage;
+    if (!ls) return false;
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+/** Messaggio mostrato quando la sessione salvata non è più valida (Blocco 9). */
+export const STREAMIX_SESSION_EXPIRED_MESSAGE =
+  'La sessione Streamix è scaduta. Accedi di nuovo per sincronizzare preferiti e cronologia.';
+
+/** Messaggio mostrato quando la sessione salvata non si ripristina per mancanza di rete (Blocco 9). */
+export const STREAMIX_SESSION_OFFLINE_MESSAGE =
+  'Connessione non disponibile: la sessione Streamix non è stata ripristinata. Controlla la rete e riprova ad accedere.';
+
+/** Avviso non bloccante sullo stato dell'account Streamix (Blocco 9). */
+export interface StreamixSessionNotice {
+  kind: 'expired' | 'offline' | 'callback-error';
+  message: string;
+}
+
+/**
+ * Flag "logout volontario" (Blocco 9): `signOutStreamix` lo imposta
+ * prima di chiudere la sessione; l'ascolto in App lo consuma quando
+ * arriva SIGNED_OUT. Così un SIGNED_OUT inatteso (refresh fallito,
+ * token revocato) si distingue da un logout voluto dall'utente e
+ * l'app può mostrare l'avviso di sessione scaduta invece di tornare
+ * in guest in silenzio. Se il logout fallisce, il flag viene
+ * azzerato: nessun SIGNED_OUT arriverà.
+ */
+let voluntarySignOutPending = false;
+
+/** Imposta il flag "logout volontario" (usato da `signOutStreamix`). */
+export const markVoluntaryStreamixSignOut = (): void => {
+  voluntarySignOutPending = true;
+};
+
+/**
+ * Legge e azzera il flag "logout volontario": true solo se un
+ * `signOutStreamix` è in corso o appena avvenuto.
+ */
+export const consumeVoluntaryStreamixSignOut = (): boolean => {
+  const value = voluntarySignOutPending;
+  voluntarySignOutPending = false;
+  return value;
+};
+
+/**
  * Traduce un errore di Supabase Auth (o di rete) in un messaggio
  * italiano chiaro per l'utente (funzione pura). Il messaggio originale
  * non viene mostrato: resta disponibile in console per il debug solo
  * dove chi chiama lo registra.
  */
 export const mapAuthError = (error: unknown): string => {
+  const errObj = typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : null;
   const raw = (
-    (typeof error === 'object' && error !== null && 'message' in error
-      ? String((error as { message: unknown }).message)
-      : '') || (error instanceof Error ? error.message : '') || String(error || '')
+    (errObj && 'message' in errObj ? String(errObj.message ?? '') : '') ||
+    (error instanceof Error ? error.message : '') ||
+    String(error || '')
   ).toLowerCase();
+  // GoTrue allega anche `code` (es. `over_email_send_rate_limit`,
+  // `refresh_token_not_found`) e `status` HTTP: servono a riconoscere
+  // rate limit e sessione scaduta anche quando il `message` è generico.
+  const codeRaw = (errObj && 'code' in errObj ? String(errObj.code ?? '') : '').toLowerCase();
+  const status =
+    errObj && 'status' in errObj && typeof errObj.status === 'number' ? (errObj.status as number) : undefined;
 
-  if (!raw) return 'Si è verificato un errore. Riprova.';
+  if (!raw && !codeRaw && status === undefined) return 'Si è verificato un errore. Riprova.';
   if (raw.includes('user already registered') || raw.includes('already registered') || raw.includes('already exists')) {
     return 'Esiste già un account con questa email. Prova ad accedere oppure recupera la password.';
   }
-  if (raw.includes('email not confirmed') || raw.includes('email not verified')) {
+  if (raw.includes('email not confirmed') || raw.includes('email not verified') || codeRaw === 'email_not_confirmed') {
     return 'Devi ancora confermare la tua email: controlla la posta e clicca il link di conferma.';
   }
   if (raw.includes('invalid login credentials') || raw.includes('invalid credentials')) {
@@ -158,22 +246,40 @@ export const mapAuthError = (error: unknown): string => {
   if (raw.includes('password') && (raw.includes('at least') || raw.includes('too short') || raw.includes('weak') || raw.includes('should be'))) {
     return `La password è troppo debole: deve avere almeno ${MIN_SIGNUP_PASSWORD_LENGTH} caratteri.`;
   }
+  // Sessione scaduta / token di refresh non più valido (Blocco 9):
+  // l'utente deve rientrare. Prima del controllo "link scaduto" qui
+  // sotto: "Token has expired or is invalid" è un errore di LINK e
+  // deve restare mappato lì (nessuno di questi pattern lo intercetta).
+  if (
+    raw.includes('invalid refresh token') ||
+    raw.includes('refresh token not found') ||
+    raw.includes('jwt expired') ||
+    raw.includes('session expired') ||
+    raw.includes('session not found') ||
+    raw.includes('user from sub claim') ||
+    codeRaw === 'refresh_token_not_found' ||
+    codeRaw === 'session_expired'
+  ) {
+    return 'La sessione è scaduta. Accedi di nuovo.';
+  }
   if (raw.includes('expired') || (raw.includes('invalid') && raw.includes('code'))) {
     return 'Il link di conferma è scaduto o non è più valido. Richiedi una nuova email di conferma.';
   }
   if (raw.includes('email') && (raw.includes('invalid') || raw.includes('format') || raw.includes('not valid'))) {
     return "L'indirizzo email non è valido.";
   }
-  if (raw.includes('rate limit') || raw.includes('too many requests') || raw.includes('too many')) {
+  if (
+    status === 429 ||
+    codeRaw.includes('rate_limit') ||
+    raw.includes('rate limit') ||
+    raw.includes('too many requests') ||
+    raw.includes('too many') ||
+    raw.includes('for security purposes') ||
+    raw.includes('only request this')
+  ) {
     return 'Troppi tentativi. Aspetta qualche minuto e riprova.';
   }
-  if (
-    raw.includes('network') ||
-    raw.includes('failed to fetch') ||
-    raw.includes('fetch failed') ||
-    raw.includes('network request failed') ||
-    raw.includes('offline')
-  ) {
+  if (isNetworkAuthError(error)) {
     return 'Connessione non disponibile. Controlla la rete e riprova.';
   }
   return 'Si è verificato un errore. Riprova.';
@@ -398,6 +504,9 @@ export const signOutStreamix = async (
   client: SupabaseClient | null,
 ): Promise<{ ok: boolean; error?: string }> => {
   if (!client) return { ok: true };
+  // Logout volontario (Blocco 9): l'ascolto SIGNED_OUT in App lo
+  // distingue così da una sessione scaduta durante l'uso.
+  markVoluntaryStreamixSignOut();
   try {
     const { error } = await client.auth.signOut();
     if (!error) return { ok: true };
@@ -405,8 +514,10 @@ export const signOutStreamix = async (
     if (raw.includes('session missing') || raw.includes('no session') || raw.includes('auth session missing')) {
       return { ok: true };
     }
+    consumeVoluntaryStreamixSignOut();
     return { ok: false, error: mapAuthError(error) };
   } catch (e) {
+    consumeVoluntaryStreamixSignOut();
     return { ok: false, error: mapAuthError(e) };
   }
 };
@@ -981,10 +1092,30 @@ const cleanAuthParamsFromUrl = (): void => {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Stato della sessione Streamix rilevato all'avvio (Blocco 9). */
+export type StreamixBootSessionStatus =
+  /** Sessione attiva ripristinata. */
+  | 'active'
+  /** Nessuna sessione salvata: guest normale, nessun avviso. */
+  | 'none'
+  /** Sessione salvata ma non più valida (refresh rifiutato): l'utente deve rientrare. */
+  | 'expired'
+  /** Sessione salvata ma rete assente: il ripristino non è stato possibile. */
+  | 'offline';
+
 export interface AuthCallbackResult {
   /** true se l'URL conteneva un callback Auth o una sessione già attiva. */
   handled: boolean;
   sessionUser: StreamixSessionUser | null;
+  /**
+   * Stato della sessione all'avvio (Blocco 9): 'active' quando la
+   * sessione è stata ripristinata, 'none' quando non c'era nessuna
+   * sessione salvata, 'expired' quando c'era una sessione salvata ma
+   * non è più valida, 'offline' quando c'era una sessione salvata ma
+   * la rete non ha permesso di verificarla. L'app mostra un avviso
+   * non bloccante per 'expired' e 'offline', mai per 'none'.
+   */
+  sessionStatus?: StreamixBootSessionStatus;
   /**
    * true quando il callback è un link di RECOVERY (reimposta password)
    * e c'è una sessione di recovery attiva: l'app mostra "Imposta la
@@ -1033,6 +1164,13 @@ export const handleStreamixAuthCallback = async (
   url: string = typeof window !== 'undefined' ? window.location.href : '',
 ): Promise<AuthCallbackResult> => {
   if (!client) return { handled: false, sessionUser: null };
+  // Foto della sessione salvata PRIMA di ogni lettura (Blocco 9):
+  // supabase-js, durante il recupero automatico all'avvio, può
+  // rimuovere da localStorage un token non più valido prima che
+  // `getSession()` ritorni: se la presenza si controllasse dopo, una
+  // sessione scaduta sembrerebbe "nessuna sessione" e l'avviso non
+  // apparirebbe mai.
+  const hadStoredSession = hasStoredStreamixSession();
   const parsed = parseAuthCallbackUrl(url);
   const isRecoveryUrl = parsed.type === 'recovery';
   const hasAuthParams = Boolean(parsed.code || parsed.accessToken || parsed.error || parsed.type);
@@ -1043,14 +1181,27 @@ export const handleStreamixAuthCallback = async (
   }> => {
     try {
       const { data, error } = await client.auth.getSession();
+      lastSessionError = error ?? null;
       if (error || !data.session?.user) return { sessionUser: null, accessToken: null };
       return {
         sessionUser: sessionUserFromSupabaseUser(data.session.user),
         accessToken: data.session.access_token ?? null,
       };
-    } catch {
+    } catch (e) {
+      lastSessionError = e;
       return { sessionUser: null, accessToken: null };
     }
+  };
+  // Stato della sessione all'avvio (Blocco 9): serve a distinguere
+  // "nessuna sessione" (guest normale, nessun avviso) da "sessione
+  // salvata ma non ripristinabile" (avviso non bloccante: scaduta o
+  // offline). L'errore dell'ultima lettura di sessione dice il perché.
+  let lastSessionError: unknown = null;
+  const sessionStatusFor = (user: StreamixSessionUser | null): StreamixBootSessionStatus => {
+    if (user) return 'active';
+    if (!hadStoredSession) return 'none';
+    if (lastSessionError && isNetworkAuthError(lastSessionError)) return 'offline';
+    return 'expired';
   };
   // Il recovery si riconosce dall'URL (flusso implicito) oppure dal
   // claim `amr` dell'access token (flusso PKCE), ma solo se l'URL
@@ -1062,7 +1213,12 @@ export const handleStreamixAuthCallback = async (
   let { sessionUser, accessToken } = await readSessionInfo();
   if (sessionUser) {
     if (hasAuthParams) cleanAuthParamsFromUrl();
-    return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
+    return {
+      handled: true,
+      sessionUser,
+      sessionStatus: sessionStatusFor(sessionUser),
+      isRecovery: recoveryOf(accessToken) || undefined,
+    };
   }
 
   if (parsed.error) {
@@ -1070,6 +1226,7 @@ export const handleStreamixAuthCallback = async (
     return {
       handled: true,
       sessionUser: null,
+      sessionStatus: sessionStatusFor(null),
       isRecovery: isRecoveryUrl || undefined,
       error: isRecoveryUrl
         ? 'Il link per reimpostare la password è scaduto o non è più valido. Richiedine uno nuovo dalla schermata di accesso.'
@@ -1092,7 +1249,12 @@ export const handleStreamixAuthCallback = async (
         }
         if (!sessionUser) {
           cleanAuthParamsFromUrl();
-          return { handled: true, sessionUser: null, error: mapAuthError(error) };
+          return {
+            handled: true,
+            sessionUser: null,
+            sessionStatus: sessionStatusFor(null),
+            error: mapAuthError(error),
+          };
         }
       }
     } catch (e) {
@@ -1102,17 +1264,28 @@ export const handleStreamixAuthCallback = async (
       }
       if (!sessionUser) {
         cleanAuthParamsFromUrl();
-        return { handled: true, sessionUser: null, error: mapAuthError(e) };
+        return {
+          handled: true,
+          sessionUser: null,
+          sessionStatus: sessionStatusFor(null),
+          error: mapAuthError(e),
+        };
       }
     }
     if (sessionUser) {
       cleanAuthParamsFromUrl();
-      return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
+      return {
+        handled: true,
+        sessionUser,
+        sessionStatus: sessionStatusFor(sessionUser),
+        isRecovery: recoveryOf(accessToken) || undefined,
+      };
     }
     cleanAuthParamsFromUrl();
     return {
       handled: true,
       sessionUser: null,
+      sessionStatus: sessionStatusFor(null),
       error: 'Il link di conferma è scaduto o non è più valido. Richiedi una nuova email di conferma.',
     };
   }
@@ -1125,18 +1298,38 @@ export const handleStreamixAuthCallback = async (
       });
       if (error) {
         cleanAuthParamsFromUrl();
-        return { handled: true, sessionUser: null, error: mapAuthError(error) };
+        return {
+          handled: true,
+          sessionUser: null,
+          sessionStatus: sessionStatusFor(null),
+          error: mapAuthError(error),
+        };
       }
       ({ sessionUser, accessToken } = await readSessionInfo());
       cleanAuthParamsFromUrl();
-      return { handled: true, sessionUser, isRecovery: recoveryOf(accessToken) || undefined };
+      return {
+        handled: true,
+        sessionUser,
+        sessionStatus: sessionStatusFor(sessionUser),
+        isRecovery: recoveryOf(accessToken) || undefined,
+      };
     } catch (e) {
       cleanAuthParamsFromUrl();
-      return { handled: true, sessionUser: null, error: mapAuthError(e) };
+      return {
+        handled: true,
+        sessionUser: null,
+        sessionStatus: sessionStatusFor(null),
+        error: mapAuthError(e),
+      };
     }
   }
 
-  return { handled: hasAuthParams, sessionUser: null, isRecovery: isRecoveryUrl || undefined };
+  return {
+    handled: hasAuthParams,
+    sessionUser: null,
+    sessionStatus: sessionStatusFor(null),
+    isRecovery: isRecoveryUrl || undefined,
+  };
 };
 
 /** Scorciatoia usata dall'app: client condiviso (null in guest). */
