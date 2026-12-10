@@ -478,6 +478,89 @@ verificare con la run live se Supabase accetta la signup con quel
   password debole (rate limiter), eliminazione utente di prova, click
   sul link in casella reale.
 
+## Blocco 5 — Login/logout Streamix + sessione persistente (2026-12-10, verificato; resta solo il check UI utente non confermato)
+
+- Servizio `streamixAuth.ts` esteso (sopra `supabaseClient`, Blocco 1):
+  `signInStreamix` (password grant; errore chiaro in italiano se email
+  non confermata — `needsConfirmation: true` — credenziali errate, rete
+  assente, troppi tentativi), `signOutStreamix` (chiude SOLO la
+  sessione Streamix: account IPTV, preferiti e cronologia locali
+  intatti; "session missing" trattato come logout già avvenuto),
+  `subscribeStreamixAuthChanges` (notifica SIGNED_IN / SIGNED_OUT /
+  TOKEN_REFRESHED / INITIAL_SESSION con `StreamixSessionUser | null`),
+  `validateSignInInput` (email valida + password non vuota; NESSUN
+  minimo di 8 caratteri qui — la regola del Blocco 4 vale solo per le
+  NUOVE registrazioni).
+- Persistenza della sessione (supabase-js, default sul Web):
+  `persistSession: true` salva la sessione in `localStorage`, chiave
+  `sb-<project-ref>-auth-token` (access_token + refresh_token + user);
+  `autoRefreshToken: true` rinnova l'access token (durata 3600 s)
+  prima della scadenza con il refresh token (a lunga durata,
+  configurabile nel progetto); la sessione sopravvive a ricarica e
+  riavvio del browser finché il refresh token è valido. Documentato
+  nel servizio e qui. La scadenza di 3600 s NON è stata attesa live:
+  il rinnovo si verifica via grant `refresh_token` (vedi sotto).
+- UI in `SettingsScreen.tsx` (nessuna nuova prop: login/logout passano
+  dal servizio e lo stato in App si aggiorna da solo via ascolto):
+  sezione "Account Streamix" con modulo di login (email, password con
+  mostra/nascondi, errori di campo e di form, link "Non hai un
+  account? Crea account" → modale del Blocco 4, link "Password
+  dimenticata?" DISABILITATO con nota "Il recupero password arriva
+  con il Blocco 6") quando non c'è sessione; card "Account confermato"
+  + pulsante "Esci dall'account Streamix" + messaggio di avvenuta
+  disconnessione quando c'è sessione. Se l'errore è "email non
+  confermata", compare anche "Reinvia email di conferma" (Blocco 4).
+- `App.tsx`: nuovo effect (solo Web + configurato, una volta) che
+  sottoscrive i cambi di sessione: SIGNED_IN → upsert profilo +
+  `setStreamixUser`; SIGNED_OUT → `setStreamixUser(null)`;
+  TOKEN_REFRESHED / INITIAL_SESSION → riallinea l'utente. L'effect di
+  boot del Blocco 4 (callback → profilo → sessione) è intatto.
+  `LoginModal.tsx` e boot gate IPTV NON toccati.
+- Test Vitest: nuovo file `streamixAuthSignIn.test.ts`, 24 test
+  (validazione, sign-in successo/errori/rete/rate limit, sign-out,
+  listener con eventi simulati, mapping errori). Totale 381/381,
+  tsc pulito, export web OK (bundle con env reale incorporata).
+- Verifica live (driver CDP `~/workspace/fase4-b5/cdp-b5.mjs`,
+  risultati in `risultati-live.json`, run 3, 2026-12-10 ~18:10 CET):
+  **13/13 asserzioni PASS** — sezione Account con modulo di login,
+  validazione (email vuota), errore "Credenziali non valide." con
+  utente inesistente e nessuna sessione in localStorage, zero errori
+  console, zero richieste fallite impreviste. Nota di metodo: la
+  navigazione via hash da sola non bastava a fidarsi (la voce
+  "Impostazioni" è anche nella barra: il controllo va fatto sul
+  contenuto "PERSONALIZZAZIONE", con fallback al click sulla voce di
+  menu); il campo email della modale di registrazione e quello del
+  modulo login hanno lo stesso placeholder: il driver usa l'ultimo
+  input nel DOM per la modale.
+- PENDENTE — utente non confermato in UI: il singolo tentativo di
+  signup in UI ha preso 429 (rate limiter email ancora scarico, come
+  al Blocco 4); già provato al Blocco 4 via API (400
+  `email_not_confirmed`) e in unit (`needsConfirmation`). Nessun
+  utente creato da questo tentativo, nessun gettone ulteriore speso.
+- Verifica live completata (driver CDP `~/workspace/fase4-b5/cdp-b5.mjs`,
+  risultati in `risultati-live.json`, run 4, 2026-12-10 ~18:09 CET):
+  **23/23 asserzioni PASS** — oltre alle 13 della run 3: utente di prova
+  confermato creato da dashboard (Auto Confirm, email fittizia
+  `fase4-b5-test-1@gmail.com`): login → "Account confermato" + email
+  visibile, sessione persistita in localStorage (access + refresh
+  token); persistenza dopo reload senza nuovo login (token ancora
+  presente); refresh token via API grant → nuovo access token (HTTP
+  200); logout → messaggio "Sei uscito", modulo di login di nuovo
+  visibile, nessuna sessione in localStorage, login IPTV ancora
+  funzionante; zero errori console, zero richieste fallite impreviste
+  (429 e 400 attesi esclusi).
+- PENDENTE — utente non confermato in UI: il singolo tentativo di
+  signup in UI ha preso 429 (rate limiter email ancora scarico, come
+  al Blocco 4); già provato al Blocco 4 via API (400
+  `email_not_confirmed`) e in unit (`needsConfirmation`). Nessun
+  utente creato da questo tentativo, nessun gettone ulteriore speso.
+- Pulizia: utente di prova `fase4-b5-test-1@gmail.com` eliminato via
+  dashboard dopo la verifica; controllo SQL `count(*) ... like
+  'fase4-b5-test-%'` = 0 alle 18:10 CET. Nessun altro utente toccato.
+- Stato: Blocco 5 IMPLEMENTATO e verificato (test 381/381, tsc pulito,
+  export web OK, live 23/23). Resta solo il check UI dell'utente non
+  confermato (serve ricarica del rate limiter).
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento

@@ -32,6 +32,7 @@ import { getSupabaseClient, isSupabaseConfigured } from './src/services/supabase
 import {
   ensureStreamixProfile,
   handleStreamixAuthCallback,
+  subscribeStreamixAuthChanges,
   type StreamixSessionUser,
 } from './src/services/streamixAuth';
 import { loadFullLiveCatalog } from './src/services/liveCatalog';
@@ -237,6 +238,41 @@ function App() {
         console.warn('Streamix auth callback non riuscito:', e);
       }
     })();
+  }, [booted]);
+
+  // Account Streamix (Fase 4, Blocco 5): ascolto dei cambi di sessione
+  // (login da Impostazioni, logout, refresh del token) così che
+  // `streamixUser` si aggiorni ovunque senza ricaricare. Solo Web e
+  // solo con Supabase configurato; in guest non succede niente. A
+  // SIGNED_IN la riga in `profiles` viene creata/aggiornata (upsert
+  // idempotente, come nell'effect di boot); a SIGNED_OUT si torna in
+  // guest; a TOKEN_REFRESHED/INITIAL_SESSION si riallinea l'utente.
+  const streamixListenerRegistered = useRef(false);
+  useEffect(() => {
+    if (!booted || streamixListenerRegistered.current) return;
+    streamixListenerRegistered.current = true;
+    if (Platform.OS !== 'web' || !isSupabaseConfigured()) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    const unsubscribe = subscribeStreamixAuthChanges(client, (event, user) => {
+      if (event === 'SIGNED_IN' && user) {
+        void (async () => {
+          await ensureStreamixProfile(client, user);
+          setStreamixUser(user);
+        })();
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        setStreamixUser(null);
+        return;
+      }
+      if ((event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && user) {
+        setStreamixUser(user);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
   }, [booted]);
 
   const initApp = async () => {

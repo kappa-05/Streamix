@@ -1,4 +1,5 @@
-// Registrazione Streamix + conferma email (Fase 4, Blocco 4).
+// Registrazione Streamix + conferma email (Fase 4, Blocco 4),
+// login/logout + sessione persistente (Fase 4, Blocco 5).
 //
 // L'account Streamix è OPZIONALE e SEPARATO dal login IPTV (che resta
 // in `LoginModal.tsx` con il suo boot gate): senza account Streamix
@@ -19,6 +20,23 @@
 //      riga in `profiles` (id = auth.uid(), RLS owner-only, Blocco 3).
 //      Il nome visualizzato viaggia nei metadati utente (`user_metadata`)
 //      alla registrazione, così sopravvive alla conferma email.
+//   4. (Blocco 5) `signInStreamix` accede con email + password
+//      (password grant); `signOutStreamix` chiude solo la sessione
+//      Streamix; `subscribeStreamixAuthChanges` notifica login, logout
+//      e refresh del token così che l'app aggiorni `streamixUser`
+//      ovunque senza ricaricare.
+//
+// Persistenza della sessione (supabase-js, default sul Web):
+// `persistSession: true` salva la sessione in `localStorage`, chiave
+// `sb-<project-ref>-auth-token` (access_token + refresh_token + user);
+// `autoRefreshToken: true` rinnova l'access token (durata 3600 s)
+// prima della scadenza usando il refresh token, senza intervento
+// dell'utente; finché il refresh token è valido la sessione sopravvive
+// a ricarica e riavvio del browser. Il refresh token è a lunga durata
+// (configurabile nel progetto). `detectSessionInUrl: true` rileva la
+// sessione dal callback di conferma. Niente di tutto questo tocca i
+// dati IPTV locali (account, preferiti, cronologia): il logout Streamix
+// cancella solo la sessione Streamix.
 // La password resta solo in Supabase Auth: MAI in tabelle, MAI in sync,
 // MAI nei log. La chiave `service_role` non serve e non compare qui.
 //
@@ -32,7 +50,7 @@
 // che chiamano Supabase accettano il client come parametro e nei test
 // ricevono un mock (nessun accesso reale nei test unit).
 
-import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+import type { AuthChangeEvent, Session, SupabaseClient, User } from '@supabase/supabase-js';
 import { getSupabaseClient } from './supabaseClient';
 
 /** Lunghezza minima della password scelta per Streamix. */
@@ -254,6 +272,158 @@ export const resendStreamixConfirmation = async (
   } catch (e) {
     return { ok: false, error: mapAuthError(e) };
   }
+};
+
+/** true quando un errore indica un account esistente ma non confermato. */
+const isEmailNotConfirmedError = (error: unknown): boolean => {
+  const raw =
+    (typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message: unknown }).message)
+      : '') || (error instanceof Error ? error.message : '') || String(error || '');
+  return /email not confirmed|email not verified/i.test(raw);
+};
+
+// ---------------------------------------------------------------------------
+// Login / logout Streamix + sessione persistente (Fase 4, Blocco 5).
+// ---------------------------------------------------------------------------
+
+export interface SignInInput {
+  email: string;
+  password: string;
+}
+
+export interface SignInFieldErrors {
+  email?: string;
+  password?: string;
+}
+
+export interface SignInValidation {
+  valid: boolean;
+  errors: SignInFieldErrors;
+}
+
+/**
+ * Valida i campi di login lato client (funzione pura). La password qui
+ * non ha un minimo di lunghezza: un account esistente potrebbe averla
+ * più corta dei futuri 8 caratteri (la regola dei Blocco 4 vale per le
+ * NUOVE registrazioni) e il controllo vero lo fa Supabase.
+ */
+export const validateSignInInput = (input: SignInInput): SignInValidation => {
+  const errors: SignInFieldErrors = {};
+  const email = (input.email || '').trim();
+  const password = input.password || '';
+
+  if (!email) {
+    errors.email = "Inserisci l'indirizzo email.";
+  } else if (!EMAIL_RE.test(email)) {
+    errors.email = "L'indirizzo email non è valido.";
+  }
+  if (!password) {
+    errors.password = 'Inserisci la password.';
+  }
+
+  return { valid: Object.keys(errors).length === 0, errors };
+};
+
+export interface SignInResult {
+  ok: boolean;
+  user?: StreamixSessionUser;
+  /** true quando l'account esiste ma l'email non è ancora confermata. */
+  needsConfirmation?: boolean;
+  /** Messaggio italiano quando ok è false. */
+  error?: string;
+}
+
+/**
+ * Accede con email + password (password grant di Supabase Auth).
+ * Con la conferma email attiva, un account non confermato viene
+ * rifiutato con `needsConfirmation: true` e il messaggio invita a
+ * controllare la posta (la verifica live del Blocco 4 lo ha provato
+ * via API: 400 `email_not_confirmed`). In caso di successo la
+ * sessione viene persistita da supabase-js (vedi nota in testa al
+ * file) e l'ascolto di `subscribeStreamixAuthChanges` notifica
+ * l'app con l'evento SIGNED_IN.
+ */
+export const signInStreamix = async (
+  client: SupabaseClient | null,
+  input: SignInInput,
+): Promise<SignInResult> => {
+  if (!client) {
+    return { ok: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const validation = validateSignInInput(input);
+  if (!validation.valid) {
+    const first = validation.errors.email || validation.errors.password;
+    return { ok: false, error: first || 'Controlla i campi e riprova.' };
+  }
+
+  const email = input.email.trim();
+  try {
+    const { data, error } = await client.auth.signInWithPassword({ email, password: input.password });
+    if (error) {
+      return { ok: false, needsConfirmation: isEmailNotConfirmedError(error), error: mapAuthError(error) };
+    }
+    if (!data.user) {
+      return { ok: false, error: 'Si è verificato un errore. Riprova.' };
+    }
+    return { ok: true, user: sessionUserFromSupabaseUser(data.user) };
+  } catch (e) {
+    return { ok: false, needsConfirmation: isEmailNotConfirmedError(e), error: mapAuthError(e) };
+  }
+};
+
+/**
+ * Chiude la sessione Streamix (e SOLO quella): account IPTV,
+ * preferiti e cronologia locali restano intatti, e l'app torna in
+ * guest. Se non c'è sessione (errore "session missing") il logout è
+ * già avvenuto: viene trattato come successo, non come errore.
+ */
+export const signOutStreamix = async (
+  client: SupabaseClient | null,
+): Promise<{ ok: boolean; error?: string }> => {
+  if (!client) return { ok: true };
+  try {
+    const { error } = await client.auth.signOut();
+    if (!error) return { ok: true };
+    const raw = String(error.message || '').toLowerCase();
+    if (raw.includes('session missing') || raw.includes('no session') || raw.includes('auth session missing')) {
+      return { ok: true };
+    }
+    return { ok: false, error: mapAuthError(error) };
+  } catch (e) {
+    return { ok: false, error: mapAuthError(e) };
+  }
+};
+
+/** Firma del callback di cambio sessione (login, logout, refresh). */
+export type StreamixAuthChangeHandler = (
+  event: AuthChangeEvent,
+  user: StreamixSessionUser | null,
+) => void;
+
+/**
+ * Ascolta i cambi di sessione Auth (SIGNED_IN, SIGNED_OUT,
+ * TOKEN_REFRESHED, INITIAL_SESSION) e li traduce in
+ * `StreamixSessionUser | null`. Restituisce la funzione per
+ * disiscriversi. L'app la usa per aggiornare `streamixUser` ovunque
+ * senza ricaricare (login da Impostazioni, logout, refresh del
+ * token). Con client null restituisce una disiscrizione vuota.
+ */
+export const subscribeStreamixAuthChanges = (
+  client: SupabaseClient | null,
+  onChange: StreamixAuthChangeHandler,
+): (() => void) => {
+  if (!client) return () => {};
+  const { data } = client.auth.onAuthStateChange((_event, session) => {
+    onChange(_event, session?.user ? sessionUserFromSupabaseUser(session.user) : null);
+  });
+  return () => {
+    try {
+      data.subscription.unsubscribe();
+    } catch {
+      // Disiscrizione già avvenuta: non deve mai bloccare l'app.
+    }
+  };
 };
 
 /** Legge la sessione corrente (null se guest o sessione scaduta). */
