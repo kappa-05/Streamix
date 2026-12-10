@@ -23,23 +23,25 @@ Tabella dall'analisi gap:
 
 | Attività | Stato |
 |---|---|
-| Registrazione utenti | ❌ Assente |
-| Login (Streamix) | ❌ Assente |
-| Logout (Streamix) | ❌ Assente |
-| Conferma email | ❌ Assente |
-| Recupero password | ❌ Assente |
-| Gestione sessioni | ❌ Assente |
-| Profili utente | ❌ Assente |
-| Sincronizzazione tra dispositivi | ❌ Assente |
-| Dati utente | ⚠️ Parziale (solo in locale: preferiti, cronologia, impostazioni) |
-| Sicurezza | ⚠️ Parziale (confine documentato, non implementato) |
-| Policy RLS | ❌ Assente |
-| Gestione errori (auth) | ❌ Assente |
-| Client Supabase | ❌ Assente (nessuna dipendenza) |
+| Registrazione utenti | ✅ Completa (Blocco 4) |
+| Login (Streamix) | ✅ Completa (Blocco 5) |
+| Logout (Streamix) | ✅ Completa (Blocco 5) |
+| Conferma email | ✅ Completa (Blocco 4; click in casella reale non provato — limite) |
+| Recupero password | ✅ Completa (Blocco 6; click in casella reale non provato — limite) |
+| Gestione sessioni | ✅ Completa (Blocco 5: persistente + refresh) |
+| Profili utente | ✅ Completa (Blocco 7) |
+| Sincronizzazione tra dispositivi | ✅ Completa (Blocco 8) |
+| Dati utente | ✅ Completa (solo consentiti, sanitizzati — Blocchi 2, 8) |
+| Sicurezza | ✅ Completa (documentata in `docs/SECURITY_FASE4.md`) |
+| Policy RLS | ✅ Completa (Blocco 3: 12 policy owner-only) |
+| Gestione errori (auth) | ✅ Completa (Blocco 9) |
+| Client Supabase | ✅ Completa (Blocco 1) |
 
-Verdetto: **0 attività complete su 12.** La Fase 4 parte da zero sul piano
-funzionale; esiste solo il confine documentato (cosa NON deve andare in
-cloud) e il modello dati locale (preferiti/cronologia con `updatedAt`).
+Verdetto (chiusura Blocco 10, 2026-12-10): **13 attività complete su 13.**
+Progetto Supabase creato da Giuseppe il 2026-12-10 (ref
+`pzfvqrydlfthquqqbbts`, `https://pzfvqrydlfthquqqbbts.supabase.co`):
+la sezione "Stato del progetto Supabase: NON ESISTE" qui sotto è il
+quadro dell'analisi gap del 2026-12-09, superata dai Blocchi 3-10.
 
 ## Stato del progetto Supabase: NON ESISTE (per quanto visibile)
 
@@ -952,7 +954,7 @@ verificare con la run live se Supabase accetta la signup con quel
   eliminato via dashboard dopo la verifica; controllo SQL `count(*)
   ... like 'fase4-b8-test-%'` = 0 alle 20:13 CET.
 
-## Blocco 9 — Errori e stati auth (2026-12-10, in corso)
+## Blocco 9 — Errori e stati auth (2026-12-10, verificato)
 
 Audit dei percorsi di errore/stato dell'account Streamix (Blocchi
 4-8), fatto leggendo il codice esistente prima di correggere:
@@ -1092,8 +1094,102 @@ casella reale di Giuseppe (decisione sua, in sospeso dal Blocco
 4); SIGNED_OUT a sessione attiva coperto in unit tramite flag
 volontario, non live.
 
+## Blocco 10 — Chiusura Fase 4 (2026-12-10, verificato)
+
+- Verifica FINALE rifatta da zero (come la chiusura della Fase 3):
+  test frontend **523/523** (27 file), test backend **58/58**
+  (`python3 -m unittest discover -s services/backend/tests`; la riga
+  `[Worker Error] start failed` in output è rumore atteso del test
+  `test_hls_concurrency.py:172`, che inietta `OSError('start failed')`
+  per verificare la gestione dell'errore), `npx tsc --noEmit` pulito,
+  Expo Web export OK (bundle con env reale incorporata, verificato con
+  grep del ref progetto).
+- Documentazione di sicurezza: nuovo `docs/SECURITY_FASE4.md` (cosa
+  NON va mai sul cloud, schema+RLS, chiavi, account opzionale, resti
+  aperti). Ogni affermazione verificata contro codice/schema reale
+  (12 policy contate nella migration, `isSyncSafePayload` applicato
+  prima dell'upload in `syncService.ts:829`, `git grep` per
+  `service_role` e chiavi reali: solo commenti/divieti, funzione
+  Edge lato server e valori fittizi nei test).
+- Verifica live finale (driver CDP `~/workspace/fase4-b10/cdp-b10.mjs`,
+  risultati in `risultati-live.json`): **Parte 1 15/15 PASS** — boot
+  gate (modale login IPTV per prima), login Xtream, cataloghi,
+  riproduzione episodio oltre 5 s, preferito locale, NESSUNA chiamata
+  Supabase da guest, NESSUNO stato sync, sezione Account con modulo
+  login, nessun messaggio tecnico, zero errori console, zero richieste
+  fallite. **Parte 2 12/12 PASS** (run 2, 2026-12-10 ~21:01 CET,
+  utente confermato creato da dashboard) — login Streamix, sezione
+  Account completa (email, modifica nome, cambio password, elimina
+  account, stato sync), preferito in cloud dopo login (1 riga via
+  PostgREST), logout con preferiti locali intatti e modulo login di
+  nuovo visibile. **Totale live Blocco 10: 27/27.** Nota: la run 1
+  dava 26/27 per un artefatto del driver (la baseline delle chiamate
+  Supabase veniva presa PRIMA del logout, che da solo fa 2 chiamate
+  OPTIONS + POST /auth/v1/logout — stessa lezione del Blocco 8);
+  corretto prendendo la baseline dopo il logout completato e
+  registrando le richieste: dopo il logout 0 nuove chiamate (12 → 12),
+  le ultime 3 sono upsert favorites pre-logout + OPTIONS/POST logout.
+  Pulizia: utente di prova `fase4-b10-test-1@gmail.com` eliminato via
+  dashboard dopo la verifica; controllo SQL `count(*) ... like
+  'fase4-b10-test-%'` = 0 alle 21:02 CET. Nessun altro utente
+  toccato.
+- Pulizie: file temporaneo `apps/frontend/.env` RIMOSSO (era gitignored,
+  serviva solo per gli export di verifica; nessun test ne dipende —
+  i test impostano `process.env` da sé; suite rieseguita dopo la
+  rimozione: 523/523, tsc pulito). `.env.example` confermato con
+  valori Supabase vuoti. Grep segreti su file tracciati: nessun JWT
+  reale, nessuna password, nessun `.env` tracciato.
+
 ## Chiusura della Fase 4
 
-_(da compilare al Blocco 10: verifica finale, criterio di completamento
-— account testati, sincronizzazione verificata, sicurezza documentata —
-limiti noti e fuori ambito.)_
+**Stato dei 10 blocchi (tutti su `main` tranne il Blocco 10, in
+chiusura):** 1 client+guardia guest, 2 modello sync, 3 schema+RLS
+(applicato e verificato 24/24), 4 registrazione+conferma email,
+5 login/logout+persistenza, 6 recupero/cambio password, 7 profilo+
+eliminazione, 8 sync preferiti+cronologia (50/50 live dopo diagnosi
+e fix di 2 bug reali), 9 errori/stati auth, 10 chiusura (questo
+blocco).
+
+**Criterio di completamento (gap 2026-12-09) — verificato voce per
+voce:**
+- Account testati: registrazione, login, logout, conferma,
+  recupero/cambio password, profilo, eliminazione dati cloud —
+  verificati live ai Blocchi 4-9 (totale ~260 asserzioni live) e
+  rifatti in fumo al Blocco 10. Resta non provato solo il click sui
+  link email in casella reale (serve casella vera di Giuseppe).
+- Sincronizzazione verificata: upload/download, merge
+  last-write-wins, cancellazioni propagate, offline con retry, due
+  dispositivi (Blocco 8, 50/50).
+- Sicurezza documentata: `docs/SECURITY_FASE4.md` (vedi sopra).
+
+**Numeri finali:** test frontend 523/523 (27 file, +249 dalla
+chiusura della Fase 3), test backend 58/58, tsc pulito, export web
+OK, fumo live Parte 1 15/15 + Parte 2 12/12 (totale Blocco 10:
+27/27).
+
+**Limiti noti (non nascosti):**
+- Click sui link di conferma/recupero in casella reale mai provato;
+  redirect di test non in allowlist; redirect di produzione TBD
+  (Fase 7).
+- Rate limiter email (piano free, ~1/ora): reinvio, duplicato e
+  password debole da riprovare dopo ricarica, solo con casella reale.
+- Edge Function `delete-account` pronta ma NON distribuita: la
+  cancellazione completa del record auth richiede il deploy (o la
+  dashboard).
+- Avviso Supabase bounce (2026-12-10): mai più email di test a
+  indirizzi fittizi; SMTP personalizzato da decidere (Fase 7).
+- Sync per-utente e last-write-wins: proposte implementate, non
+  decisioni esplicite di Giuseppe. Tombstone 30 giorni; cancellazione
+  da ospite non propagata.
+- Password IPTV in chiaro in locale: decisione aperta dalla Fase 2,
+  fuori ambito Fase 4.
+
+**Decisioni aperte (per Giuseppe, nessuna risposta inventata):**
+SMTP personalizzato, deploy Edge Function `delete-account`, casella
+reale per i test email, redirect di produzione, sync per-utente vs
+per-provider, conflitti last-write-wins vs scelta utente, piano
+Supabase.
+
+**Fuori ambito (resta per le fasi successive):** player nativo,
+motore Rust (Fase 5), collaudo multipiattaforma (Fase 6), release e
+deploy (Fase 7, solo con approvazione di Giuseppe).
