@@ -1,6 +1,7 @@
 // Registrazione Streamix + conferma email (Fase 4, Blocco 4),
 // login/logout + sessione persistente (Fase 4, Blocco 5),
-// recupero password + cambio password (Fase 4, Blocco 6).
+// recupero password + cambio password (Fase 4, Blocco 6),
+// profilo + eliminazione account (Fase 4, Blocco 7).
 //
 // L'account Streamix è OPZIONALE e SEPARATO dal login IPTV (che resta
 // in `LoginModal.tsx` con il suo boot gate): senza account Streamix
@@ -676,6 +677,176 @@ export const ensureStreamixProfile = async (
   } catch (e) {
     return { ok: false, error: mapAuthError(e) };
   }
+};
+
+/**
+ * Valida il nome visualizzato (funzione pura): facoltativo (stringa
+ * vuota = nessun nome, la card mostra l'email), max 60 caratteri come
+ * alla registrazione (Blocco 4). Gli spazi ai bordi non contano.
+ */
+export const validateDisplayName = (displayName: string): { valid: boolean; error?: string } => {
+  const name = (displayName || '').trim();
+  if (name.length > MAX_DISPLAY_NAME_LENGTH) {
+    return { valid: false, error: `Il nome può avere al massimo ${MAX_DISPLAY_NAME_LENGTH} caratteri.` };
+  }
+  return { valid: true };
+};
+
+export interface UpdateProfileResult {
+  ok: boolean;
+  /** Utente aggiornato (metadati nuovi), anche se l'upsert del profilo cloud è fallito. */
+  user?: StreamixSessionUser;
+  /** Messaggio italiano quando ok è false. */
+  error?: string;
+}
+
+/**
+ * Aggiorna il nome visualizzato del profilo (Blocco 7): lo scrive in
+ * `user_metadata` (`auth.updateUser`, così la sessione e l'ascolto
+ * `USER_UPDATED` lo vedono subito) E nella riga `profiles` (upsert,
+ * così resta coerente dopo il reload). Il nome vuoto cancella il nome
+ * (metadati e riga a null, la card mostra l'email).
+ *
+ * Se l'upsert in `profiles` fallisce dopo che i metadati sono già
+ * aggiornati, l'esito è comunque errore ma con `user` valorizzato: la
+ * riga verrà riallineata al prossimo accesso da `ensureStreamixProfile`
+ * (che copia il nome dai metadati), quindi non serve un recupero
+ * manuale.
+ */
+export const updateStreamixProfile = async (
+  client: SupabaseClient | null,
+  displayName: string,
+): Promise<UpdateProfileResult> => {
+  if (!client) {
+    return { ok: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const validation = validateDisplayName(displayName);
+  if (!validation.valid) {
+    return { ok: false, error: validation.error || 'Controlla il nome e riprova.' };
+  }
+  const sessionUser = await getStreamixSessionUser(client);
+  if (!sessionUser) {
+    return { ok: false, error: 'Devi essere loggato per modificare il profilo.' };
+  }
+  const name = (displayName || '').trim();
+  try {
+    const { data, error } = await client.auth.updateUser({ data: { display_name: name || null } });
+    if (error) return { ok: false, error: mapAuthError(error) };
+    const updatedUser = data.user
+      ? sessionUserFromSupabaseUser(data.user)
+      : { ...sessionUser, ...(name ? { displayName: name } : { displayName: undefined }) };
+    const { error: profileError } = await client
+      .from('profiles')
+      .upsert(
+        {
+          id: sessionUser.id,
+          display_name: name || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      );
+    if (profileError) {
+      return {
+        ok: false,
+        user: updatedUser,
+        error: 'Nome aggiornato nell’account ma non nel profilo cloud. Verrà sincronizzato al prossimo accesso.',
+      };
+    }
+    return { ok: true, user: updatedUser };
+  } catch (e) {
+    return { ok: false, error: mapAuthError(e) };
+  }
+};
+
+/** Tabelle cloud con dati dell'utente, nell'ordine di cancellazione. */
+export type CloudDataTable = 'favorites' | 'watch_history' | 'profiles';
+
+/** Etichette italiane delle tabelle, per i messaggi di errore. */
+const CLOUD_DATA_TABLE_LABELS: Record<CloudDataTable, string> = {
+  favorites: 'preferiti',
+  watch_history: 'cronologia',
+  profiles: 'profilo',
+};
+
+export interface DeleteAccountResult {
+  ok: boolean;
+  /** Tabelle svuotate finora (in caso di errore parziale, quelle già fatte). */
+  deletedTables: CloudDataTable[];
+  /** true solo se la sessione è stata chiusa dopo la cancellazione. */
+  signedOut: boolean;
+  /** Tabella la cui cancellazione è fallita, se ce n'è una. */
+  failedTable?: CloudDataTable;
+  /** Messaggio italiano quando ok è false. */
+  error?: string;
+}
+
+/**
+ * Elimina i dati cloud dell'utente (Blocco 7) e chiude la sessione.
+ * Cancella, in ordine, le righe dell'utente in `favorites`,
+ * `watch_history` e `profiles` (RLS owner-only, Blocco 3: solo le
+ * proprie righe), poi fa signOut. Se la cancellazione di una tabella
+ * fallisce, l'operazione SI FERMA e non finge di aver cancellato
+ * tutto: l'esito riporta le tabelle già svuotate e quella fallita, e
+ * la sessione resta attiva così l'utente può riprovare. Se il signOut
+ * fallisce dopo che i dati sono stati eliminati, l'esito è errore con
+ * `deletedTables` completo e `signedOut: false`: i dati sono via, ma
+ * l'utente deve uscire manualmente.
+ *
+ * ATTENZIONE — cosa NON cancella: il record `auth.users` (l'account di
+ * accesso). Il client supabase-js non può cancellarlo: serve la Admin
+ * API con `service_role`, che non deve MAI stare nel frontend. La
+ * cancellazione completa richiede la Edge Function
+ * `supabase/functions/delete-account` (pronta ma NON distribuita, vedi
+ * il file) oppure la cancellazione manuale dalla dashboard. Senza di
+ * essa l'utente potrà rientrare con le stesse credenziali, ma troverà
+ * un profilo vuoto (una nuova riga `profiles` viene creata al login).
+ * I dati IPTV locali (account, preferiti e cronologia su questo
+ * dispositivo) NON vengono toccati: restano come sono.
+ */
+export const deleteStreamixAccount = async (
+  client: SupabaseClient | null,
+): Promise<DeleteAccountResult> => {
+  if (!client) {
+    return { ok: false, deletedTables: [], signedOut: false, error: 'Account Streamix non disponibile su questo dispositivo.' };
+  }
+  const sessionUser = await getStreamixSessionUser(client);
+  if (!sessionUser) {
+    return { ok: false, deletedTables: [], signedOut: false, error: 'Devi essere loggato per eliminare l’account.' };
+  }
+  const tables: { table: CloudDataTable; column: string }[] = [
+    { table: 'favorites', column: 'user_id' },
+    { table: 'watch_history', column: 'user_id' },
+    { table: 'profiles', column: 'id' },
+  ];
+  const deletedTables: CloudDataTable[] = [];
+  try {
+    for (const { table, column } of tables) {
+      const { error } = await client.from(table).delete().eq(column, sessionUser.id);
+      if (error) {
+        const already = deletedTables.length > 0 ? ' I dati già eliminati in questa operazione restano eliminati.' : '';
+        return {
+          ok: false,
+          deletedTables,
+          signedOut: false,
+          failedTable: table,
+          error: `Eliminazione interrotta (${CLOUD_DATA_TABLE_LABELS[table]}): ${mapAuthError(error)}${already}`,
+        };
+      }
+      deletedTables.push(table);
+    }
+  } catch (e) {
+    return { ok: false, deletedTables, signedOut: false, error: mapAuthError(e) };
+  }
+  const signOutResult = await signOutStreamix(client);
+  if (!signOutResult.ok) {
+    return {
+      ok: false,
+      deletedTables,
+      signedOut: false,
+      error: `Dati eliminati, ma la disconnessione non è riuscita: ${signOutResult.error || 'riprova a uscire.'}`,
+    };
+  }
+  return { ok: true, deletedTables, signedOut: true };
 };
 
 /** Esito del parsing di un URL di callback Auth (funzione pura). */

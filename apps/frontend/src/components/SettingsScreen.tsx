@@ -12,10 +12,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { Account } from '../types';
 import {
+  deleteStreamixAccount,
   getStreamixClient,
   resendStreamixConfirmation,
   signInStreamix,
   signOutStreamix,
+  updateStreamixProfile,
+  validateDisplayName,
   validateSignInInput,
 } from '../services/streamixAuth';
 import { StreamixPasswordResetModal } from './StreamixPasswordResetModal';
@@ -88,6 +91,71 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [resendError, setResendError] = useState<string | null>(null);
   const [resetModalVisible, setResetModalVisible] = useState(false);
   const [changePasswordVisible, setChangePasswordVisible] = useState(false);
+  // Profilo + eliminazione (Fase 4, Blocco 7): il nome visualizzato
+  // si modifica in linea nella card (il nuovo nome arriva in App via
+  // evento USER_UPDATED, quindi la card si aggiorna da sola);
+  // "Elimina account" chiede una doppia conferma (pulsante, poi
+  // pannello con checkbox di consapevolezza) e cancella i dati cloud
+  // via RLS prima di chiudere la sessione. I dati IPTV locali non
+  // vengono toccati in nessuno dei due casi.
+  const [nameEditing, setNameEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameSaved, setNameSaved] = useState(false);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [deleteUnderstood, setDeleteUnderstood] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleSaveDisplayName = async () => {
+    const validation = validateDisplayName(nameDraft);
+    if (!validation.valid) {
+      setNameError(validation.error || 'Controlla il nome e riprova.');
+      return;
+    }
+    setNameSaving(true);
+    setNameError(null);
+    setNameSaved(false);
+    try {
+      const client = getStreamixClient();
+      const result = await updateStreamixProfile(client, nameDraft);
+      if (!result.ok) {
+        setNameError(result.error || 'Si è verificato un errore. Riprova.');
+        return;
+      }
+      // Nome salvato: l'ascolto USER_UPDATED in App aggiorna
+      // `streamixUser` e la card mostra il nuovo nome senza ricaricare.
+      setNameEditing(false);
+      setNameSaved(true);
+    } finally {
+      setNameSaving(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleteLoading(true);
+    setDeleteError(null);
+    try {
+      const client = getStreamixClient();
+      const result = await deleteStreamixAccount(client);
+      if (!result.ok) {
+        setDeleteError(result.error || 'Si è verificato un errore. Riprova.');
+        return;
+      }
+      // Dati cloud eliminati e sessione chiusa: l'ascolto SIGNED_OUT
+      // in App azzera `streamixUser` e la sezione torna al modulo di
+      // login, con il messaggio di conferma. Il record dell'account
+      // di accesso resta (serve la funzione server o la dashboard per
+      // cancellarlo): lo dice il pannello di conferma, non lo si
+      // nasconde.
+      setDeleteConfirmVisible(false);
+      setDeleteUnderstood(false);
+      setSignedOutInfo('Account Streamix eliminato: nome, preferiti e cronologia sincronizzati sono stati rimossi dal cloud e l’accesso è stato chiuso.');
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
 
   const handleSignIn = async () => {
     const validation = validateSignInInput({ email: loginEmail, password: loginPassword });
@@ -249,6 +317,78 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <Text style={styles.errorBoxText}>{logoutError}</Text>
               </View>
             )}
+            {nameSaved && (
+              <View style={styles.infoBox}>
+                <Ionicons name="checkmark-circle-outline" size={16} color={colors.accentGreen} />
+                <Text style={styles.infoBoxText}>Nome aggiornato.</Text>
+              </View>
+            )}
+            {nameError && (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
+                <Text style={styles.errorBoxText}>{nameError}</Text>
+              </View>
+            )}
+            {nameEditing ? (
+              <>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Nome visualizzato</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="es. Giuseppe"
+                    placeholderTextColor={colors.textMuted}
+                    value={nameDraft}
+                    onChangeText={(v) => {
+                      setNameDraft(v);
+                      if (nameError) setNameError(null);
+                    }}
+                    maxLength={60}
+                    autoCapitalize="words"
+                  />
+                  <Text style={styles.helper}>Facoltativo, massimo 60 caratteri. Se lo lasci vuoto, verrà mostrata l’email.</Text>
+                </View>
+                <View style={styles.inlineButtons}>
+                  <TouchableOpacity
+                    style={[styles.submitBtn, styles.inlineButton, nameSaving && styles.submitBtnDisabled]}
+                    onPress={() => void handleSaveDisplayName()}
+                    disabled={nameSaving}
+                    activeOpacity={0.75}
+                  >
+                    {nameSaving ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.submitBtnText}>Salva nome</Text>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, styles.inlineButton]}
+                    onPress={() => {
+                      setNameEditing(false);
+                      setNameError(null);
+                    }}
+                    disabled={nameSaving}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.secondaryBtnText}>Annulla</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            ) : (
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => {
+                  setNameDraft(streamixUser.displayName ?? '');
+                  setNameSaved(false);
+                  setNameError(null);
+                  setNameEditing(true);
+                }}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="pencil-outline" size={18} color={colors.textPrimary} />
+                <Text style={styles.actionText}>Modifica nome visualizzato</Text>
+                <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               style={styles.actionButton}
               onPress={() => setChangePasswordVisible(true)}
@@ -272,6 +412,73 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <Text style={[styles.actionText, { color: colors.accentRed }]}>Esci dall'account Streamix</Text>
               <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
             </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.actionButton}
+              onPress={() => {
+                setDeleteConfirmVisible(!deleteConfirmVisible);
+                setDeleteError(null);
+              }}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="trash-outline" size={18} color={colors.accentRed} />
+              <Text style={[styles.actionText, { color: colors.accentRed }]}>Elimina account</Text>
+              <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+            </TouchableOpacity>
+            {deleteConfirmVisible && (
+              <View style={styles.deletePanel}>
+                <Text style={styles.deleteTitle}>Eliminare l’account Streamix?</Text>
+                <Text style={styles.deleteText}>
+                  Verranno eliminati definitivamente dal cloud il nome, i preferiti e la cronologia sincronizzati. L’account IPTV, i preferiti e la cronologia su questo dispositivo non vengono toccati.
+                </Text>
+                <Text style={styles.deleteText}>
+                  L’account di accesso resterà attivo finché non verrà cancellato dalla dashboard: la cancellazione completa richiede la funzione server, non ancora attiva. Potrai comunque rientrare con la stessa email, ma troverai un profilo vuoto.
+                </Text>
+                <TouchableOpacity
+                  style={styles.checkRow}
+                  onPress={() => setDeleteUnderstood(!deleteUnderstood)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={deleteUnderstood ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={deleteUnderstood ? colors.accentRed : colors.textMuted}
+                  />
+                  <Text style={styles.checkText}>Ho capito che i miei dati cloud saranno eliminati definitivamente</Text>
+                </TouchableOpacity>
+                {deleteError && (
+                  <View style={styles.errorBox}>
+                    <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
+                    <Text style={styles.errorBoxText}>{deleteError}</Text>
+                  </View>
+                )}
+                <View style={styles.inlineButtons}>
+                  <TouchableOpacity
+                    style={[styles.deleteBtn, styles.inlineButton, (!deleteUnderstood || deleteLoading) && styles.submitBtnDisabled]}
+                    onPress={() => void handleDeleteAccount()}
+                    disabled={!deleteUnderstood || deleteLoading}
+                    activeOpacity={0.75}
+                  >
+                    {deleteLoading ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.submitBtnText}>Elimina definitivamente</Text>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, styles.inlineButton]}
+                    onPress={() => {
+                      setDeleteConfirmVisible(false);
+                      setDeleteUnderstood(false);
+                      setDeleteError(null);
+                    }}
+                    disabled={deleteLoading}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.secondaryBtnText}>Annulla</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
             <Text style={styles.helper}>Uscire chiude solo la sessione Streamix: l'account IPTV, i preferiti e la cronologia su questo dispositivo restano come sono.</Text>
           </>
         ) : (
@@ -453,6 +660,17 @@ const styles = StyleSheet.create({
   submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, height: 40, borderRadius: 6, marginTop: 6 },
   submitBtnDisabled: { opacity: 0.6 },
   submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  // Profilo + eliminazione (Fase 4, Blocco 7).
+  inlineButtons: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  inlineButton: { flex: 1, marginTop: 0 },
+  secondaryBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, height: 40, borderRadius: 6 },
+  secondaryBtnText: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
+  deletePanel: { backgroundColor: 'rgba(220, 38, 38, 0.08)', borderWidth: 1, borderColor: 'rgba(220, 38, 38, 0.3)', borderRadius: 9, padding: 12, marginTop: 7 },
+  deleteTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', marginBottom: 6 },
+  deleteText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, marginBottom: 8 },
+  checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginBottom: 10 },
+  checkText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, flex: 1 },
+  deleteBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accentRed, height: 40, borderRadius: 6 },
   loginLinks: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   linkText: { color: colors.primary, fontSize: 12, fontWeight: '600' },
   linkDisabled: { color: colors.textMuted },

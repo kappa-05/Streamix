@@ -261,6 +261,9 @@ function App() {
   // SIGNED_IN la riga in `profiles` viene creata/aggiornata (upsert
   // idempotente, come nell'effect di boot); a SIGNED_OUT si torna in
   // guest; a TOKEN_REFRESHED/INITIAL_SESSION si riallinea l'utente.
+  // Profilo (Fase 4, Blocco 7): a USER_UPDATED (dopo `updateUser`,
+  // es. cambio del nome visualizzato) si riallinea l'utente così che
+  // la card in Impostazioni mostri il nuovo nome senza ricaricare.
   const streamixListenerRegistered = useRef(false);
   useEffect(() => {
     if (!booted || streamixListenerRegistered.current) return;
@@ -280,7 +283,7 @@ function App() {
         setStreamixUser(null);
         return;
       }
-      if ((event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && user) {
+      if ((event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') && user) {
         setStreamixUser(user);
       }
     });

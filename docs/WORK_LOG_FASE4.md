@@ -704,6 +704,88 @@ verificare con la run live se Supabase accetta la signup con quel
   CET). Resta solo il click sul link in casella reale (serve casella
   vera + decisione di Giuseppe).
 
+## Blocco 7 — Profilo utente + eliminazione account (2026-12-10, verificato; resta la decisione sulla Edge Function)
+
+- Profilo: nuovo `updateStreamixProfile` in `streamixAuth.ts`
+  (validazione pura `validateDisplayName`: facoltativo, max 60 come
+  alla registrazione): scrive il nome in `user_metadata`
+  (`auth.updateUser`) E nella riga `profiles` (upsert), così restano
+  coerenti; il nome vuoto cancella il nome (null in entrambi, la card
+  mostra l'email). Se l'upsert fallisce dopo i metadati, l'esito è
+  errore ma con `user` valorizzato: la riga viene riallineata al
+  prossimo accesso da `ensureStreamixProfile` (che copia dai metadati).
+- UI in `SettingsScreen.tsx`: nella card "Account confermato",
+  "Modifica nome visualizzato" apre il campo in linea con
+  Salva/Annulla, "Nome aggiornato." a conferma, errori in italiano.
+  `App.tsx`: l'ascolto ora gestisce anche `USER_UPDATED` (emesso da
+  `updateUser`), così il nuovo nome si riflette nella card senza
+  ricaricare; `LoginModal.tsx` e boot gate IPTV NON toccati.
+- Eliminazione account — punto delicato: il client supabase-js NON
+  può cancellare il record `auth.users` (serve la Admin API con
+  `service_role`, che non deve MAI stare nel frontend). Nuovo
+  `deleteStreamixAccount`: cancella in ordine le righe dell'utente in
+  `favorites`, `watch_history`, `profiles` (RLS owner-only, Blocco 3)
+  e poi fa signOut. Se una cancellazione fallisce, l'operazione SI
+  FERMA e non finge di aver cancellato tutto (esito con tabelle già
+  svuotate, tabella fallita e sessione ancora attiva per riprovare);
+  se il signOut fallisce dopo le cancellazioni, l'esito è errore con
+  i dati comunque eliminati. UI: "Elimina account" → pannello di
+  doppia conferma con spiegazione e checkbox "Ho capito che i miei
+  dati cloud saranno eliminati definitivamente" ("Elimina
+  definitivamente" disabilitato finché non è spuntata); dopo il
+  successo, messaggio "Account Streamix eliminato" e ritorno al modulo
+  di login. Il pannello dice chiaramente che il record di accesso
+  resta finché non viene cancellato dalla dashboard (la cancellazione
+  completa richiede la funzione server, non ancora attiva) e che
+  rientrando si troverà un profilo vuoto. I dati IPTV locali (account,
+  preferiti e cronologia su questo dispositivo) NON vengono toccati.
+- Edge Function `supabase/functions/delete-account/index.ts` (Deno):
+  verifica il JWT del chiamante (header Authorization, apikey della
+  richiesta per `getUser`) e cancella `auth.users` con la Admin API
+  (`service_role` solo da secret lato server); le righe in
+  profiles/favorites/watch_history vengono rimosse in cascata (FK
+  `on delete cascade`, Blocco 3). PRONTA MA NON DISTRIBUITA: deploy e
+  secret remoti richiedono la decisione di Giuseppe; il client NON la
+  invoca finché non è distribuita. Istruzioni di deploy nel file.
+- Test Vitest: nuovo file `streamixAuthProfile.test.ts`, 19 test
+  (validazione nome, aggiornamento profilo successo/errori/parziale,
+  eliminazione successo/errori parziali per tabella/signOut, client
+  null, senza sessione). Totale 445/445, tsc pulito, export web OK
+  (bundle con env reale, contiene le nuove stringhe).
+- Verifica live Parte 1 (driver CDP `~/workspace/fase4-b7/cdp-b7.mjs`,
+  risultati in `risultati-live.json`, run 2, 2026-12-10 ~19:15 CET):
+  **8/8 asserzioni PASS** — sezione Account visibile, modulo login in
+  guest, NESSUN "Modifica nome"/"Elimina account" senza sessione,
+  zero errori console, zero richieste fallite impreviste. Nota di
+  metodo: la run 1 dava 6/8 (sezione Account assente) perché
+  `apps/frontend/.env` era stato sovrascritto con la config di test
+  di `fase4-b3` (chiavi `SUPABASE_URL`/`SUPABASE_PUBLISHABLE_KEY`,
+  non `EXPO_PUBLIC_*`): l'export non incorporava la config e l'app
+  restava in guest senza sezione Account. Ricreato il `.env` con
+  chiavi `EXPO_PUBLIC_SUPABASE_URL`/`EXPO_PUBLIC_SUPABASE_ANON_KEY`
+  (valori da `fase4-b3/.env`), re-export, run 2 8/8. Il `.env` è
+  gitignored e va rimosso quando non serve più.
+- Verifica live Parte 2 (driver CDP `~/workspace/fase4-b7/cdp-b7.mjs`,
+  risultati in `risultati-live.json`, run 3, 2026-12-10 ~19:17 CET):
+  **36/36 asserzioni PASS** (8 della Parte 1 + 28 nuove) — login utente
+  confermato creato da dashboard (Auto Confirm); modifica nome:
+  "Nome aggiornato.", card con il nuovo nome, riga `profiles`
+  aggiornata via PostgREST (`display_name` = "Utente Prova B7");
+  nome vuoto → riga a null e card con l'email; persistenza dopo
+  reload; seed 2 righe favorites + 1 watch_history via API;
+  eliminazione: pulsante disabilitato senza checkbox, poi "Account
+  Streamix eliminato", modulo login di nuovo visibile, sessione
+  rimossa, conteggi via PostgREST favorites 0, watch_history 0,
+  profiles 0; guest/IPTV invariati; zero errori console, zero
+  richieste fallite impreviste. ZERO email inviate in questo blocco.
+- Pulizia: utente di prova `fase4-b7-test-1@gmail.com` eliminato via
+  dashboard dopo la verifica; controllo SQL `count(*) ... like
+  'fase4-b7-test-%'` = 0 alle 19:18 CET. Nessun altro utente toccato.
+- Stato: Blocco 7 IMPLEMENTATO e verificato (test 445/445, tsc pulito,
+  export web OK, live 36/36). Resta la decisione aperta sulla
+  distribuzione della Edge Function `delete-account` (serve per la
+  cancellazione completa del record auth).
+
 ## Chiusura della Fase 4
 
 _(da compilare al Blocco 10: verifica finale, criterio di completamento
