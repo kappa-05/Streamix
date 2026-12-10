@@ -24,6 +24,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isCompactWidth } from '../theme/breakpoints';
 import {
   getEmailRedirectTo,
   getStreamixClient,
@@ -41,7 +42,7 @@ type ModalStep = 'form' | 'sent';
 
 export const StreamixSignUpModal: React.FC<StreamixSignUpModalProps> = ({ visible, onClose }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 600;
+  const isMobile = isCompactWidth(width); // Fase 6: soglia compatta condivisa (600)
 
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');

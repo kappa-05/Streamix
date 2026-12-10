@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { EPGChannelSchedule, EPGProgram } from '../types';
 
 interface EpgModalProps {
@@ -27,7 +28,9 @@ export const EpgModal: React.FC<EpgModalProps> = ({
   onPlayChannel
 }) => {
   const { width, height } = useWindowDimensions();
-  const isMobile = width < 768;
+  // Fase 6: stessa soglia del layout dell'app (900), non 768: tra 768
+  // e 899 px l'app è già in layout mobile, la modale deve esserlo.
+  const isMobile = isMobileLayoutWidth(width);
 
   if (!visible || !schedule) return null;
 
@@ -196,6 +199,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 18,
+    // Fase 6: la X di chiusura è assoluta in alto a destra (14-44 px
+    // dal bordo): senza questo margine il pulsante "Guarda Ora" ci
+    // finiva sotto (nota cosmetica aperta dalla Fase 2).
+    paddingRight: 56,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     backgroundColor: colors.card

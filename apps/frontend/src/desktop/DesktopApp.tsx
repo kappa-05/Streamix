@@ -9,6 +9,7 @@ import {
   Platform
 } from 'react-native';
 import { colors } from '../theme/colors';
+import { isDesktopLayoutWidth } from '../theme/breakpoints';
 import { NewContentItem } from '../services/NewContentService';
 import type { SyncStatusInfo } from '../services/syncService';
 import type { StreamixSessionNotice } from '../services/streamixAuth';
@@ -227,7 +228,7 @@ export const DesktopApp: React.FC<DesktopAppProps> = ({
       />
 
       {/* Main Content Area */}
-      <View style={[styles.mainContent, { flexDirection: width >= 900 ? 'row' : 'column' }]}>
+      <View style={[styles.mainContent, { flexDirection: isDesktopLayoutWidth(width) ? 'row' : 'column' }]}>
         {activeTab === 'settings' ? (
           <SettingsScreen
             account={account}

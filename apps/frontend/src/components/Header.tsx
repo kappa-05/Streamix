@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity, TextInput, Platform, useWindowDimensions, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { Account, MediaType, NavTab } from '../types';
 
 interface HeaderProps {
@@ -37,7 +38,8 @@ export const Header: React.FC<HeaderProps> = ({
   counts
 }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 768;
+  // Fase 6: stessa soglia del layout dell'app (900), non 768.
+  const isMobile = isMobileLayoutWidth(width);
 
   return (
     <View style={styles.container}>

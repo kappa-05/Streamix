@@ -30,6 +30,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isCompactWidth } from '../theme/breakpoints';
 import {
   getStreamixClient,
   setStreamixRecoveryPassword,
@@ -47,7 +48,7 @@ interface StreamixSetPasswordModalProps {
 
 export const StreamixSetPasswordModal: React.FC<StreamixSetPasswordModalProps> = ({ visible, mode, onClose }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 600;
+  const isMobile = isCompactWidth(width); // Fase 6: soglia compatta condivisa (600)
   const isRecovery = mode === 'recovery';
 
   const [currentPassword, setCurrentPassword] = useState('');

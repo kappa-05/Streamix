@@ -9,6 +9,7 @@ import {
   Platform
 } from 'react-native';
 import { colors } from '../theme/colors';
+import { TABLET_MIN_WIDTH } from '../theme/breakpoints';
 import { NewContentItem } from '../services/NewContentService';
 import type { SyncStatusInfo } from '../services/syncService';
 import type { StreamixSessionNotice } from '../services/streamixAuth';
@@ -124,7 +125,7 @@ export const MobileApp: React.FC<MobileAppProps> = ({
   onSyncNow
 }) => {
   const { width } = useWindowDimensions();
-  const isTablet = width >= 600;
+  const isTablet = width >= TABLET_MIN_WIDTH; // Fase 6: soglia tablet condivisa (600)
 
   const [categorySheetVisible, setCategorySheetVisible] = useState(false);
   const [accountSheetVisible, setAccountSheetVisible] = useState(false);

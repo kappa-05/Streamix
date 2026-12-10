@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isCompactWidth } from '../theme/breakpoints';
 import { PlayingStream, Account, SeriesEpisode } from '../types';
 import { usePlayerCore } from './player/usePlayerCore';
 import { isBehindLive } from '../services/liveEdge';
@@ -60,7 +61,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
   canZap = false
 }) => {
   const { width } = useWindowDimensions();
-  const isCompactLayout = width < 600;
+  const isCompactLayout = isCompactWidth(width); // Fase 6: soglia compatta condivisa (600)
   const [autoNextRemaining, setAutoNextRemaining] = useState<number | null>(null);
   const [autoNextCancelled, setAutoNextCancelled] = useState(false);
   const autoNextTriggeredRef = useRef<string | null>(null);

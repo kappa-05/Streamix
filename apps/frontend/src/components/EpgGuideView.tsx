@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { Account, Category, EPGChannelSchedule, EPGProgram, LiveStream } from '../types';
 
 interface EpgGuideViewProps {
@@ -32,7 +33,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
   onPlayChannel
 }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 768;
+  const isMobile = isMobileLayoutWidth(width); // Fase 6: soglia layout app (900), non 768
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [channelSearch, setChannelSearch] = useState('');

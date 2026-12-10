@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isCompactWidth } from '../theme/breakpoints';
 import { Account } from '../types';
 import { XtreamAPI } from '../services/api';
 import { StorageService } from '../services/storage';
@@ -37,7 +38,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   canClose = true
 }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 600;
+  const isMobile = isCompactWidth(width); // Fase 6: soglia compatta condivisa (600)
 
   // Mode: 'xtream' | 'm3u'
   const [loginMode, setLoginMode] = useState<'xtream' | 'm3u'>('xtream');

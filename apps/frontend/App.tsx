@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { colors } from './src/theme/colors';
+import { DESKTOP_MIN_WIDTH } from './src/theme/breakpoints';
 import {
   Account,
   Category,
@@ -103,7 +104,7 @@ function App() {
       const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|mobile|Tablet/i.test(ua);
       if (isMobileUA) return true;
     }
-    return width < 900;
+    return width < DESKTOP_MIN_WIDTH; // Fase 6: soglia desktop condivisa (900)
   }, [width]);
 
   const activeMode: 'mobile' | 'desktop' = deviceMode === 'auto'

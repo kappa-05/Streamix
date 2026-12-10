@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isDesktopLayoutWidth } from '../theme/breakpoints';
 import { Category } from '../types';
 
 interface CategorySelectorProps {
@@ -22,7 +23,7 @@ export const CategorySelector: React.FC<CategorySelectorProps> = ({
   totalCount
 }) => {
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 900;
+  const isDesktop = isDesktopLayoutWidth(width); // Fase 6: soglia desktop condivisa (900)
 
   const filteredCategories = categories.filter(c => 
     !categorySearchQuery || c.category_name.toLowerCase().includes(categorySearchQuery.toLowerCase())

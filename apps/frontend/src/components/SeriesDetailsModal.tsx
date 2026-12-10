@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { Account, SeriesDetails, SeriesEpisode, SeriesItem } from '../types';
 import { XtreamAPI } from '../services/api';
 
@@ -31,7 +32,7 @@ export const SeriesDetailsModal: React.FC<SeriesDetailsModalProps> = ({
   onPlayEpisode
 }) => {
   const { width, height } = useWindowDimensions();
-  const isMobile = width < 768;
+  const isMobile = isMobileLayoutWidth(width); // Fase 6: soglia layout app (900), non 768
 
   const [loading, setLoading] = useState(true);
   const [details, setDetails] = useState<SeriesDetails | null>(null);
@@ -275,11 +276,18 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     gap: 18,
-    marginBottom: 18
+    marginBottom: 18,
+    // Fase 6: la X di chiusura è assoluta in alto a destra (14-44 px
+    // dal bordo): il titolo non deve finirci sotto (stesso schema
+    // della modale EPG).
+    paddingRight: 56
   },
   headerRowMobile: {
     flexDirection: 'column',
-    alignItems: 'center'
+    alignItems: 'center',
+    // In colonna il titolo sta sotto la copertina, lontano dalla X:
+    // niente margine, così la centratura resta vera.
+    paddingRight: 0
   },
   coverImage: {
     width: 130,

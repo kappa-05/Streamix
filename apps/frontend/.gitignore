@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Playwright E2E (Fase 6 Blocco 3)
+test-results/
+playwright-report/
+e2e/results.json

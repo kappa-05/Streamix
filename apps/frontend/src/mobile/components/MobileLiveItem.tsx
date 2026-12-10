@@ -95,6 +95,7 @@ export const MobileLiveItem: React.FC<MobileLiveItemProps> = ({
           <TouchableOpacity
             style={styles.actionBtn}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel="Guida TV"
             onPress={(e) => {
               // @ts-ignore
               e?.stopPropagation?.();
@@ -108,6 +109,7 @@ export const MobileLiveItem: React.FC<MobileLiveItemProps> = ({
         <TouchableOpacity
           style={styles.actionBtn}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityLabel="Aggiungi ai preferiti"
           onPress={(e) => {
             // @ts-ignore
             e?.stopPropagation?.();

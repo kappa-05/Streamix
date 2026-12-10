@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { isCompactWidth } from '../theme/breakpoints';
 import { FavoriteItem, MediaType, WatchHistoryItem } from '../types';
 import { ContinueWatchingRow } from './ContinueWatchingRow';
 import { NewContentItem, matchesNewContentItem } from '../services/NewContentService';
@@ -50,7 +51,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return (
       <TouchableOpacity
         key={`${type}_${item?.stream_id || item?.series_id || index}`}
-        style={[styles.posterCard, { width: width < 600 ? 116 : 142 }]}
+        style={[styles.posterCard, { width: isCompactWidth(width) ? 116 : 142 }]}
         activeOpacity={0.82}
         onPress={() => onPressItem(item, type)}
       >
@@ -150,7 +151,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             return (
               <TouchableOpacity
                 key={`new_${entry.type}_${entry.id}`}
-                style={[styles.posterCard, { width: width < 600 ? 116 : 142 }]}
+                style={[styles.posterCard, { width: isCompactWidth(width) ? 116 : 142 }]}
                 activeOpacity={0.82}
                 onPress={() => onPressItem(item, entry.type)}
               >

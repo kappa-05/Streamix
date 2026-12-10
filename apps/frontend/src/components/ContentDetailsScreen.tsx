@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { colors } from '../theme/colors';
+import { isMobileLayoutWidth } from '../theme/breakpoints';
 import {
   Account,
   MediaType,
@@ -63,7 +64,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
   onPlayEpisode
 }) => {
   const { width, height } = useWindowDimensions();
-  const isMobile = width < 768;
+  const isMobile = isMobileLayoutWidth(width); // Fase 6: soglia layout app (900), non 768
   const isSeries = Boolean(seriesItem);
   const selectedItem = seriesItem || vodItem;
 
