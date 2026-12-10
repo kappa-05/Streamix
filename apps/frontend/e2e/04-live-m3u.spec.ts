@@ -17,10 +17,15 @@ test('riproduzione live M3U: canale visibile, video avanza oltre 5 s, player si 
   expect(reached, `video live fermo a ${reached} s`).toBeGreaterThanOrEqual(5);
   await closePlayer(page);
   expect(await videoTime(page), 'player ancora aperto dopo la chiusura').toBe(-1);
-  // NOTA (bug reale minore, da segnalare): il player live prova mpegts.js
-  // anche su sorgente mp4 e logga "Non MPEG-TS/FLV, Unsupported media
-  // type!" in console, poi ripiega e la riproduzione funziona. Con un
-  // live TS reale (il caso di produzione) non succede: è tollerato qui
-  // solo per questo messaggio, non per altri errori console.
+  // NOTA (bug reale minore, NON corretto di proposito — vedi
+  // docs/WORK_LOG_FASE6.md, blocco pulizia): il player live prova
+  // mpegts.js anche su sorgente mp4 e logga "Non MPEG-TS/FLV,
+  // Unsupported media type!" in console, poi ripiega e la riproduzione
+  // funziona. Evitare il tentativo richiederebbe un rilevamento del
+  // contenitore (URL senza estensione non distinguono TS da mp4, e un
+  // tentativo HTML5 prima di mpegts rallenterebbe lo zapping dei live
+  // TS veri senza estensione): costo superiore al beneficio per un
+  // log in console. Tollerato qui solo per questo messaggio, non per
+  // altri errori console.
   expectCleanNetwork(net, { allowConsolePatterns: [/Non MPEG-TS\/FLV, Unsupported media type/] });
 });

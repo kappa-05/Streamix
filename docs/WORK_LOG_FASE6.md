@@ -117,9 +117,39 @@ layout tablet, prove fisiche iPhone/iPad, chiusura.
   fix di padding applicato.
 - Dead code trovato: `SeriesDetailsModal` non è usato da nessuna
   parte (i dettagli serie si aprono come `ContentDetailsScreen`).
-  Non rimosso: la rimozione va decisa con Giuseppe.
+  Rimosso nel blocco di pulizia 2026-12-11 (decisione di Giuseppe):
+  file cancellato, nessun riferimento residuo nel codice.
 
-## Numeri finali (lavoro in VM)
+## Blocco pulizia (2026-12-11, verificato)
+
+- **`SeriesDetailsModal` rimossa** (decisione di Giuseppe): grep su
+  tutto il repo conferma che era usata solo nel suo file (i dettagli
+  serie si aprono come `ContentDetailsScreen`); file cancellato
+  (432 righe), nessun riferimento residuo nel codice (restano solo le
+  citazioni storiche in questi documenti).
+- **`console.error` mpegts su live mp4 NON corretto, di proposito**
+  (analisi con evidenza, niente forzature): causa radice è
+  `App.tsx:970` — per i live l'estensione è un default (`'ts'` fuori
+  Apple), non un rilevamento; `playerEngine.isTsUrl` la tratta come
+  prova di TS, quindi mpegts.js parte anche su mp4 e logga
+  `[TransmuxingController] > Non MPEG-TS/FLV...` (log interno della
+  libreria, non nostro), poi ripiega in transcodifica e riproduce.
+  I fix possibili sono peggio del bug: (a) derivare l'estensione
+  dall'URL M3U romperebbe i live TS veri senza estensione
+  (`classifyHtml5Error` dà errore terminale senza `.ts` da convertire
+  in `.m3u8`, senza ripiego in transcodifica); (b) provare HTML5
+  prima di mpegts aggiungerebbe un tentativo fallito e ritardo a
+  ogni zapping dei live TS senza estensione (forma comune in M3U);
+  (c) sniffing del contenuto (probe Range/ffprobe) aggiunge latenza
+  e rischi CORS sul percorso caldo. Il bug è solo un log in console:
+  la riproduzione funziona. L'allowlist in `04-live-m3u.spec.ts`
+  resta, con il motivo documentato nel commento.
+- Verifiche: test frontend **527/527**, backend **58/58**, tsc pulito,
+  `git diff --check` pulito, export web OK (con config di test
+  incorporata, poi `.env` temporaneo rimosso di nuovo), E2E completa
+  **40 passed + 4 skipped** (gli skipped sono lo spec 07, senza
+  utente confermato in questo blocco — nessun utente, nessuna email).
+  WebKit partito senza reinstallare le dip. Server di prova spenti.
 
 - Test frontend: **527/527** (28 file, +4 test breakpoint).
 - Test backend: **58/58** (`[Worker Error] start failed` è rumore
