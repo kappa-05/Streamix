@@ -1,5 +1,5 @@
 
-const CACHE_NAME = 'iptv-player-v2-cache-v3';
+const CACHE_NAME = 'streamix-cache-v1';
 
 const ASSETS_TO_CACHE = [
   '/',
@@ -23,7 +23,8 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(
         keys
           .filter((key) =>
-            key.startsWith('iptv-player-v2-cache-') &&
+            (key.startsWith('streamix-cache-') ||
+              key.startsWith('iptv-player-v2-cache-')) &&
             key !== CACHE_NAME
           )
           .map((key) => caches.delete(key))

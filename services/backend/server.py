@@ -46,6 +46,84 @@ def _parse_insecure_tls(value):
 INSECURE_TLS = _parse_insecure_tls(os.environ.get('STREAMIX_INSECURE_TLS', ''))
 
 
+# ---------------------------------------------------------------------------
+# Versione dell'app — unica fonte di verità (Fase 7, Blocco 1).
+# Il file VERSION vive accanto a server.py (services/backend/VERSION)
+# perché è l'unico file che raggiunge l'immagine Docker (render.yaml ha
+# rootDir services/backend e il Dockerfile copia solo server.py + VERSION):
+# un VERSION in radice non verrebbe spedito. La versione del frontend
+# (app.json, package.json) deve coincidere: lo impone il test
+# apps/frontend/src/version.test.ts. Non dichiarare mai qui una versione
+# diversa da quella del file.
+# ---------------------------------------------------------------------------
+FALLBACK_APP_VERSION = "1.0.0"
+
+
+def load_app_version():
+    """Legge la versione dal file VERSION (fallback alla costante)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for candidate in (
+        os.path.join(here, "VERSION"),
+        os.path.join(here, "..", "..", "VERSION"),
+    ):
+        try:
+            with open(candidate, "r", encoding="utf-8") as fh:
+                version = fh.read().strip()
+            if version:
+                return version
+        except OSError:
+            continue
+    return FALLBACK_APP_VERSION
+
+
+APP_VERSION = load_app_version()
+
+
+# Funzioni che /api/version può dichiarare: SOLO capacità realmente
+# implementate e verificate nel codice. Non aggiungere mai una funzione
+# qui senza l'implementazione corrispondente: l'endpoint non deve
+# dichiarare il falso (stessa regola della guida EPG rimossa in Fase 2).
+# Evidenza per voce (Fase 7, Blocco 1):
+# - mobile_ui / desktop_ui: MobileApp.tsx / DesktopApp.tsx
+# - vod_hls_pipeline: HLS VOD (Fase 3 Blocco 2; handle_transcode)
+# - live_hls_pipeline: live HLS + transcode (Fase 3 Blocchi 5-6)
+# - continue_watching_carousel: ContinueWatchingRow.tsx (Home/Desktop)
+# - audio_subtitle_track_selector: sottotitoli HLS + tracce audio (Fase 3)
+# - streamix_account_sync: account + sync Supabase (Fase 4 Blocco 8)
+# - floating_mini_player: App.tsx isMiniPlayer + onToggleMinimize,
+#   UniversalVideoPlayer isMinimized -> miniPlayerContainer 320x180
+#   flottante in basso a destra
+# - picture_in_picture: usePlayerCore togglePictureInPicture (browser
+#   requestPictureInPicture), pulsante in UniversalVideoPlayer + tasto P
+APP_FEATURES = [
+    "mobile_ui",
+    "desktop_ui",
+    "vod_hls_pipeline",
+    "live_hls_pipeline",
+    "continue_watching_carousel",
+    "audio_subtitle_track_selector",
+    "streamix_account_sync",
+    "pwa_standalone_manifest",
+    "floating_mini_player",
+    "picture_in_picture",
+]
+
+
+def build_version_info():
+    """Costruisce la risposta di /api/version (solo fatti verificati)."""
+    info = {
+        "app": "Streamix",
+        "version": APP_VERSION,
+        "features": list(APP_FEATURES),
+    }
+    commit = (os.environ.get("STREAMIX_COMMIT")
+              or os.environ.get("RENDER_GIT_COMMIT") or "").strip()
+    if commit:
+        info["commit"] = commit[:7]
+    return info
+
+
+
 def _build_tls_context(insecure):
     """TLS context for outbound HTTPS: verified by default, unverified
     only with the explicit STREAMIX_INSECURE_TLS=1 opt-out."""
@@ -2735,24 +2813,7 @@ class IPTVRequestHandler(SimpleHTTPRequestHandler):
 
         # 5c. Live Version & Commit Status: /api/version or /version
         if path in ('/api/version', '/version'):
-            version_info = {
-                "app": "IPTV Player V2",
-                "version": "2.7.0",
-                "branch": "main",
-                "latest_update": "Continua a guardare (Resume playback), Tracce audio e sottotitoli multipli, Mini-Player flottante e PiP, PWA con Service Worker e Manifest standalone",
-                "features": [
-                    "mobile_ui",
-                    "desktop_ui",
-                    "device_native_player",
-                    "vod_hls_pipeline",
-                    "continue_watching_carousel",
-                    "audio_subtitle_track_selector",
-                    "floating_mini_player",
-                    "picture_in_picture",
-                    "pwa_standalone_manifest",
-                    "offline_app_shell_cache"
-                ]
-            }
+            version_info = build_version_info()
             version_bytes = json.dumps(version_info, ensure_ascii=False, indent=2).encode('utf-8')
             self.send_response(200)
             self.end_cors_headers(content_type="application/json; charset=utf-8")
@@ -2842,7 +2903,7 @@ def run_server():
         httpd = ThreadingHTTPServer(server_address, IPTVRequestHandler)
         local_ip = get_local_ip()
         print("=" * 60)
-        print(f"[IPTV Player V2] Server Attivo! Modo: {mode_str}")
+        print(f"[Streamix {APP_VERSION}] Server Attivo! Modo: {mode_str}")
         print(f">> Directory servita: {PUBLIC_DIR}")
         print(f">> Browser PC: http://localhost:{PORT}")
         print(f">> Smartphone / Tablet (stesso Wi-Fi): http://{local_ip}:{PORT}")

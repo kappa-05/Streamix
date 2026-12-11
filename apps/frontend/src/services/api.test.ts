@@ -296,7 +296,7 @@ describe('XtreamAPI.checkBackendHealth (Blocco 7)', () => {
   });
 
   it('backend su: 200 -> true, chiama /api/version', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ app: 'IPTV Player V2' }));
+    fetchMock.mockResolvedValue(jsonResponse({ app: 'Streamix' }));
 
     await expect(XtreamAPI.checkBackendHealth()).resolves.toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(

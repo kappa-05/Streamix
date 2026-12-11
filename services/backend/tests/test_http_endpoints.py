@@ -191,7 +191,9 @@ class HttpEndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('Content-Length', headers)
         self.assertEqual(int(headers['Content-Length']), len(body))
-        self.assertEqual(json.loads(body)['version'], '2.7.0')
+        self.assertEqual(
+            json.loads(body)['version'],
+            (BACKEND_DIR / 'VERSION').read_text(encoding='utf-8').strip())
 
     def test_options_has_content_length_zero(self):
         status, headers, _body = self._request(

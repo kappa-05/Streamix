@@ -7,7 +7,7 @@
   "background_color": "#090b10",
   "theme_color": "#090b10",
   "orientation": "any",
-  "description": "Universal IPTV Web Player with VOD HLS pipeline, continuous playback and native player support",
+  "description": "Universal IPTV Web Player with VOD and live HLS, continuous playback and Streamix account sync",
   "icons": [
     {
       "src": "/assets/icon.png",
