@@ -287,3 +287,37 @@ Safari, NON Safari vero; prove fisiche iPhone/iPad, playlist reale
 e click email restano per Giuseppe (Blocco 9); la CI non è stata
 eseguita (si attiva al push) — la prima esecuzione va controllata
 dopo il push del file.
+
+## Blocco 5 — Supabase per la produzione: PREPARAZIONE (non completato) (2026-12-11)
+
+**Il blocco NON è completato.** Questa è solo la preparazione in sola
+lettura: documento `docs/SUPABASE_PRODUZIONE.md` (bozza, decisioni
+aperte) con lo stato verificato lato repo e la checklist dashboard.
+Nessuna modifica remota, nessun deploy, nessun utente, nessuna email.
+
+- **Verificato in locale (evidenza nel documento)**:
+  - schema + RLS (3 tabelle, 12 policy, FK `on delete cascade` —
+    migration `0001_fase4_schema.sql:36,64,107,145-147`);
+  - conferma email attiva (prova live Fase 4 Blocco 4);
+  - redirect = origine corrente dell'app
+    (`streamixAuth.ts:1339`), URL di produzione mancante (Blocco 2);
+  - Edge Function `delete-account` pronta in repo, NON distribuita,
+    mai invocata dal client (solo commento in `streamixAuth.ts:910`);
+  - email su servizio di default Supabase, avviso bounce 2026-12-10;
+  - chiavi: `service_role` mai nel frontend (audit Blocco 4).
+- **Verificato in dashboard (2026-12-11 ~11:06 CET, sola lettura,
+  login salvato)**: piano **Free** (spend cap attivo, nessuna carta;
+  uso: DB 33,03 MB / 500 MB, banda 8,25 MB / 5 GB, utenti attivi 0 /
+  50.000); conferma email **attiva**, solo provider Email; Site URL
+  `http://localhost:3000`, **Redirect URLs: nessuno**; SMTP di
+  default, nessun SMTP personalizzato; **nessuna Edge Function
+  distribuita** (`delete-account` NO); **Free: nessun backup
+  automatico** (Pro: backup giornalieri 7 giorni; PITR extra Pro da
+  100 $/mese); progetto **Healthy**, 0 avvisi, nessuna pausa;
+  manutenzione 15 dicembre 15:15–16:15. Dettagli in
+  `docs/SUPABASE_PRODUZIONE.md` §2.
+- **Decisioni aperte per Giuseppe** (domande esatte nel documento):
+  SMTP personalizzato sì/no; piano free/Pro; redirect di
+  produzione (dipende dal Blocco 2); deploy Edge Function
+  `delete-account` sì/no. Per ciascuna: opzioni, conseguenze e
+  cosa succede se non si decide.
