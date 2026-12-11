@@ -1,4 +1,4 @@
-// Token visivi — stile Apple TV+ (anteprima approvata da Giuseppe, 2026-12-11).
+// Token visivi — restyling grafico (anteprima approvata da Giuseppe, 2026-12-11).
 //
 // Nero puro, vetro smerigliato, bianco per le azioni: nessun colore di
 // marchio compete con le locandine. Il colore arriva solo dalle
@@ -31,7 +31,7 @@ export const colors = {
   borderHighlight: 'rgba(255, 255, 255, 0.25)',
   borderActive: '#ffffff',
 
-  // Bianco per le azioni (unico accento, come Apple TV+).
+  // Bianco per le azioni (unico accento).
   primary: '#ffffff',
   onPrimary: '#000000',
   primaryHover: '#e5e5e7',

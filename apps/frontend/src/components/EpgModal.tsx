@@ -12,7 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radii } from '../theme/colors';
 
-// Sfondo del foglio modale (anteprima Apple TV+ approvata): più chiaro
+// Sfondo del foglio modale (anteprima approvata): più chiaro
 // del nero puro e più scuro delle schede; non è un token di colors.ts.
 const SHEET_BG = '#161618';
 import { isMobileLayoutWidth } from '../theme/breakpoints';

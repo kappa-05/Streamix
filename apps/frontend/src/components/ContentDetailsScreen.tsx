@@ -17,7 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { colors, fontStack, radii } from '../theme/colors';
 
-// Sfondo del foglio dettaglio (anteprima Apple TV+ approvata): più chiaro
+// Sfondo del foglio dettaglio (anteprima approvata): più chiaro
 // del nero puro e più scuro delle schede; non è un token di colors.ts.
 const SHEET_BG = '#161618';
 import { isMobileLayoutWidth } from '../theme/breakpoints';
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
     zIndex: 100,
     backgroundColor: colors.modalOverlay
   },
-  // Foglio dettaglio Apple TV+: centrato, raggio 22, sfondo #161618.
+  // Foglio dettaglio: centrato, raggio 22, sfondo #161618.
   sheet: {
     width: '100%',
     maxWidth: 1180,

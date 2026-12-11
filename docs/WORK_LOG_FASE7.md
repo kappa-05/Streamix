@@ -406,11 +406,11 @@ reale con utente confermato resta la spec 07.
   visualizzato, ora "Il tuo nome" (`StreamixSignUpModal.tsx`).
 - Verifiche: frontend 538/538, tsc pulito, `git diff --check` pulito.
 
-## Restyling Apple TV+ — richiesta Giuseppe 2026-12-11 (NON un blocco numerato)
+## Restyling grafico — richiesta Giuseppe 2026-12-11 (NON un blocco numerato)
 
-Decisione di Giuseppe ~17:20 CET: applicare all'app la grafica ispirata
-ad Apple TV+ vista nell'anteprima (artefatto "anteprima-stile-apple-tv";
-lo stile Spotify era stato scartato da Giuseppe). Solo restyling visivo:
+Decisione di Giuseppe ~17:20 CET: applicare all'app la nuova grafica
+vista nell'anteprima approvata (lo stile Spotify era stato scartato
+da Giuseppe). Solo restyling visivo:
 nessun cambio di funzioni, testi, flussi, breakpoint o dipendenze.
 Lavoro in 5 parti parallele + verifica finale del parent. NESSUN commit
 su main, NESSUN merge, NESSUN deploy in produzione (un push su main
@@ -496,3 +496,11 @@ Riserve:
   riga — da decidere con lui, non fatto di iniziativa.
 - La verifica visiva resta da fare da Giuseppe su iPhone/iPad prima di
   qualsiasi push.
+
+**Pulizia nomi 2026-12-11 ~19:18 CET (su richiesta di Giuseppe)**: tolto
+ogni riferimento al marchio da commenti nel codice e documenti (ora
+solo "restyling grafico"). Restano il messaggio del commit su main
+(c35c2c3, non modificabile senza riscrivere la storia) e il nome del
+ramo preview (identificatore tecnico); la nota storica in
+`docs/REVISIONE_PULIZIA.txt` è stata lasciata com'è perché è un
+documento storico, non una descrizione attuale.

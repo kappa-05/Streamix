@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    // Sfondo foglio dell'anteprima approvata.
     backgroundColor: '#161618',
     borderRadius: radii.lg,
     borderWidth: 1,
