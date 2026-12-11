@@ -9,6 +9,24 @@ export const M3U_LIVE_URL = 'http://127.0.0.1:18899/playlist-live.m3u';
 export const XTREAM_USER = 'test';
 export const XTREAM_PASS = 'test';
 
+/** Domanda di primo avvio (modifica Giuseppe, 2026-12-11): con
+ *  Supabase configurato e profilo pulito, la domanda "Vuoi un account
+ *  Streamix?" compare sopra il login IPTV. Se c'è, la si chiude con
+ *  "Continua senza account" (la scelta è ricordata in localStorage e
+ *  non ricompare). Se non c'è (Supabase non configurato o scelta già
+ *  fatta), non fa nulla. Va chiamata prima di interagire con il login
+ *  IPTV, perché la domanda copre la modale sotto. */
+export async function dismissFirstRunPrompt(page: Page) {
+  const title = page.getByText('Vuoi un account Streamix?', { exact: true });
+  try {
+    await title.waitFor({ state: 'visible', timeout: 8000 });
+  } catch {
+    return; // Niente domanda: si continua come prima.
+  }
+  await page.getByText('Continua senza account', { exact: true }).click();
+  await expect(title).toBeHidden({ timeout: 10_000 });
+}
+
 /** Dopo una ricarica l'account salvato viene ripristinato da solo (niente
  *  modale); se invece la modale compare, fa il login Xtream. */
 export async function ensureLoggedInXtream(page: Page) {
@@ -30,14 +48,18 @@ export async function setProxyToggle(page: Page, wantOn: boolean) {
   if ((await sw.isChecked()) !== wantOn) await sw.click();
 }
 
-/** Boot gate: la modale login IPTV deve essere la prima cosa visibile. */
+/** Boot gate: la modale login IPTV deve essere la prima cosa visibile.
+ *  Con Supabase configurato la domanda di primo avvio gli sta sopra:
+ *  la si chiude prima, così la modale sotto è interagibile. */
 export async function expectBootGate(page: Page) {
   await page.goto('/');
+  await dismissFirstRunPrompt(page);
   await expect(page.getByText('Carica Playlist IPTV')).toBeVisible({ timeout: 40_000 });
 }
 
 /** Login Xtream con il provider di prova (proxy OFF: provider locale). */
 export async function loginXtream(page: Page) {
+  await dismissFirstRunPrompt(page);
   await page.getByText('Xtream Codes', { exact: true }).click();
   await setProxyToggle(page, false);
   await page.getByPlaceholder('es. http://iptv-server.net:8080').fill(XTREAM_HOST);
@@ -50,6 +72,7 @@ export async function loginXtream(page: Page) {
 
 /** Login via playlist M3U di prova (default: episodi come serie). */
 export async function loginM3u(page: Page, url: string = M3U_URL) {
+  await dismissFirstRunPrompt(page);
   await page.getByText('Link M3U Diretto', { exact: true }).click();
   await setProxyToggle(page, false);
   await page.getByPlaceholder('https://example.com/playlist.m3u').fill(url);

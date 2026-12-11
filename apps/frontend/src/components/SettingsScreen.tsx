@@ -14,15 +14,13 @@ import { Account } from '../types';
 import {
   deleteStreamixAccount,
   getStreamixClient,
-  resendStreamixConfirmation,
-  signInStreamix,
   signOutStreamix,
   updateStreamixProfile,
   validateDisplayName,
-  validateSignInInput,
 } from '../services/streamixAuth';
 import { StreamixPasswordResetModal } from './StreamixPasswordResetModal';
 import { StreamixSetPasswordModal } from './StreamixSetPasswordModal';
+import { StreamixSignInForm } from './StreamixSignInForm';
 import { syncStatusText, type SyncStatusInfo } from '../services/syncService';
 import type { StreamixSessionNotice } from '../services/streamixAuth';
 
@@ -96,19 +94,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   // la modale di cambio (con password attuale, verificata con
   // re-login silenzioso). Entrambe sono modali locali a questa
   // schermata e non toccano il login IPTV.
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [loginFieldErrors, setLoginFieldErrors] = useState<{ email?: string; password?: string }>({});
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [loginNeedsConfirmation, setLoginNeedsConfirmation] = useState(false);
-  const [loginLoading, setLoginLoading] = useState(false);
+  // (modifica primo avvio, 2026-12-11): il modulo di login ora vive in
+  // `StreamixSignInForm.tsx` (riusato anche dalla schermata di primo
+  // avvio); qui restano solo gli stati della sezione.
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [signedOutInfo, setSignedOutInfo] = useState<string | null>(null);
-  const [resendLoading, setResendLoading] = useState(false);
-  const [resendDone, setResendDone] = useState(false);
-  const [resendError, setResendError] = useState<string | null>(null);
   const [resetModalVisible, setResetModalVisible] = useState(false);
   const [changePasswordVisible, setChangePasswordVisible] = useState(false);
   // Profilo + eliminazione (Fase 4, Blocco 7): il nome visualizzato
@@ -177,33 +168,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   };
 
-  const handleSignIn = async () => {
-    const validation = validateSignInInput({ email: loginEmail, password: loginPassword });
-    setLoginFieldErrors(validation.errors);
-    if (!validation.valid) return;
-    setLoginLoading(true);
-    setLoginError(null);
-    setLoginNeedsConfirmation(false);
-    setSignedOutInfo(null);
-    try {
-      const client = getStreamixClient();
-      const result = await signInStreamix(client, { email: loginEmail, password: loginPassword });
-      if (!result.ok) {
-        setLoginError(result.error || 'Si è verificato un errore. Riprova.');
-        setLoginNeedsConfirmation(Boolean(result.needsConfirmation));
-        return;
-      }
-      // Accesso riuscito: la sessione è attiva e l'ascolto in App
-      // aggiorna `streamixUser` (la sezione diventa la card). Qui si
-      // svuota solo la password; l'email resta per il prossimo accesso.
-      setLoginPassword('');
-      setLoginError(null);
-      setLoginNeedsConfirmation(false);
-    } finally {
-      setLoginLoading(false);
-    }
-  };
-
   const handleSignOut = async () => {
     setLogoutLoading(true);
     setLogoutError(null);
@@ -216,27 +180,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       }
       // Uscita riuscita: l'ascolto in App azzera `streamixUser` e la
       // sezione torna al modulo di login, con il messaggio di conferma.
-      setLoginPassword('');
+      // (La password del modulo vive nel componente `StreamixSignInForm`,
+      // smontato con la sessione: al ritorno si riparte da vuoto.)
       setSignedOutInfo('Sei uscito dall\u2019account Streamix. Puoi rientrare quando vuoi.');
     } finally {
       setLogoutLoading(false);
-    }
-  };
-
-  const handleResendConfirmation = async () => {
-    setResendLoading(true);
-    setResendError(null);
-    setResendDone(false);
-    try {
-      const client = getStreamixClient();
-      const result = await resendStreamixConfirmation(client, loginEmail);
-      if (!result.ok) {
-        setResendError(result.error || 'Si è verificato un errore. Riprova.');
-        return;
-      }
-      setResendDone(true);
-    } finally {
-      setResendLoading(false);
     }
   };
 
@@ -551,99 +499,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <Text style={styles.infoBoxText}>{signedOutInfo}</Text>
               </View>
             )}
-            {loginError && (
-              <View style={styles.errorBox}>
-                <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
-                <Text style={styles.errorBoxText}>{loginError}</Text>
-              </View>
-            )}
-            {loginNeedsConfirmation && (
-              <>
-                {resendDone && (
-                  <View style={styles.infoBox}>
-                    <Ionicons name="checkmark-circle-outline" size={16} color={colors.accentGreen} />
-                    <Text style={styles.infoBoxText}>Email di conferma reinviata.</Text>
-                  </View>
-                )}
-                {resendError && (
-                  <View style={styles.errorBox}>
-                    <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
-                    <Text style={styles.errorBoxText}>{resendError}</Text>
-                  </View>
-                )}
-                <TouchableOpacity
-                  style={[styles.actionButton, resendLoading && styles.actionButtonDisabled]}
-                  onPress={() => void handleResendConfirmation()}
-                  disabled={resendLoading}
-                  activeOpacity={0.75}
-                >
-                  {resendLoading ? (
-                    <ActivityIndicator size="small" color={colors.textPrimary} />
-                  ) : (
-                    <Ionicons name="mail-outline" size={18} color={colors.textPrimary} />
-                  )}
-                  <Text style={styles.actionText}>Reinvia email di conferma</Text>
-                  <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
-                </TouchableOpacity>
-              </>
-            )}
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="es. nome@example.com"
-                placeholderTextColor={colors.textMuted}
-                value={loginEmail}
-                onChangeText={(v) => {
-                  setLoginEmail(v);
-                  if (loginFieldErrors.email) setLoginFieldErrors((p) => ({ ...p, email: undefined }));
-                }}
-                autoCapitalize="none"
-                keyboardType="email-address"
-              />
-              {loginFieldErrors.email && <Text style={styles.fieldError}>{loginFieldErrors.email}</Text>}
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Password</Text>
-              <View style={styles.inputWrapper}>
-                <TextInput
-                  style={[styles.input, { paddingRight: 38 }]}
-                  placeholder="La tua password"
-                  placeholderTextColor={colors.textMuted}
-                  value={loginPassword}
-                  onChangeText={(v) => {
-                    setLoginPassword(v);
-                    if (loginFieldErrors.password) setLoginFieldErrors((p) => ({ ...p, password: undefined }));
-                  }}
-                  secureTextEntry={!showLoginPassword}
-                  autoCapitalize="none"
-                />
-                <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowLoginPassword(!showLoginPassword)}>
-                  <Ionicons name={showLoginPassword ? 'eye-off-outline' : 'eye-outline'} size={16} color={colors.textMuted} />
-                </TouchableOpacity>
-              </View>
-              {loginFieldErrors.password && <Text style={styles.fieldError}>{loginFieldErrors.password}</Text>}
-            </View>
-            <TouchableOpacity
-              style={[styles.submitBtn, loginLoading && styles.submitBtnDisabled]}
-              onPress={() => void handleSignIn()}
-              disabled={loginLoading}
-              activeOpacity={0.75}
-            >
-              {loginLoading ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Text style={styles.submitBtnText}>Accedi</Text>
-              )}
-            </TouchableOpacity>
-            <View style={styles.loginLinks}>
-              <TouchableOpacity onPress={onOpenStreamixSignUp} activeOpacity={0.75}>
-                <Text style={styles.linkText}>Non hai un account? Crea account</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => setResetModalVisible(true)} activeOpacity={0.75}>
-                <Text style={styles.linkText}>Password dimenticata?</Text>
-              </TouchableOpacity>
-            </View>
+            {/* Modulo di login Streamix (Fase 4, Blocco 5), ora componente
+                riusato `StreamixSignInForm` (anche nella schermata di
+                primo avvio). */}
+            <StreamixSignInForm
+              onOpenSignUp={onOpenStreamixSignUp}
+              onForgotPassword={() => setResetModalVisible(true)}
+              onSignInSuccess={() => setSignedOutInfo(null)}
+            />
           </>
         )}
         <StreamixPasswordResetModal visible={resetModalVisible} onClose={() => setResetModalVisible(false)} />
@@ -710,10 +573,7 @@ const styles = StyleSheet.create({
   // modale di registrazione del Blocco 4.
   inputGroup: { marginBottom: 10 },
   label: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginBottom: 4 },
-  inputWrapper: { position: 'relative', justifyContent: 'center' },
   input: { height: 38, backgroundColor: colors.card, borderRadius: 6, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 13 },
-  eyeBtn: { position: 'absolute', right: 10, zIndex: 2, padding: 4 },
-  fieldError: { color: colors.accentRed, fontSize: 11, marginTop: 4 },
   errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(220, 38, 38, 0.12)', borderWidth: 1, borderColor: 'rgba(220, 38, 38, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
   errorBoxText: { color: colors.accentRed, fontSize: 12, flex: 1 },
   infoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(66, 201, 138, 0.12)', borderWidth: 1, borderColor: 'rgba(66, 201, 138, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
@@ -743,8 +603,5 @@ const styles = StyleSheet.create({
   checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginBottom: 10 },
   checkText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, flex: 1 },
   deleteBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accentRed, height: 40, borderRadius: 6 },
-  loginLinks: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  linkText: { color: colors.primary, fontSize: 12, fontWeight: '600' },
-  linkDisabled: { color: colors.textMuted },
   footer: { color: colors.textMuted, fontSize: 10, textAlign: 'center', marginTop: 8 }
 });

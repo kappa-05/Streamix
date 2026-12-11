@@ -62,6 +62,13 @@ condivise con i driver dei blocchi precedenti.
   (credenziali da env, spec saltato senza); sezione Account completa;
   preferito guest in cloud (PostgREST); logout pulito con nessuna
   chiamata Supabase dopo il logout.
+- `08-first-run-prompt`: domanda di primo avvio sull'account Streamix
+  (modifica Giuseppe, 2026-12-11): tre scelte in ordine + nota IPTV;
+  "Continua senza account" rivela il login IPTV e la scelta è
+  ricordata (niente domanda dopo ricarica); "Ho già un account" apre
+  il login Streamix esistente; "Crea account" apre la registrazione.
+  L'helper `dismissFirstRunPrompt` in `helpers.ts` chiude la domanda
+  prima di ogni login IPTV nelle altre spec (i profili partono puliti).
 
 Ogni test asserisce rete pulita: zero errori console, zero pageerror,
 zero richieste fallite (vedi `fixtures.ts`).

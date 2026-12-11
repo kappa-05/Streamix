@@ -321,3 +321,79 @@ Nessuna modifica remota, nessun deploy, nessun utente, nessuna email.
   produzione (dipende dal Blocco 2); deploy Edge Function
   `delete-account` sì/no. Per ciascuna: opzioni, conseguenze e
   cosa succede se non si decide.
+
+## Modifica primo avvio — richiesta Giuseppe 2026-12-11 (NON un blocco numerato)
+
+**Richiesta**: al primo avvio, prima del login IPTV, chiedere se
+l'utente vuole un account Streamix per sincronizzare preferiti e
+cronologia sugli altri dispositivi; tre scelte in ordine (crea
+account / ho già un account / continua senza account); in basso la
+nota che le credenziali IPTV restano solo su questo dispositivo e non
+vengono sincronizzate. Aggiunta di Giuseppe in corso d'opera: la
+terza scelta è diventata la seconda ("Ho già un account Streamix",
+login esistente riusato).
+
+- **Nuovo servizio `src/services/firstRunPrompt.ts`**: logica pura
+  `shouldShowFirstRunPrompt` (solo Web + Supabase configurato + senza
+  sessione + scelta mai fatta; mai con sessione offline non
+  verificata) e persistenza della scelta in AsyncStorage
+  (`iptv_v2_streamix_first_run_seen`). Testo esatto della nota in
+  `FIRST_RUN_IPTV_NOTE`.
+- **Nuova modale `src/components/StreamixFirstRunModal.tsx`**: card
+  nello stile delle altre modali; passo 1 con le tre scelte in
+  ordine; passo 2 con il login Streamix; nota IPTV in basso. Non
+  chiudibile con X né fuori: "Continua senza account" è la via
+  d'uscita. La modale sta sopra il login IPTV (già visibile sotto se
+  non c'è account): non lo sostituisce e non lo blocca.
+- **Nuovo modulo `src/components/StreamixSignInForm.tsx`**: login
+  Streamix estratto da Impostazioni senza cambiarne testi né
+  comportamento (validazione, `signInStreamix`, errore, reinvio
+  conferma, "Password dimenticata?"). Riusato da Impostazioni e dal
+  passo "Ho già un account" della schermata di primo avvio.
+- **`SettingsScreen.tsx`**: usa il modulo riusato (tolti ~150 righe
+  di duplicato tra stati, handler e JSX + 5 stili morti). Stessi testi,
+  stesso comportamento; il logout non svuota più la password (vive
+  nel componente, smontato con la sessione).
+- **`App.tsx`**: decisione della domanda nell'effetto di boot auth
+  (dopo il callback, solo senza sessione e non offline); nasconde la
+  domanda e ricorda la scelta quando arriva una sessione; modali
+  rese in ordine (login IPTV → domanda → registrazione → recupero
+  password). Aggiunta la modale di recupero a livello App (prima
+  viveva solo in Impostazioni).
+- **Vincolo assoluto rispettato**: il player IPTV resta utilizzabile
+  senza account Streamix — la domanda ha sempre "Continua senza
+  account", non blocca il login IPTV e non compare mai con sessione
+  attiva o Supabase non configurato.
+
+**Test nuovi**: `src/services/firstRunPrompt.test.ts` (10 test: matrice
+della decisione, persistenza AsyncStorage, testo della nota).
+**E2E**: helper `dismissFirstRunPrompt` in `helpers.ts` (chiude la
+domanda prima di ogni login IPTV; i profili partono puliti); nuova
+spec `e2e/08-first-run-prompt.spec.ts` (5 test: tre scelte + nota,
+scelta ricordata dopo ricarica, login esistente con ritorno,
+registrazione, login IPTV dopo "Continua senza account").
+
+**Verifiche finali (2026-12-11)**:
+- Frontend Vitest: **538/538** (30 file, +10 nuovi).
+- Backend: **65/65** (`OK`).
+- `npx tsc --noEmit`: pulito; `git diff --check`: pulito.
+- Export web Expo da zero: OK (bundle con config Supabase di test e
+  tutte le stringhe della domanda; `.env` temporaneo rimosso dopo).
+- E2E Playwright completa: **60/60 verdi + 4 saltati** (spec 07 senza
+  utente). Prima corsa: 45 verdi (tutti e 3 i progetti Chromium) +
+  15 falliti tutti su desktop-webkit per `libgstreamer-1.0.so.0`
+  mancante dopo il riavvio della VM (stesso incidente di Fase 6 e
+  Blocco 8, non un bug dell'app; la corsa stessa è stata interrotta
+  una volta da un riavvio del servizio e rilanciata da zero);
+  reinstallate le dipendenze (`npx playwright install-deps webkit`,
+  ~11 minuti) e rilanciato il solo progetto WebKit: **14 verdi + 1
+  flaky** (spec 03 riproduzione, passata al retry: tempistica di
+  riproduzione, come già visto per la 04 nel Blocco 1) + 1 saltato.
+- Server di prova spenti dopo le verifiche; nessun utente di test,
+  nessuna email inviata.
+
+**Riserve**: la domanda compare solo con Supabase configurato (in
+produzione lo è: Vercel ha le env); con Supabase non configurato
+l'app è identica a prima. Il login Streamix dalla schermata di primo
+avvio è coperto in E2E solo a livello UI (apertura modulo): il login
+reale con utente confermato resta la spec 07.

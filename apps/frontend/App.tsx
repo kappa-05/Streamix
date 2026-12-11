@@ -31,6 +31,11 @@ import { XtreamAPI } from './src/services/api';
 import { StorageService } from './src/services/storage';
 import { getSupabaseClient, isSupabaseConfigured } from './src/services/supabaseClient';
 import {
+  hasSeenFirstRunPrompt,
+  markFirstRunPromptSeen,
+  shouldShowFirstRunPrompt,
+} from './src/services/firstRunPrompt';
+import {
   consumeVoluntaryStreamixSignOut,
   ensureStreamixProfile,
   handleStreamixAuthCallback,
@@ -59,7 +64,9 @@ import { MobileApp } from './src/mobile/MobileApp';
 
 // Global Shared Modals
 import { LoginModal } from './src/components/LoginModal';
+import { StreamixFirstRunModal } from './src/components/StreamixFirstRunModal';
 import { StreamixSignUpModal } from './src/components/StreamixSignUpModal';
+import { StreamixPasswordResetModal } from './src/components/StreamixPasswordResetModal';
 import { StreamixSetPasswordModal } from './src/components/StreamixSetPasswordModal';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ContentDetailsScreen } from './src/components/ContentDetailsScreen';
@@ -119,6 +126,13 @@ function App() {
   // login IPTV. `streamixUser` è null in guest (nessuna sessione).
   const [streamixUser, setStreamixUser] = useState<StreamixSessionUser | null>(null);
   const [streamixSignUpVisible, setStreamixSignUpVisible] = useState(false);
+  // Domanda di primo avvio sull'account Streamix (modifica Giuseppe,
+  // 2026-12-11): prima del login IPTV, solo al primo avvio, solo con
+  // Supabase configurato e solo senza sessione. La modale sta sopra il
+  // login IPTV (già visibile sotto se non c'è account): non lo
+  // sostituisce e non lo blocca, e "Continua senza account" porta al
+  // login come oggi. La scelta è ricordata in AsyncStorage.
+  const [firstRunPromptVisible, setFirstRunPromptVisible] = useState(false);
   // Avviso non bloccante sullo stato dell'account (Fase 4, Blocco 9):
   // sessione scaduta o non ripristinata all'avvio, errore del link di
   // conferma/recovery. Non blocca il player IPTV né la navigazione;
@@ -239,6 +253,10 @@ function App() {
   // Impostazioni; non viene riaperta a ogni avvio (il recovery si
   // rileva solo dal callback, non dalla sessione persistente).
   const [streamixRecoveryVisible, setStreamixRecoveryVisible] = useState(false);
+  // "Password dimenticata?" dalla schermata di primo avvio (modifica
+  // Giuseppe, 2026-12-11): la modale di recupero vive in App perché
+  // la schermata non è dentro Impostazioni (che ha la sua copia).
+  const [streamixResetVisible, setStreamixResetVisible] = useState(false);
 
   // Boot gate: il primo render avviene solo dopo che initApp ha completato,
   // così non si vede mai il guscio vuoto prima che compaia la login.
@@ -390,6 +408,25 @@ function App() {
           // verificarla (Blocco 9): i dati locali sono intatti.
           setStreamixSessionNotice({ kind: 'offline', message: STREAMIX_SESSION_OFFLINE_MESSAGE });
         }
+        // Domanda di primo avvio (modifica Giuseppe, 2026-12-11):
+        // solo senza sessione e solo se la rete ha permesso di
+        // verificarlo (con sessione offline non si chiede nulla: la
+        // sessione potrebbe tornare da sola). Il login IPTV resta
+        // sotto, già visibile se non c'è account: la domanda gli sta
+        // sopra, non lo sostituisce e non lo blocca.
+        if (!result.sessionUser) {
+          const seen = await hasSeenFirstRunPrompt();
+          if (
+            shouldShowFirstRunPrompt({
+              supabaseConfigured: true,
+              hasStreamixSession: false,
+              sessionOffline: result.sessionStatus === 'offline',
+              seen,
+            })
+          ) {
+            setFirstRunPromptVisible(true);
+          }
+        }
       } catch (e) {
         console.warn('Streamix auth callback non riuscito:', e);
       }
@@ -406,6 +443,17 @@ function App() {
   // Profilo (Fase 4, Blocco 7): a USER_UPDATED (dopo `updateUser`,
   // es. cambio del nome visualizzato) si riallinea l'utente così che
   // la card in Impostazioni mostri il nuovo nome senza ricaricare.
+  //
+  // Domanda di primo avvio (modifica Giuseppe, 2026-12-11): se arriva
+  // una sessione Streamix (login dalla schermata stessa o da
+  // Impostazioni), la domanda sparisce e la scelta è ricordata:
+  // l'utente ha scelto di avere un account.
+  useEffect(() => {
+    if (streamixUser) {
+      setFirstRunPromptVisible(false);
+      void markFirstRunPromptSeen();
+    }
+  }, [streamixUser]);
   const streamixListenerRegistered = useRef(false);
   useEffect(() => {
     if (!booted || streamixListenerRegistered.current) return;
@@ -1432,9 +1480,34 @@ function App() {
         canClose={account !== null}
       />
 
+      {/* Domanda di primo avvio (modifica Giuseppe, 2026-12-11):
+          sta sopra il login IPTV (reso prima: la domanda è la prima
+          cosa che si vede) e sotto registrazione/recupero, che si
+          aprono da qui. "Continua senza account" rivela il login IPTV
+          già visibile sotto; "Crea account" apre la registrazione. */}
+      <StreamixFirstRunModal
+        visible={firstRunPromptVisible}
+        onCreateAccount={() => {
+          void markFirstRunPromptSeen();
+          setFirstRunPromptVisible(false);
+          setStreamixSignUpVisible(true);
+        }}
+        onContinueWithoutAccount={() => {
+          void markFirstRunPromptSeen();
+          setFirstRunPromptVisible(false);
+        }}
+        onForgotPassword={() => setStreamixResetVisible(true)}
+        onOpenSignUp={() => setStreamixSignUpVisible(true)}
+      />
+
       <StreamixSignUpModal
         visible={streamixSignUpVisible}
         onClose={() => setStreamixSignUpVisible(false)}
+      />
+
+      <StreamixPasswordResetModal
+        visible={streamixResetVisible}
+        onClose={() => setStreamixResetVisible(false)}
       />
 
       <StreamixSetPasswordModal
