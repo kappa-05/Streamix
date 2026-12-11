@@ -177,3 +177,45 @@ nessuna dipendenza modificata. Nuovo `docs/SECURITY_RELEASE.md`.
 
 **Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
 tsc pulito, `git diff --check` pulito.
+
+## Blocco 6 — Backup e rollback (2026-12-11, verificato)
+
+Solo documentazione + tag locale + prova in locale: nessun
+codice, configurazione, test o file di build toccato. Nessun
+commit, push, merge o deploy.
+
+- **`docs/BACKUP_ROLLBACK.md`** nuovo (italiano): cosa va salvato
+  prima di una release (tag git; checklist valori di produzione
+  — solo nomi, mai valori, verificata contro il codice:
+  `BACKEND_PUBLIC_URL`, `ALLOWED_ORIGINS`,
+  `STREAMIX_TRUST_PROXY`, `EXPO_PUBLIC_API_URL`,
+  `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`;
+  export dati Supabase — procedura senza esecuzione reale;
+  dichiarazione onesta che i dati locali degli ospiti non sono
+  recuperabili; backend stateless, artefatti ricostruibili);
+  procedura di rollback passo per passo (backend, frontend,
+  dati cloud intatti, schema invariato dalla migrazione 0001);
+  criteri rollback vs hotfix; cosa NON fare mai. Coerente con
+  `docs/RUNBOOK.md` (controlli di salute e guasti), senza
+  duplicarlo: rinvia dove basta.
+- **Tag RC locale `v1.0.0-rc.1`** (annotato, sul commit `6c3bd70`,
+  messaggio in italiano): primo tag del repo. **Solo locale**:
+  non spinto sul remoto in nessun modo; la pubblicazione è una
+  decisione di Giuseppe.
+- **Prova di rollback in locale**: worktree temporanea
+  `/tmp/streamix-rollback-test` con checkout del commit
+  precedente `6746a03` (Blocco 3), poi cancellata. Risultati:
+  test backend **65/65 OK**, test frontend **528/528**
+  (29 file), avvio backend OK (`/healthz` → `ok`,
+  `/api/version` → `1.0.0`, 11 funzioni). Processo di prova
+  spento e worktree rimossa dopo la verifica. Il commit
+  precedente è un punto di ritorno valido.
+- **Riserve**: la prova non copre il deploy su Render (nessuna
+  produzione) né il ripristino dei dati Supabase (nessun export
+  eseguito); piano Supabase (backup automatici, PITR) non
+  verificato in locale — da verificare in dashboard (Blocco 5);
+  valori di produzione ancora da decidere (Blocco 2).
+
+**Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
+tsc pulito, `git diff --check` pulito, `git tag -l` mostra
+`v1.0.0-rc.1` (locale).
