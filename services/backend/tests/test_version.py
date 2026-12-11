@@ -34,6 +34,9 @@ def _read_version_file():
 # - streamix_account_sync: account + sync Supabase (Fase 4 Blocco 8)
 # - pwa_standalone_manifest: public/manifest.json (display: standalone),
 #   collegato da public/index.html
+# - offline_app_shell_cache: public/sw.js (cache shell + fallback
+#   offline), REGISTRATO all'avvio da apps/frontend/index.ts:51-58
+#   (navigator.serviceWorker.register('/sw.js'))
 # - floating_mini_player: App.tsx isMiniPlayer + onToggleMinimize,
 #   UniversalVideoPlayer isMinimized -> miniPlayerContainer 320x180
 #   flottante in basso a destra
@@ -48,21 +51,17 @@ REAL_FEATURES = {
     "audio_subtitle_track_selector",
     "streamix_account_sync",
     "pwa_standalone_manifest",
+    "offline_app_shell_cache",
     "floating_mini_player",
     "picture_in_picture",
 }
 
 # Funzioni inventate: dichiarate da /api/version prima del Blocco 1
 # (v2.7.0) ma MAI implementate. Non devono mai ricomparire.
-# "offline_app_shell_cache" è qui e non sopra: public/sw.js esiste ma
-# NESSUN codice registra mai il service worker
-# (grep: zero "serviceWorker" in src/ e in public/index.html), quindi la
-# cache offline non si attiva mai — dichiararla sarebbe falso.
 # "device_native_player" è qui: nessun import di expo-av in src/, il
 # player è un <video> DOM (solo Web) — il lettore nativo non esiste.
 FORBIDDEN_FEATURES = {
     "device_native_player",
-    "offline_app_shell_cache",
 }
 
 

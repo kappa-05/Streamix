@@ -90,6 +90,11 @@ APP_VERSION = load_app_version()
 # - continue_watching_carousel: ContinueWatchingRow.tsx (Home/Desktop)
 # - audio_subtitle_track_selector: sottotitoli HLS + tracce audio (Fase 3)
 # - streamix_account_sync: account + sync Supabase (Fase 4 Blocco 8)
+# - pwa_standalone_manifest: public/manifest.json (display: standalone),
+#   collegato da public/index.html
+# - offline_app_shell_cache: public/sw.js (cache shell + fallback
+#   offline), REGISTRATO all'avvio da apps/frontend/index.ts:51-58
+#   (navigator.serviceWorker.register('/sw.js'))
 # - floating_mini_player: App.tsx isMiniPlayer + onToggleMinimize,
 #   UniversalVideoPlayer isMinimized -> miniPlayerContainer 320x180
 #   flottante in basso a destra
@@ -104,6 +109,7 @@ APP_FEATURES = [
     "audio_subtitle_track_selector",
     "streamix_account_sync",
     "pwa_standalone_manifest",
+    "offline_app_shell_cache",
     "floating_mini_player",
     "picture_in_picture",
 ]

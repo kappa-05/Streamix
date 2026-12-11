@@ -50,6 +50,11 @@ perché falsi.
   con il motivo. Il manifest invece resta: `manifest.json` esiste
   ed è collegato da `public/index.html:22`. Test backend 65/65 e
   frontend 528/528 rieseguiti dopo la correzione.
+  **⚠️ Questa correzione è a sua volta sbagliata — vedi Blocco 3
+  sotto: il service worker È registrato in `apps/frontend/index.ts:51-58`
+  (file perso dal grep perché fuori da `src/`), e la funzione esiste
+  davvero. RISOLTO con il follow-up del Blocco 3 (funzione rimessa,
+  nota corretta; test backend 65/65 rieseguiti).**
 - **Altre affermazioni false corrette nello stesso spirito**:
   descrizione del manifest (`native player support` tolto);
   nome cache del service worker `iptv-player-v2-cache-v3` →
@@ -79,3 +84,46 @@ dedicata — timing di riproduzione, non legato a questo blocco).
 **Non fatto qui (blocchi successivi):** tag git (Blocco 6),
 render.yaml/.env (Blocco 2), README/docs di release (Blocco 3),
 deploy.
+
+## Blocco 3 — Documentazione di release (2026-12-11, verificato)
+
+Solo documentazione: nessun codice, configurazione, test o file di
+build toccato.
+
+- **README.md radice**: Supabase ora "integrato (Fase 4), account
+  opzionale"; versione 1.0.0; confini di deploy con rinvio al Blocco 2
+  per i valori di produzione; indice della documentazione.
+- **docs/README.md riscritto**: tolti start.bat (non esiste nel repo),
+  account demo 1-click (non esiste), guida EPG inventata (rimossa in
+  Fase 2), Smart TV (mai esistita), riproduzione nativa via expo-av
+  (installato ma mai importato), percorsi `expo-app/` e `./Dockerfile`
+  (non esistono). Istruzioni di avvio reali e verificate in locale
+  (backend :8080 con `/healthz`, Expo dev :8081, export in `dist/`).
+- **docs/TEST_PLAN.md riscritto**: numeri verificati (Vitest 528/528,
+  backend 65/65, tsc, export, E2E 44/44, tablet 72/72), cosa è coperto
+  e cosa resta fisico (iPhone/iPad, Android fisico assente, niente CI).
+- **Nuovi documenti**: `docs/INSTALLAZIONE_AGGIORNAMENTO.md`
+  (requisiti, installazione locale, primo avvio, aggiornamento,
+  produzione da definire senza inventare URL), `docs/LIMITI_NOTI.md`
+  (funzioni assenti, verifiche non eseguite, decisioni aperte, limiti
+  tecnici), `docs/RUNBOOK.md` (avvio, salute, guasti, rollback via
+  git), `docs/RELEASE_NOTES_1.0.0.md` (note della RC).
+- **docs/REVISIONE_PULIZIA.txt rivisto**: nota storica su una pulizia
+  dell'archivio del 2026 (Variante C, "IPTV PLAYER V2"), non è
+  documentazione corrente; lasciato intatto come registro storico.
+- **Verifica di coerenza**: ogni comando citato è stato eseguito in
+  locale (avvio backend + `/healthz` + `/api/version`, Expo dev su
+  :8081, suite test); versioni, numeri di test, nomi di file e
+  percorsi controllati contro il repo.
+
+**✅ Follow-up eseguito (parent, 2026-12-11 ~09:55 CET):**
+`offline_app_shell_cache` rimessa in `APP_FEATURES` (`server.py`) e
+in `REAL_FEATURES`, tolta da `FORBIDDEN_FEATURES`
+(`test_version.py`), con l'evidenza corretta (`index.ts:51-58` +
+`public/sw.js`); nota del Blocco 1 corretta sopra. `/api/version`
+ora dichiara 11 funzioni reali. Test backend 65/65 e frontend
+528/528 rieseguiti dopo il fix.
+
+**Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
+tsc pulito, `git diff --check` pulito. Server di prova spenti dopo le
+verifiche.
