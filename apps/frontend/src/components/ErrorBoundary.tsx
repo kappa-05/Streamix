@@ -8,7 +8,7 @@ import {
   Text,
   View
 } from 'react-native';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 
 type ErrorBoundaryProps = {
   children: React.ReactNode;
@@ -106,8 +106,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 20,
-    fontWeight: '700',
+    fontFamily: fontStack,
+    fontSize: 22,
+    fontWeight: '800',
     textAlign: 'center'
   },
   subtitle: {
@@ -121,7 +122,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    borderRadius: 10,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.card,
@@ -135,14 +136,17 @@ const styles = StyleSheet.create({
   },
   reloadButton: {
     marginTop: 24,
+    minHeight: 44,
     paddingVertical: 12,
     paddingHorizontal: 28,
-    borderRadius: 10,
-    backgroundColor: colors.primary
+    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   reloadButtonText: {
-    color: colors.textPrimary,
+    color: colors.onPrimary,
     fontSize: 15,
-    fontWeight: '600'
+    fontWeight: '700'
   }
 });

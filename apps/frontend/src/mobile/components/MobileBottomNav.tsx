@@ -26,7 +26,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   ];
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        Platform.OS === 'web'
+          ? ({ backdropFilter: 'saturate(180%) blur(22px)' } as any)
+          : null
+      ]}
+    >
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.navRow}>
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
@@ -43,8 +50,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               <View style={styles.iconWrapper}>
                 <Ionicons
                   name={isActive ? tab.iconActive : tab.icon}
-                  size={20}
-                  color={isActive ? colors.primary : colors.textMuted}
+                  size={23}
+                  color={isActive ? colors.primary : colors.textFaint}
                 />
                 {tab.key === 'favorites' && favoritesCount > 0 && (
                   <View style={styles.badge}>
@@ -68,7 +75,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#0c0f17',
+    backgroundColor: colors.glass,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingBottom: Platform.OS === 'web' ? 8 : 16,
@@ -115,8 +122,8 @@ const styles = StyleSheet.create({
     fontWeight: '800'
   },
   tabLabel: {
-    color: colors.textMuted,
-    fontSize: 10,
+    color: colors.textFaint,
+    fontSize: 10.5,
     fontWeight: '500',
     marginTop: 4
   },

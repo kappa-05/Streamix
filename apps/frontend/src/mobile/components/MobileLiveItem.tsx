@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, fontStack, radii } from '../../theme/colors';
 import { EPGChannelSchedule, LiveStream } from '../../types';
 
 interface MobileLiveItemProps {
@@ -24,6 +24,7 @@ export const MobileLiveItem: React.FC<MobileLiveItemProps> = ({
   const [imageError, setImageError] = useState(false);
   const iconUrl = (!imageError && channel.stream_icon) ? channel.stream_icon : null;
   const currentProg = epgSchedule?.current;
+  const nextProg = epgSchedule?.next;
 
   return (
     <TouchableOpacity
@@ -75,6 +76,12 @@ export const MobileLiveItem: React.FC<MobileLiveItemProps> = ({
                 </View>
               )}
             </View>
+
+            {nextProg ? (
+              <Text style={styles.nextProg} numberOfLines={1}>
+                A seguire: {nextProg.title}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <View style={styles.fallbackMeta}>
@@ -132,7 +139,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.card,
-    borderRadius: 8,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 10,
@@ -164,8 +171,9 @@ const styles = StyleSheet.create({
   },
   channelName: {
     color: colors.textPrimary,
-    fontSize: 14,
-    fontWeight: '600'
+    fontSize: 15,
+    fontWeight: '600',
+    fontFamily: fontStack
   },
   epgInfo: {
     gap: 3
@@ -179,7 +187,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 3
@@ -188,18 +196,19 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.accentRed
+    backgroundColor: colors.textPrimary
   },
   liveText: {
-    color: colors.accentRed,
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.4
   },
   epgTitle: {
     color: colors.textSecondary,
-    fontSize: 12,
-    flex: 1
+    fontSize: 13,
+    flex: 1,
+    fontFamily: fontStack
   },
   timeTrackRow: {
     flexDirection: 'row',
@@ -216,13 +225,18 @@ const styles = StyleSheet.create({
     flex: 1,
     maxWidth: 90,
     height: 3,
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
     borderRadius: 1.5,
     overflow: 'hidden'
   },
   progressBar: {
     height: '100%',
     backgroundColor: colors.primary
+  },
+  nextProg: {
+    color: colors.textFaint,
+    fontSize: 11,
+    fontFamily: fontStack
   },
   fallbackMeta: {
     flexDirection: 'row',

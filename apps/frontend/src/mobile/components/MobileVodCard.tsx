@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, fontStack, radii } from '../../theme/colors';
 import { MediaType } from '../../types';
 
 interface MobileVodCardProps {
@@ -83,7 +83,7 @@ export const MobileVodCard: React.FC<MobileVodCardProps> = ({
           <Ionicons
             name={isFavorite ? 'star' : 'star-outline'}
             size={16}
-            color={isFavorite ? colors.accentAmber : '#ffffff'}
+            color={isFavorite ? colors.accentAmber : colors.textPrimary}
           />
         </TouchableOpacity>
       </View>
@@ -104,7 +104,7 @@ export const MobileVodCard: React.FC<MobileVodCardProps> = ({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.card,
-    borderRadius: 11,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
@@ -141,13 +141,13 @@ const styles = StyleSheet.create({
     borderRadius: 3
   },
   badgeSeriesText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 8,
     fontWeight: '800',
     letterSpacing: 0.4
   },
   badgeRating: {
-    backgroundColor: 'rgba(9, 11, 16, 0.85)',
+    backgroundColor: colors.glass,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
@@ -155,10 +155,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)'
+    borderColor: colors.border
   },
   badgeRatingText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '700'
   },
@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: 'rgba(9, 11, 16, 0.75)',
+    backgroundColor: colors.glass,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -179,13 +179,15 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '600',
-    lineHeight: 17
+    lineHeight: 19,
+    fontFamily: fontStack
   },
   year: {
     color: colors.textMuted,
-    fontSize: 10,
-    marginTop: 2
+    fontSize: 13,
+    marginTop: 2,
+    fontFamily: fontStack
   }
 });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Image, ActivityIndicator, Platform } from 'react-native';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 
 interface SeamlessPosterBackdropProps {
   posterUri?: string;
@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#030508',
+    backgroundColor: colors.background,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 15
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(3, 5, 8, 0.78)'
+    backgroundColor: colors.overlay
   },
   centerCard: {
     alignItems: 'center',
@@ -100,11 +100,11 @@ const styles = StyleSheet.create({
   posterImage: {
     width: 220,
     height: 140,
-    borderRadius: 12,
+    borderRadius: radii.md,
     marginBottom: 16
   },
   titleText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 18,
     fontWeight: '700',
     textAlign: 'center',

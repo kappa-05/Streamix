@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { EPGChannelSchedule, LiveStream, MediaType } from '../types';
 
 interface StreamCardProps {
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   // Live Card
   liveCard: {
     backgroundColor: colors.card,
-    borderRadius: 10,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 11,
@@ -267,9 +267,10 @@ const styles = StyleSheet.create({
   },
   liveTitle: {
     color: colors.textPrimary,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
-    marginBottom: 3
+    marginBottom: 3,
+    fontFamily: fontStack
   },
   liveMetaRow: {
     flexDirection: 'row',
@@ -280,7 +281,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4
@@ -289,10 +290,10 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: colors.accentRed
+    backgroundColor: colors.textPrimary
   },
   badgeLiveText: {
-    color: colors.accentRed,
+    color: colors.textPrimary,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5
@@ -308,9 +309,10 @@ const styles = StyleSheet.create({
   },
   liveEpgProgTitle: {
     color: colors.textSecondary,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '500',
-    flex: 1
+    flex: 1,
+    fontFamily: fontStack
   },
   liveEpgProgTime: {
     color: colors.textMuted,
@@ -340,7 +342,7 @@ const styles = StyleSheet.create({
   // Poster Card
   posterCard: {
     backgroundColor: colors.card,
-    borderRadius: 10,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
@@ -371,20 +373,20 @@ const styles = StyleSheet.create({
     gap: 4
   },
   badgeNeutral: {
-    backgroundColor: 'rgba(9, 11, 16, 0.85)',
+    backgroundColor: colors.glass,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 5,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)'
+    borderColor: colors.border
   },
   badgeNeutralText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '700'
   },
   ratingBadge: {
-    backgroundColor: 'rgba(9, 11, 16, 0.85)',
+    backgroundColor: colors.glass,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
@@ -392,10 +394,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 5,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.1)'
+    borderColor: colors.border
   },
   ratingText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '700'
   },
@@ -403,7 +405,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 6,
     right: 6,
-    backgroundColor: 'rgba(9, 11, 16, 0.75)',
+    backgroundColor: colors.glass,
     width: 28,
     height: 28,
     borderRadius: 14,
@@ -415,12 +417,14 @@ const styles = StyleSheet.create({
   },
   posterTitle: {
     color: colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '600'
+    fontSize: 15,
+    fontWeight: '600',
+    fontFamily: fontStack
   },
   posterSubtitle: {
     color: colors.textMuted,
-    fontSize: 11,
-    marginTop: 2
+    fontSize: 13,
+    marginTop: 2,
+    fontFamily: fontStack
   }
 });

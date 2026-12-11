@@ -4,8 +4,8 @@
   "start_url": "/",
   "id": "/",
   "display": "standalone",
-  "background_color": "#090b10",
-  "theme_color": "#090b10",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "any",
   "description": "Universal IPTV Web Player with VOD and live HLS, continuous playback and Streamix account sync",
   "icons": [

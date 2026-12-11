@@ -10,7 +10,11 @@ import {
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
+
+// Sfondo del foglio modale (anteprima Apple TV+ approvata): più chiaro
+// del nero puro e più scuro delle schede; non è un token di colors.ts.
+const SHEET_BG = '#161618';
 import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { EPGChannelSchedule, EPGProgram } from '../types';
 
@@ -40,7 +44,7 @@ export const EpgModal: React.FC<EpgModalProps> = ({
         <View style={[styles.modalCard, isMobile ? styles.mobileCard : { maxHeight: height * 0.9 }]}>
           {/* Close Button */}
           <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
-            <Ionicons name="close" size={20} color={colors.textSecondary} />
+            <Ionicons name="close" size={18} color={colors.textPrimary} />
           </TouchableOpacity>
 
           {/* Channel Header Banner */}
@@ -81,7 +85,7 @@ export const EpgModal: React.FC<EpgModalProps> = ({
                 onPlayChannel();
               }}
             >
-              <Ionicons name="play" size={15} color="#fff" />
+              <Ionicons name="play" size={15} color={colors.onPrimary} />
               <Text style={styles.watchNowBtnText}>Guarda Ora</Text>
             </TouchableOpacity>
           </View>
@@ -164,7 +168,7 @@ export const EpgModal: React.FC<EpgModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.85)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16
@@ -172,8 +176,8 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 680,
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 8,
+    backgroundColor: SHEET_BG,
+    borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.borderHighlight,
     position: 'relative',
@@ -187,10 +191,12 @@ const styles = StyleSheet.create({
     top: 14,
     right: 14,
     zIndex: 10,
-    width: 30,
-    height: 30,
-    borderRadius: 6,
-    backgroundColor: colors.surface,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.glassButton,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -217,13 +223,13 @@ const styles = StyleSheet.create({
   channelLogo: {
     width: 46,
     height: 46,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     backgroundColor: colors.surface
   },
   channelLogoFallback: {
     width: 46,
     height: 46,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center'
@@ -246,7 +252,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.surfaceElevated,
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 3
@@ -255,7 +261,7 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: colors.primary
+    backgroundColor: colors.textPrimary
   },
   badgeLiveText: {
     color: colors.primary,
@@ -274,10 +280,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 6
+    borderRadius: radii.pill
   },
   watchNowBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -306,8 +312,8 @@ const styles = StyleSheet.create({
     borderRadius: 6
   },
   programRowNow: {
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
-    borderColor: 'rgba(59, 130, 246, 0.35)',
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight,
     borderWidth: 1,
     borderBottomWidth: 1,
     marginVertical: 4
@@ -351,13 +357,13 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   nowBadge: {
-    backgroundColor: colors.accentGreen,
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 3
   },
   nowBadgeText: {
-    color: '#052e16',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5
@@ -377,10 +383,10 @@ const styles = StyleSheet.create({
   },
   progressBar: {
     height: '100%',
-    backgroundColor: colors.accentGreen
+    backgroundColor: colors.primary
   },
   progressLabel: {
-    color: colors.accentGreen,
+    color: colors.textSecondary,
     fontSize: 10,
     fontWeight: '700'
   },

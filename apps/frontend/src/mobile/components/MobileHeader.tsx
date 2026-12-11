@@ -9,7 +9,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { Account, Category, NavTab } from '../../types';
 
 interface MobileHeaderProps {
@@ -72,7 +72,14 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   };
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        Platform.OS === 'web'
+          ? ({ backdropFilter: 'saturate(180%) blur(20px)' } as any)
+          : null
+      ]}
+    >
       {/* Top Navbar */}
       <View style={styles.topBar}>
         {/* Brand */}
@@ -209,7 +216,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#0c0f17',
+    backgroundColor: colors.glass,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingTop: Platform.OS === 'web' ? 8 : 12,
@@ -233,7 +240,7 @@ const styles = StyleSheet.create({
     borderRadius: 10
   },
   brandTitle: {
-    color: '#ffffff',
+    color: colors.textPrimary,
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.5
@@ -253,24 +260,24 @@ const styles = StyleSheet.create({
     gap: 8
   },
   iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: colors.card,
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center'
   },
   iconBtnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   profileBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
@@ -289,12 +296,12 @@ const styles = StyleSheet.create({
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 8,
+    backgroundColor: colors.card,
+    borderRadius: radii.pill,
     marginHorizontal: 14,
     marginBottom: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     gap: 8,
     borderWidth: 1,
     borderColor: colors.border
@@ -317,10 +324,10 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   catArrowBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 6,
-    backgroundColor: colors.card,
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
@@ -335,16 +342,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 10,
-    height: 34,
+    height: 36,
     alignSelf: 'center'
   },
   categoryCenterBtnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   catCenterLeft: {
     flexDirection: 'row',

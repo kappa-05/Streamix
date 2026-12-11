@@ -11,7 +11,7 @@ import {
   FlatList
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { MediaType } from '../types';
 import { SearchService, SearchDocument } from '../services/SearchService';
 
@@ -263,19 +263,21 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 2
+    letterSpacing: 2,
+    fontFamily: fontStack
   },
   title: {
     color: colors.textPrimary,
     fontSize: 28,
     fontWeight: '800',
-    marginTop: 4
+    marginTop: 4,
+    fontFamily: fontStack
   },
-  subtitle: { color: colors.textMuted, fontSize: 13, marginTop: 5 },
+  subtitle: { color: colors.textMuted, fontSize: 13, marginTop: 5, fontFamily: fontStack },
   searchBox: {
     height: 52,
     flexShrink: 0,
-    borderRadius: 10,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -306,17 +308,17 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 17,
     paddingVertical: 9,
-    borderRadius: 20,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface
   },
   filterActive: {
-    backgroundColor: colors.primaryMuted,
+    backgroundColor: colors.primary,
     borderColor: colors.primary
   },
-  filterText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
-  filterTextActive: { color: colors.primary },
+  filterText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', fontFamily: fontStack },
+  filterTextActive: { color: colors.onPrimary },
   results: { paddingBottom: 35 },
   resultCount: {
     color: colors.textMuted,
@@ -328,7 +330,7 @@ const styles = StyleSheet.create({
   posterFrame: {
     width: '100%',
     aspectRatio: 4 / 5,
-    borderRadius: 9,
+    borderRadius: radii.md,
     overflow: 'hidden',
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -346,14 +348,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 4
   },
-  typeBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  typeBadgeText: { color: colors.textPrimary, fontSize: 9, fontWeight: '800' },
   cardTitle: {
     color: colors.textPrimary,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '600',
-    marginTop: 7
+    marginTop: 7,
+    fontFamily: fontStack
   },
-  cardYear: { color: colors.textMuted, fontSize: 10, marginTop: 3 },
+  cardYear: { color: colors.textMuted, fontSize: 13, marginTop: 3, fontFamily: fontStack },
   empty: {
     flex: 1,
     minHeight: 180,

@@ -10,7 +10,7 @@ import {
   TextInput
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { Account, Category, EPGChannelSchedule, LiveStream } from '../../types';
 
 interface MobileEpgViewProps {
@@ -158,7 +158,7 @@ export const MobileEpgView: React.FC<MobileEpgViewProps> = ({
             onPress={() => onPlayChannel(selectedChannel)}
             activeOpacity={0.8}
           >
-            <Ionicons name="play" size={14} color="#fff" />
+            <Ionicons name="play" size={14} color={colors.onPrimary} />
             <Text style={styles.watchNowText}>Guarda</Text>
           </TouchableOpacity>
         </View>
@@ -261,7 +261,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     height: 30,
     maxHeight: 30,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -272,8 +272,8 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   catPillActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.18)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   catPillText: {
     color: colors.textSecondary,
@@ -285,7 +285,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   channelStrip: {
-    backgroundColor: '#0c0f17',
+    backgroundColor: colors.backgroundSecondary,
     height: 50,
     maxHeight: 50,
     borderBottomWidth: 1,
@@ -307,7 +307,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     height: 34,
     maxHeight: 34,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
@@ -317,8 +317,8 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   channelChipActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   chipLogoWrapper: {
     width: 22,
@@ -395,10 +395,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 6
+    borderRadius: radii.pill
   },
   watchNowText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   programCard: {
     flexDirection: 'row',
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 10,
@@ -417,8 +417,8 @@ const styles = StyleSheet.create({
     gap: 10
   },
   programCardNow: {
-    borderColor: 'rgba(59, 130, 246, 0.4)',
-    backgroundColor: 'rgba(59, 130, 246, 0.08)'
+    borderColor: colors.borderHighlight,
+    backgroundColor: colors.primaryMuted
   },
   timeBox: {
     width: 48,
@@ -454,14 +454,14 @@ const styles = StyleSheet.create({
     flex: 1
   },
   programTitleNow: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontWeight: '700'
   },
   badgeNow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: colors.accentGreen,
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 3
@@ -470,10 +470,10 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#052e16'
+    backgroundColor: colors.textPrimary
   },
   textNow: {
-    color: '#052e16',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '800'
   },
@@ -492,10 +492,10 @@ const styles = StyleSheet.create({
   },
   progressBar: {
     height: '100%',
-    backgroundColor: colors.accentGreen
+    backgroundColor: colors.primary
   },
   progressPercentText: {
-    color: colors.accentGreen,
+    color: colors.textSecondary,
     fontSize: 9,
     fontWeight: '700'
   },

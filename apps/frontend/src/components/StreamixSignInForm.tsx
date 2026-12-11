@@ -22,7 +22,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
 import {
   getStreamixClient,
   resendStreamixConfirmation,
@@ -54,6 +54,7 @@ export const StreamixSignInForm: React.FC<StreamixSignInFormProps> = ({
   const [resendLoading, setResendLoading] = useState(false);
   const [resendError, setResendError] = useState<string | null>(null);
   const [resendDone, setResendDone] = useState(false);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   const handleSignIn = async () => {
     const validation = validateSignInInput({ email: loginEmail, password: loginPassword });
@@ -140,7 +141,9 @@ export const StreamixSignInForm: React.FC<StreamixSignInFormProps> = ({
       <View style={styles.inputGroup}>
         <Text style={styles.label}>Email</Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, focusedField === 'email' && styles.inputFocused]}
+          onFocus={() => setFocusedField('email')}
+          onBlur={() => setFocusedField(null)}
           placeholder="es. nome@example.com"
           placeholderTextColor={colors.textMuted}
           value={loginEmail}
@@ -157,7 +160,9 @@ export const StreamixSignInForm: React.FC<StreamixSignInFormProps> = ({
         <Text style={styles.label}>Password</Text>
         <View style={styles.inputWrapper}>
           <TextInput
-            style={[styles.input, { paddingRight: 38 }]}
+            style={[styles.input, focusedField === 'password' && styles.inputFocused, { paddingRight: 38 }]}
+            onFocus={() => setFocusedField('password')}
+            onBlur={() => setFocusedField(null)}
             placeholder="La tua password"
             placeholderTextColor={colors.textMuted}
             value={loginPassword}
@@ -181,7 +186,7 @@ export const StreamixSignInForm: React.FC<StreamixSignInFormProps> = ({
         activeOpacity={0.75}
       >
         {loginLoading ? (
-          <ActivityIndicator size="small" color="#fff" />
+          <ActivityIndicator size="small" color={colors.onPrimary} />
         ) : (
           <Text style={styles.submitBtnText}>Accedi</Text>
         )}
@@ -207,19 +212,20 @@ const styles = StyleSheet.create({
   inputGroup: { marginBottom: 10 },
   label: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginBottom: 4 },
   inputWrapper: { position: 'relative', justifyContent: 'center' },
-  input: { height: 38, backgroundColor: colors.card, borderRadius: 6, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 13 },
+  input: { height: 44, backgroundColor: colors.card, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 13 },
+  inputFocused: { borderColor: colors.borderActive },
   eyeBtn: { position: 'absolute', right: 10, zIndex: 2, padding: 4 },
   fieldError: { color: colors.accentRed, fontSize: 11, marginTop: 4 },
-  errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(220, 38, 38, 0.12)', borderWidth: 1, borderColor: 'rgba(220, 38, 38, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(250, 45, 72, 0.12)', borderWidth: 1, borderColor: 'rgba(250, 45, 72, 0.3)', borderRadius: radii.md, padding: 10, gap: 8, marginBottom: 12 },
   errorBoxText: { color: colors.accentRed, fontSize: 12, flex: 1 },
   infoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(66, 201, 138, 0.12)', borderWidth: 1, borderColor: 'rgba(66, 201, 138, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
   infoBoxText: { color: colors.accentGreen, fontSize: 12, flex: 1 },
-  actionButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 12, borderRadius: 9, backgroundColor: colors.card, marginTop: 7 },
+  actionButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 12, borderRadius: radii.md, backgroundColor: colors.card, marginTop: 7 },
   actionButtonDisabled: { opacity: 0.6 },
   actionText: { flex: 1, color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
-  submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, height: 40, borderRadius: 6, marginTop: 6 },
+  submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, minHeight: 44, height: 44, borderRadius: radii.pill, marginTop: 6 },
   submitBtnDisabled: { opacity: 0.6 },
-  submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  submitBtnText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' },
   loginLinks: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   linkText: { color: colors.primary, fontSize: 12, fontWeight: '600' },
 });

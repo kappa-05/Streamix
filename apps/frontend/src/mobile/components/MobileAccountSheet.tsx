@@ -8,7 +8,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { Account } from '../../types';
 
 interface MobileAccountSheetProps {
@@ -81,7 +81,7 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                 onOpenSettings();
               }}
             >
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
+              <View style={[styles.actionIconWrapper, { backgroundColor: colors.primaryMuted }]}>
                 <Ionicons name="settings-outline" size={18} color={colors.primary} />
               </View>
               <View style={styles.actionTextWrapper}>
@@ -98,7 +98,7 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                 onOpenLogin();
               }}
             >
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(59, 130, 246, 0.12)' }]}>
+              <View style={[styles.actionIconWrapper, { backgroundColor: colors.primaryMuted }]}>
                 <Ionicons name="swap-horizontal" size={18} color={colors.primary} />
               </View>
               <View style={styles.actionTextWrapper}>
@@ -115,8 +115,8 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                 onRefresh();
               }}
             >
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(16, 185, 129, 0.12)' }]}>
-                <Ionicons name="refresh" size={18} color={colors.accentGreen} />
+              <View style={[styles.actionIconWrapper, { backgroundColor: colors.primaryMuted }]}>
+                <Ionicons name="refresh" size={18} color={colors.primary} />
               </View>
               <View style={styles.actionTextWrapper}>
                 <Text style={styles.actionTitle}>Aggiorna Contenuti</Text>
@@ -132,8 +132,8 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                 onToggleDesktopMode();
               }}
             >
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(168, 85, 247, 0.12)' }]}>
-                <Ionicons name="desktop-outline" size={18} color="#a855f7" />
+              <View style={[styles.actionIconWrapper, { backgroundColor: colors.primaryMuted }]}>
+                <Ionicons name="desktop-outline" size={18} color={colors.primary} />
               </View>
               <View style={styles.actionTextWrapper}>
                 <Text style={styles.actionTitle}>Passa alla Versione PC</Text>
@@ -149,8 +149,8 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                 onOpenInstallPwa?.();
               }}
             >
-              <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(234, 179, 8, 0.12)' }]}>
-                <Ionicons name="phone-portrait-outline" size={18} color="#eab308" />
+              <View style={[styles.actionIconWrapper, { backgroundColor: colors.primaryMuted }]}>
+                <Ionicons name="phone-portrait-outline" size={18} color={colors.primary} />
               </View>
               <View style={styles.actionTextWrapper}>
                 <Text style={styles.actionTitle}>Aggiungi a Schermata Home</Text>
@@ -167,7 +167,7 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
                   onLogout();
                 }}
               >
-                <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(239, 68, 68, 0.12)' }]}>
+                <View style={[styles.actionIconWrapper, { backgroundColor: 'rgba(250, 45, 72, 0.12)' }]}>
                   <Ionicons name="log-out-outline" size={18} color={colors.accentRed} />
                 </View>
                 <View style={styles.actionTextWrapper}>
@@ -187,16 +187,16 @@ export const MobileAccountSheet: React.FC<MobileAccountSheetProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.75)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end'
   },
   dismissArea: {
     flex: 1
   },
   sheetContainer: {
-    backgroundColor: colors.backgroundSecondary,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    backgroundColor: colors.surfaceElevated,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
     paddingBottom: Platform.OS === 'web' ? 24 : 38,
     borderWidth: 1,
     borderColor: colors.border
@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.surfaceElevated
+    backgroundColor: colors.borderHighlight
   },
   profileSection: {
     flexDirection: 'row',
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   badgeType: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    backgroundColor: colors.primaryMuted,
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 4
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 8,
+    borderRadius: radii.md,
     backgroundColor: colors.card,
     gap: 12
   },

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity, TextInput, Platform, useWindowDimensions, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
 import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { Account, MediaType, NavTab } from '../types';
 
@@ -42,7 +42,14 @@ export const Header: React.FC<HeaderProps> = ({
   const isMobile = isMobileLayoutWidth(width);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        Platform.OS === 'web'
+          ? ({ backdropFilter: 'saturate(180%) blur(20px)' } as any)
+          : null
+      ]}
+    >
       <View style={styles.topRow}>
         {/* Brand Logo */}
         <View style={styles.brandContainer}>
@@ -80,11 +87,11 @@ export const Header: React.FC<HeaderProps> = ({
         <View style={styles.actionsContainer}>
           {onOpenInstallPwa && (
             <TouchableOpacity
-              style={[styles.actionBtn, { borderColor: 'rgba(234, 179, 8, 0.4)' }]}
+              style={styles.actionBtn}
               onPress={onOpenInstallPwa}
               accessibilityLabel="Aggiungi alla schermata Home / Installa App"
             >
-              <Ionicons name="download-outline" size={16} color="#eab308" />
+              <Ionicons name="download-outline" size={16} color={colors.textSecondary} />
             </TouchableOpacity>
           )}
 
@@ -123,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
             </View>
           ) : (
             <TouchableOpacity style={styles.loginBtn} onPress={onOpenLogin}>
-              <Ionicons name="log-in-outline" size={15} color="#fff" />
+              <Ionicons name="log-in-outline" size={15} color={colors.onPrimary} />
               <Text style={styles.loginBtnText}>Accedi</Text>
             </TouchableOpacity>
           )}
@@ -253,14 +260,14 @@ export const Header: React.FC<HeaderProps> = ({
           <Ionicons
             name="star-outline"
             size={16}
-            color={activeTab === 'favorites' ? colors.accentAmber : colors.textSecondary}
+            color={activeTab === 'favorites' ? colors.primary : colors.textSecondary}
           />
           <Text style={[styles.tabText, activeTab === 'favorites' && styles.tabTextActive]}>
             Preferiti
           </Text>
           {counts?.favorites !== undefined && counts.favorites > 0 && (
-            <View style={[styles.tabBadge, activeTab === 'favorites' && { backgroundColor: 'rgba(245, 158, 11, 0.18)' }]}>
-              <Text style={[styles.tabBadgeText, activeTab === 'favorites' && { color: colors.accentAmber }]}>
+            <View style={[styles.tabBadge, activeTab === 'favorites' && styles.tabBadgeActive]}>
+              <Text style={[styles.tabBadgeText, activeTab === 'favorites' && styles.tabBadgeTextActive]}>
                 {counts.favorites}
               </Text>
             </View>
@@ -301,7 +308,7 @@ export const Header: React.FC<HeaderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: colors.glass,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingHorizontal: 16,
@@ -354,9 +361,9 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    height: 36,
+    height: 40,
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     paddingLeft: 34,
@@ -376,10 +383,10 @@ const styles = StyleSheet.create({
     gap: 8
   },
   actionBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 6,
-    backgroundColor: colors.card,
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
@@ -391,13 +398,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     paddingHorizontal: 10,
     paddingVertical: 6,
     gap: 8
   },
   headerM3uBadge: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    backgroundColor: colors.primaryMuted,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 3
@@ -428,11 +435,11 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: colors.primary,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 6
+    paddingVertical: 8,
+    borderRadius: radii.pill
   },
   loginBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -457,7 +464,7 @@ const styles = StyleSheet.create({
     height: 36,
     maxHeight: 36,
     paddingHorizontal: 12,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: 'transparent',
     alignSelf: 'center',
@@ -466,7 +473,7 @@ const styles = StyleSheet.create({
   },
   tabActive: {
     backgroundColor: colors.primaryMuted,
-    borderColor: 'rgba(59, 130, 246, 0.35)'
+    borderColor: 'transparent'
   },
   tabText: {
     color: colors.textSecondary,
@@ -484,7 +491,7 @@ const styles = StyleSheet.create({
     borderRadius: 10
   },
   tabBadgeActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.25)'
+    backgroundColor: colors.primaryMuted
   },
   tabBadgeText: {
     color: colors.textMuted,

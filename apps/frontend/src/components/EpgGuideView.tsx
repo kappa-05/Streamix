@@ -11,7 +11,7 @@ import {
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
 import { isMobileLayoutWidth } from '../theme/breakpoints';
 import { Account, Category, EPGChannelSchedule, EPGProgram, LiveStream } from '../types';
 
@@ -235,7 +235,7 @@ export const EpgGuideView: React.FC<EpgGuideViewProps> = ({
                   onPress={() => onPlayChannel(selectedChannel)}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="play" size={15} color="#fff" />
+                  <Ionicons name="play" size={15} color={colors.onPrimary} />
                   <Text style={styles.playNowBtnText}>Guarda Ora</Text>
                 </TouchableOpacity>
               </View>
@@ -349,14 +349,14 @@ const styles = StyleSheet.create({
   catPill: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border
   },
   catPillActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   catPillText: {
     color: colors.textSecondary,
@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
     margin: 12,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     borderWidth: 1,
     borderColor: colors.border
   },
@@ -424,20 +424,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 8,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     marginBottom: 6,
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: 'transparent'
   },
   channelItemActive: {
-    borderColor: colors.primary,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)'
+    borderColor: colors.borderHighlight,
+    backgroundColor: colors.primaryMuted
   },
   chLogoWrapper: {
     width: 36,
     height: 36,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -490,7 +490,7 @@ const styles = StyleSheet.create({
   largeLogoWrapper: {
     width: 44,
     height: 44,
-    borderRadius: 6,
+    borderRadius: radii.sm,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
@@ -518,7 +518,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 3
@@ -527,10 +527,10 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: colors.accentRed
+    backgroundColor: colors.textPrimary
   },
   liveBadgeText: {
-    color: colors.accentRed,
+    color: colors.textPrimary,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5
@@ -546,10 +546,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 6
+    borderRadius: radii.pill
   },
   playNowBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -574,14 +574,14 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 8
   },
   programCardNow: {
-    borderColor: 'rgba(59, 130, 246, 0.4)',
-    backgroundColor: 'rgba(59, 130, 246, 0.07)'
+    borderColor: colors.borderHighlight,
+    backgroundColor: colors.primaryMuted
   },
   timeBox: {
     width: 56,
@@ -622,13 +622,13 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   inOndaBadge: {
-    backgroundColor: colors.accentGreen,
+    backgroundColor: colors.liveRed,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 3
   },
   inOndaText: {
-    color: '#052e16',
+    color: colors.textPrimary,
     fontSize: 9,
     fontWeight: '800',
     letterSpacing: 0.5
@@ -648,10 +648,10 @@ const styles = StyleSheet.create({
   },
   progressBar: {
     height: '100%',
-    backgroundColor: colors.accentGreen
+    backgroundColor: colors.primary
   },
   progressPctText: {
-    color: colors.accentGreen,
+    color: colors.textSecondary,
     fontSize: 10,
     fontWeight: '700'
   },

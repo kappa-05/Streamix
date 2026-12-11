@@ -27,7 +27,7 @@ test('modale registrazione si apre (senza inviare nulla) e si chiude', async ({ 
   await gotoTab(page, 'settings', 'PERSONALIZZAZIONE');
   await page.getByText('Non hai un account? Crea account').click();
   await expect(page.getByText('Crea account Streamix')).toBeVisible();
-  await expect(page.getByPlaceholder('es. Giuseppe')).toBeVisible();
+  await expect(page.getByPlaceholder('Il tuo nome')).toBeVisible();
   await page.getByLabel('Chiudi').first().click();
   await expect(page.getByText('Crea account Streamix')).toBeHidden();
   expect(net.supabaseRequests, `chiamate Supabase aprendo la modale: ${net.supabaseRequests.join(' | ')}`).toEqual([]);

@@ -13,7 +13,7 @@ import {
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { isCompactWidth } from '../theme/breakpoints';
 import { Account } from '../types';
 import { XtreamAPI } from '../services/api';
@@ -59,6 +59,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [savedAccounts, setSavedAccounts] = useState<Account[]>([]);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -162,7 +163,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <Ionicons
                   name="server-outline"
                   size={15}
-                  color={loginMode === 'xtream' ? '#fff' : colors.textSecondary}
+                  color={loginMode === 'xtream' ? colors.onPrimary : colors.textSecondary}
                 />
                 <Text style={[styles.modeTabText, loginMode === 'xtream' && styles.modeTabTextActive]}>
                   Xtream Codes
@@ -176,7 +177,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <Ionicons
                   name="link-outline"
                   size={15}
-                  color={loginMode === 'm3u' ? '#fff' : colors.textSecondary}
+                  color={loginMode === 'm3u' ? colors.onPrimary : colors.textSecondary}
                 />
                 <Text style={[styles.modeTabText, loginMode === 'm3u' && styles.modeTabTextActive]}>
                   Link M3U Diretto
@@ -203,7 +204,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Server URL / Host</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'host' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('host')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="es. http://iptv-server.net:8080"
                     placeholderTextColor={colors.textMuted}
                     value={host}
@@ -215,7 +218,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Username</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'username' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('username')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="Nome utente"
                     placeholderTextColor={colors.textMuted}
                     value={username}
@@ -228,7 +233,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   <Text style={styles.label}>Password</Text>
                   <View style={styles.inputWrapper}>
                     <TextInput
-                      style={[styles.input, { paddingRight: 38 }]}
+                      style={[styles.input, focusedField === 'password' && styles.inputFocused, { paddingRight: 38 }]}
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField(null)}
                       placeholder="Password"
                       placeholderTextColor={colors.textMuted}
                       value={password}
@@ -258,6 +265,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     value={useProxy}
                     onValueChange={setUseProxy}
                     trackColor={{ false: colors.border, true: colors.primary }}
+                    thumbColor={useProxy ? colors.onPrimary : colors.textMuted}
                   />
                 </View>
 
@@ -267,7 +275,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator size="small" color="#fff" />
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
                   ) : (
                     <Text style={styles.submitBtnText}>Connetti Xtream</Text>
                   )}
@@ -280,7 +288,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Nome Playlist (Opzionale)</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'm3uName' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('m3uName')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="es. Mia Playlist M3U"
                     placeholderTextColor={colors.textMuted}
                     value={m3uName}
@@ -291,7 +301,9 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>URL Playlist M3U / M3U8</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'm3uUrl' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('m3uUrl')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="https://example.com/playlist.m3u"
                     placeholderTextColor={colors.textMuted}
                     value={m3uUrl}
@@ -309,6 +321,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     value={useProxy}
                     onValueChange={setUseProxy}
                     trackColor={{ false: colors.border, true: colors.primary }}
+                    thumbColor={useProxy ? colors.onPrimary : colors.textMuted}
                   />
                 </View>
 
@@ -318,7 +331,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator size="small" color="#fff" />
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
                   ) : (
                     <Text style={styles.submitBtnText}>Scarica e Carica M3U</Text>
                   )}
@@ -378,7 +391,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.85)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16
@@ -387,10 +400,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     maxHeight: '92%',
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 8,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: colors.borderHighlight,
+    borderColor: colors.border,
     position: 'relative',
     overflow: 'hidden'
   },
@@ -403,10 +417,10 @@ const styles = StyleSheet.create({
     top: 14,
     right: 14,
     zIndex: 10,
-    width: 30,
-    height: 30,
-    borderRadius: 6,
-    backgroundColor: colors.surface,
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -418,9 +432,9 @@ const styles = StyleSheet.create({
     marginBottom: 14
   },
   headerIconWrapper: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
@@ -428,8 +442,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '700'
+    fontFamily: fontStack,
+    fontSize: 20,
+    fontWeight: '800'
   },
   subtitle: {
     color: colors.textSecondary,
@@ -440,7 +455,7 @@ const styles = StyleSheet.create({
   modeSwitcher: {
     flexDirection: 'row',
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 3,
@@ -452,8 +467,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 7,
-    borderRadius: 4
+    paddingVertical: 8,
+    borderRadius: radii.pill
   },
   modeTabActive: {
     backgroundColor: colors.primary
@@ -464,17 +479,17 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   modeTabTextActive: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontWeight: '700'
   },
 
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    backgroundColor: 'rgba(250, 45, 72, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(220, 38, 38, 0.3)',
-    borderRadius: 6,
+    borderColor: 'rgba(250, 45, 72, 0.3)',
+    borderRadius: radii.md,
     padding: 10,
     gap: 8,
     marginBottom: 12
@@ -506,14 +521,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   input: {
-    height: 38,
+    height: 44,
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,
     color: colors.textPrimary,
     fontSize: 13
+  },
+  inputFocused: {
+    borderColor: colors.borderActive
   },
   eyeBtn: {
     position: 'absolute',
@@ -548,14 +566,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
-    height: 40,
-    borderRadius: 6
+    minHeight: 44,
+    height: 44,
+    borderRadius: radii.pill
   },
   submitBtnDisabled: {
     opacity: 0.6
   },
   submitBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 13,
     fontWeight: '700'
   },
@@ -577,7 +596,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 8,
@@ -599,7 +618,7 @@ const styles = StyleSheet.create({
     borderRadius: 3
   },
   savedTypeBadgeM3U: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)'
+    backgroundColor: colors.primaryMuted
   },
   savedTypeBadgeText: {
     color: colors.textSecondary,
@@ -625,7 +644,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 4
+    borderRadius: radii.pill
   },
   savedConnectText: {
     color: colors.textPrimary,

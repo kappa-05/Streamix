@@ -15,7 +15,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
+
+// Sfondo del foglio dettaglio (anteprima Apple TV+ approvata): più chiaro
+// del nero puro e più scuro delle schede; non è un token di colors.ts.
+const SHEET_BG = '#161618';
 import { isMobileLayoutWidth } from '../theme/breakpoints';
 import {
   Account,
@@ -213,6 +217,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <View style={styles.sheet}>
         <View style={[styles.hero, { minHeight: isMobile ? 620 : Math.max(680, height * 0.88) }]}>
           {backdropImage ? (
             <ImageBackground
@@ -225,10 +230,10 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
 
           <LinearGradient
             colors={[
-              'rgba(8,8,8,0.22)',
-              'rgba(8,8,8,0.62)',
-              'rgba(8,8,8,0.94)',
-              colors.background
+              'rgba(22,22,24,0.22)',
+              'rgba(22,22,24,0.62)',
+              'rgba(22,22,24,0.94)',
+              SHEET_BG
             ]}
             locations={[0, 0.38, 0.76, 1]}
             style={StyleSheet.absoluteFill}
@@ -241,7 +246,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
               onPress={onClose}
               accessibilityLabel="Torna indietro"
             >
-              <Ionicons name="arrow-back" size={22} color="#fff" />
+              <Ionicons name="arrow-back" size={18} color={colors.textPrimary} />
             </Pressable>
 
             <Text style={styles.brand}>STREAMIX</Text>
@@ -331,7 +336,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
                           if (vodItem) onPlayVod(vodItem, resumeTime);
                         }}
                       >
-                        <Ionicons name="play" size={19} color="#fff" />
+                        <Ionicons name="play" size={19} color={colors.onPrimary} />
                         <Text style={styles.playButtonText}>Riprendi</Text>
                         <View style={styles.resumeProgressTrack}>
                           <View
@@ -351,7 +356,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
                           if (vodItem) onPlayVod(vodItem, 0);
                         }}
                       >
-                        <Ionicons name="refresh" size={19} color="#fff" />
+                        <Ionicons name="refresh" size={19} color={colors.textPrimary} />
                         <Text style={styles.secondaryButtonText}>Ricomincia</Text>
                       </Pressable>
                     </>
@@ -360,7 +365,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
                       style={styles.playButton}
                       onPress={handlePlay}
                     >
-                      <Ionicons name="play" size={19} color="#fff" />
+                      <Ionicons name="play" size={19} color={colors.onPrimary} />
                       <Text style={styles.playButtonText}>Riproduci</Text>
                     </Pressable>
                   )}
@@ -372,7 +377,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
                     <Ionicons
                       name={isFavorite ? 'star' : 'star-outline'}
                       size={20}
-                      color={isFavorite ? colors.accentAmber : '#fff'}
+                      color={isFavorite ? colors.accentAmber : colors.textPrimary}
                     />
                     <Text style={styles.secondaryButtonText}>
                       {isFavorite ? 'Nei preferiti' : 'Aggiungi ai preferiti'}
@@ -389,7 +394,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
                   <Ionicons
                     name={isFavorite ? 'star' : 'star-outline'}
                     size={20}
-                    color={isFavorite ? colors.accentAmber : '#fff'}
+                    color={isFavorite ? colors.accentAmber : colors.textPrimary}
                   />
                   <Text style={styles.secondaryButtonText}>
                     {isFavorite ? 'Nei preferiti' : 'Aggiungi ai preferiti'}
@@ -535,6 +540,7 @@ export const ContentDetailsScreen: React.FC<ContentDetailsScreenProps> = ({
             </>
           )}
         </View>
+        </View>
       </ScrollView>
     </View>
   );
@@ -544,19 +550,30 @@ const styles = StyleSheet.create({
   screen: {
     ...StyleSheet.absoluteFill,
     zIndex: 100,
-    backgroundColor: colors.background
+    backgroundColor: colors.modalOverlay
+  },
+  // Foglio dettaglio Apple TV+: centrato, raggio 22, sfondo #161618.
+  sheet: {
+    width: '100%',
+    maxWidth: 1180,
+    alignSelf: 'center',
+    backgroundColor: SHEET_BG,
+    borderRadius: radii.lg,
+    overflow: 'hidden'
   },
   scroll: {
     flex: 1
   },
   scrollContent: {
-    flexGrow: 1
+    flexGrow: 1,
+    paddingVertical: 24,
+    paddingHorizontal: 16
   },
   hero: {
     width: '100%',
     justifyContent: 'space-between',
     position: 'relative',
-    backgroundColor: colors.backgroundSecondary,
+    backgroundColor: SHEET_BG,
     overflow: 'hidden'
   },
   heroOverlay: {
@@ -573,10 +590,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(30,30,30,0.85)',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.glassButton,
+    borderWidth: 1,
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -614,10 +633,10 @@ const styles = StyleSheet.create({
   poster: {
     width: 250,
     height: 375,
-    borderRadius: 12,
+    borderRadius: radii.md,
     backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(56,189,248,0.38)',
+    borderColor: colors.borderHighlight,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 16 },
     shadowOpacity: 0.55,
@@ -640,16 +659,17 @@ const styles = StyleSheet.create({
     marginBottom: 12
   },
   title: {
+    fontFamily: fontStack,
     color: colors.textPrimary,
-    fontSize: 48,
-    fontWeight: '900',
+    fontSize: 52,
+    fontWeight: '800',
     lineHeight: 56,
     letterSpacing: -1,
     marginBottom: 20
   },
   titleMobile: {
-    fontSize: 29,
-    lineHeight: 36,
+    fontSize: 32,
+    lineHeight: 38,
     textAlign: 'center'
   },
   metadataRow: {
@@ -674,7 +694,7 @@ const styles = StyleSheet.create({
     fontWeight: '700'
   },
   plot: {
-    color: '#dedee2',
+    color: colors.textPrimary,
     fontSize: 15,
     lineHeight: 26,
     maxWidth: 680
@@ -701,16 +721,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: radii.pill,
     backgroundColor: colors.primary,
-    shadowColor: colors.primary,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.28,
+    shadowOpacity: 0.4,
     shadowRadius: 12,
     elevation: 6
   },
   playButtonText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '800'
   },
@@ -720,11 +740,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 4,
-    backgroundColor: 'rgba(255,255,255,0.24)'
+    backgroundColor: 'rgba(0,0,0,0.18)'
   },
   resumeProgressFill: {
     height: 4,
-    backgroundColor: '#ffffff'
+    backgroundColor: colors.onPrimary
   },
   secondaryButton: {
     minHeight: 52,
@@ -734,10 +754,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 9,
     paddingHorizontal: 17,
-    borderRadius: 8,
+    borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
-    backgroundColor: 'rgba(15,15,15,0.88)',
+    borderColor: colors.border,
+    backgroundColor: colors.glassButton,
     alignSelf: 'flex-start',
     marginTop: 16
   },
@@ -796,9 +816,10 @@ const styles = StyleSheet.create({
     paddingTop: 28
   },
   sectionTitle: {
+    fontFamily: fontStack,
     color: colors.textPrimary,
     fontSize: 22,
-    fontWeight: '900',
+    fontWeight: '800',
     marginBottom: 22
   },
   seasonList: {
@@ -808,7 +829,7 @@ const styles = StyleSheet.create({
   seasonButton: {
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border
@@ -841,9 +862,9 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border
   },
   episodePlay: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 64,
+    height: 40,
+    borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center'

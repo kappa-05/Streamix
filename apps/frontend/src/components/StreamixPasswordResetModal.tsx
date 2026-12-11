@@ -24,7 +24,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { isCompactWidth } from '../theme/breakpoints';
 import {
   getEmailRedirectTo,
@@ -50,6 +50,7 @@ export const StreamixPasswordResetModal: React.FC<StreamixPasswordResetModalProp
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<ModalStep>('form');
   const [sentEmail, setSentEmail] = useState('');
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   const resetState = () => {
     setEmail('');
@@ -145,7 +146,9 @@ export const StreamixPasswordResetModal: React.FC<StreamixPasswordResetModalProp
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Email</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'email' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('email')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="es. nome@example.com"
                     placeholderTextColor={colors.textMuted}
                     value={email}
@@ -165,7 +168,7 @@ export const StreamixPasswordResetModal: React.FC<StreamixPasswordResetModalProp
                   disabled={loading}
                 >
                   {loading ? (
-                    <ActivityIndicator size="small" color="#fff" />
+                    <ActivityIndicator size="small" color={colors.onPrimary} />
                   ) : (
                     <Text style={styles.submitBtnText}>Invia link di recupero</Text>
                   )}
@@ -186,7 +189,7 @@ export const StreamixPasswordResetModal: React.FC<StreamixPasswordResetModalProp
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.85)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -195,10 +198,11 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 460,
     maxHeight: '92%',
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 8,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: colors.borderHighlight,
+    borderColor: colors.border,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -211,10 +215,10 @@ const styles = StyleSheet.create({
     top: 14,
     right: 14,
     zIndex: 10,
-    width: 30,
-    height: 30,
-    borderRadius: 6,
-    backgroundColor: colors.surface,
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -226,9 +230,9 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   headerIconWrapper: {
-    width: 42,
-    height: 42,
-    borderRadius: 8,
+    width: 44,
+    height: 44,
+    borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
@@ -236,8 +240,9 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 18,
-    fontWeight: '700',
+    fontFamily: fontStack,
+    fontSize: 20,
+    fontWeight: '800',
   },
   subtitle: {
     color: colors.textSecondary,
@@ -249,10 +254,10 @@ const styles = StyleSheet.create({
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+    backgroundColor: 'rgba(250, 45, 72, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(220, 38, 38, 0.3)',
-    borderRadius: 6,
+    borderColor: 'rgba(250, 45, 72, 0.3)',
+    borderRadius: radii.md,
     padding: 10,
     gap: 8,
     marginBottom: 12,
@@ -272,14 +277,17 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   input: {
-    height: 38,
+    height: 44,
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,
     color: colors.textPrimary,
     fontSize: 13,
+  },
+  inputFocused: {
+    borderColor: colors.borderActive
   },
   fieldError: {
     color: colors.accentRed,
@@ -290,15 +298,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
-    height: 40,
-    borderRadius: 6,
+    minHeight: 44,
+    height: 44,
+    borderRadius: radii.pill,
     marginTop: 6,
   },
   submitBtnDisabled: {
     opacity: 0.6,
   },
   submitBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -314,7 +323,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
+    borderRadius: radii.md,
     padding: 18,
     marginBottom: 12,
   },

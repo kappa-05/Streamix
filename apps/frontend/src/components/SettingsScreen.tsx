@@ -9,7 +9,7 @@ import {
   View
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { Account } from '../types';
 import {
   deleteStreamixAccount,
@@ -118,6 +118,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [deleteUnderstood, setDeleteUnderstood] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   const handleSaveDisplayName = async () => {
     const validation = validateDisplayName(nameDraft);
@@ -325,7 +326,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>Nome visualizzato</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, focusedField === 'displayName' && styles.inputFocused]}
+                    onFocus={() => setFocusedField('displayName')}
+                    onBlur={() => setFocusedField(null)}
                     placeholder="es. Giuseppe"
                     placeholderTextColor={colors.textMuted}
                     value={nameDraft}
@@ -346,7 +349,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     activeOpacity={0.75}
                   >
                     {nameSaving ? (
-                      <ActivityIndicator size="small" color="#fff" />
+                      <ActivityIndicator size="small" color={colors.onPrimary} />
                     ) : (
                       <Text style={styles.submitBtnText}>Salva nome</Text>
                     )}
@@ -452,7 +455,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     {deleteLoading ? (
                       <ActivityIndicator size="small" color="#fff" />
                     ) : (
-                      <Text style={styles.submitBtnText}>Elimina definitivamente</Text>
+                      <Text style={styles.deleteBtnText}>Elimina definitivamente</Text>
                     )}
                   </TouchableOpacity>
                   <TouchableOpacity
@@ -479,7 +482,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 si chiude con la X, sparisce al login riuscito. */}
             {streamixSessionNotice && (
               <View style={styles.noticeBox}>
-                <Ionicons name="alert-circle-outline" size={16} color="#e8b85b" />
+                <Ionicons name="alert-circle-outline" size={16} color={colors.accentAmber} />
                 <Text style={styles.noticeBoxText}>{streamixSessionNotice.message}</Text>
                 {onDismissStreamixSessionNotice && (
                   <TouchableOpacity
@@ -543,21 +546,21 @@ const styles = StyleSheet.create({
   content: { padding: 24, paddingBottom: 48, maxWidth: 920, width: '100%', alignSelf: 'center' },
   heading: { marginBottom: 24 },
   eyebrow: { color: colors.primary, fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginBottom: 7 },
-  title: { color: colors.textPrimary, fontSize: 30, fontWeight: '800' },
+  title: { color: colors.textPrimary, fontFamily: fontStack, fontSize: 30, fontWeight: '800' },
   subtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 6 },
-  section: { backgroundColor: colors.backgroundSecondary, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 18, marginBottom: 16 },
+  section: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radii.md, padding: 18, marginBottom: 16 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 12 },
-  sectionTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700' },
+  sectionTitle: { color: colors.textPrimary, fontFamily: fontStack, fontSize: 15, fontWeight: '700' },
   helper: { color: colors.textMuted, fontSize: 12, lineHeight: 18, marginBottom: 12 },
   options: { gap: 8 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, backgroundColor: colors.card },
-  optionSelected: { borderColor: colors.primary, backgroundColor: 'rgba(59, 130, 246, 0.08)' },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, padding: 12, backgroundColor: colors.surface },
+  optionSelected: { borderColor: colors.borderActive, backgroundColor: colors.primaryMuted },
   optionIcon: { width: 36, height: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  optionIconSelected: { backgroundColor: 'rgba(59, 130, 246, 0.14)' },
+  optionIconSelected: { backgroundColor: colors.primaryMuted },
   optionText: { flex: 1 },
   optionTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
   optionDescription: { color: colors.textMuted, fontSize: 11, marginTop: 3 },
-  accountCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, borderRadius: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
+  accountCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, borderRadius: radii.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginBottom: 8 },
   accountIcon: { width: 38, height: 38, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   accountInfo: { flex: 1 },
   accountName: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
@@ -565,7 +568,7 @@ const styles = StyleSheet.create({
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusOn: { backgroundColor: colors.accentGreen },
   statusOff: { backgroundColor: colors.textMuted },
-  actionButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 12, borderRadius: 9, backgroundColor: colors.card, marginTop: 7 },
+  actionButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 12, borderRadius: radii.md, backgroundColor: colors.surface, marginTop: 7 },
   actionButtonDisabled: { opacity: 0.6 },
   actionText: { flex: 1, color: colors.textPrimary, fontSize: 12, fontWeight: '600' },
   disabledText: { color: colors.textMuted },
@@ -573,35 +576,37 @@ const styles = StyleSheet.create({
   // modale di registrazione del Blocco 4.
   inputGroup: { marginBottom: 10 },
   label: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginBottom: 4 },
-  input: { height: 38, backgroundColor: colors.card, borderRadius: 6, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 13 },
-  errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(220, 38, 38, 0.12)', borderWidth: 1, borderColor: 'rgba(220, 38, 38, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
+  input: { height: 44, backgroundColor: colors.surface, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, color: colors.textPrimary, fontSize: 13 },
+  inputFocused: { borderColor: colors.borderActive },
+  errorBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(250, 45, 72, 0.12)', borderWidth: 1, borderColor: 'rgba(250, 45, 72, 0.3)', borderRadius: radii.md, padding: 10, gap: 8, marginBottom: 12 },
   errorBoxText: { color: colors.accentRed, fontSize: 12, flex: 1 },
   infoBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(66, 201, 138, 0.12)', borderWidth: 1, borderColor: 'rgba(66, 201, 138, 0.3)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
   infoBoxText: { color: colors.accentGreen, fontSize: 12, flex: 1 },
   // Avviso account (Fase 4, Blocco 9): ambra, come il banner in App.
-  noticeBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(232, 184, 91, 0.12)', borderWidth: 1, borderColor: 'rgba(232, 184, 91, 0.4)', borderRadius: 6, padding: 10, gap: 8, marginBottom: 12 },
+  noticeBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(233, 184, 91, 0.12)', borderWidth: 1, borderColor: 'rgba(233, 184, 91, 0.4)', borderRadius: radii.md, padding: 10, gap: 8, marginBottom: 12 },
   noticeBoxText: { color: colors.textPrimary, fontSize: 12, flex: 1, lineHeight: 17 },
   // Sincronizzazione (Fase 4, Blocco 8).
-  syncBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 9, padding: 12, marginBottom: 12 },
+  syncBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, padding: 12, marginBottom: 12 },
   syncInfo: { flex: 1 },
   syncTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', marginBottom: 2 },
   syncText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   syncNote: { color: colors.textMuted, fontSize: 11, lineHeight: 16, marginTop: 4 },
-  syncBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 10, height: 32 },
+  syncBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.glassButton, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill, paddingHorizontal: 12, height: 32 },
   syncBtnText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
-  submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, height: 40, borderRadius: 6, marginTop: 6 },
+  submitBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, minHeight: 44, height: 44, borderRadius: radii.pill, marginTop: 6 },
   submitBtnDisabled: { opacity: 0.6 },
-  submitBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  submitBtnText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' },
+  deleteBtnText: { color: colors.primary, fontSize: 13, fontWeight: '700' },
   // Profilo + eliminazione (Fase 4, Blocco 7).
   inlineButtons: { flexDirection: 'row', gap: 8, marginTop: 6 },
   inlineButton: { flex: 1, marginTop: 0 },
-  secondaryBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, height: 40, borderRadius: 6 },
+  secondaryBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.glassButton, borderWidth: 1, borderColor: colors.border, minHeight: 44, height: 44, borderRadius: radii.pill },
   secondaryBtnText: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
-  deletePanel: { backgroundColor: 'rgba(220, 38, 38, 0.08)', borderWidth: 1, borderColor: 'rgba(220, 38, 38, 0.3)', borderRadius: 9, padding: 12, marginTop: 7 },
+  deletePanel: { backgroundColor: 'rgba(250, 45, 72, 0.08)', borderWidth: 1, borderColor: 'rgba(250, 45, 72, 0.3)', borderRadius: radii.md, padding: 12, marginTop: 7 },
   deleteTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', marginBottom: 6 },
   deleteText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, marginBottom: 8 },
   checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginBottom: 10 },
   checkText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, flex: 1 },
-  deleteBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accentRed, height: 40, borderRadius: 6 },
+  deleteBtn: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.liveRed, minHeight: 44, height: 44, borderRadius: radii.pill },
   footer: { color: colors.textMuted, fontSize: 10, textAlign: 'center', marginTop: 8 }
 });

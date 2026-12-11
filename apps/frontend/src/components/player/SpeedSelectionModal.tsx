@@ -7,7 +7,7 @@ import {
   ScrollView
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { PlaybackSpeed } from '../../types';
 
 interface SpeedSelectionModalProps {
@@ -38,7 +38,7 @@ export const SpeedSelectionModal: React.FC<SpeedSelectionModalProps> = ({
             <Text style={styles.title}>Velocità di Riproduzione</Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Chiudi">
-            <Ionicons name="close" size={20} color="#fff" />
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(3, 5, 8, 0.78)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 60,
@@ -91,10 +91,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#121724',
-    borderRadius: 18,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: colors.border,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 18 },
@@ -109,7 +110,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)'
+    borderBottomColor: colors.border
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -117,15 +118,15 @@ const styles = StyleSheet.create({
     gap: 10
   },
   title: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '700'
   },
   closeBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -141,9 +142,9 @@ const styles = StyleSheet.create({
     marginBottom: 4
   },
   rowActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    backgroundColor: colors.primaryMuted,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)'
+    borderColor: colors.borderHighlight
   },
   label: {
     marginLeft: 12,
@@ -152,7 +153,7 @@ const styles = StyleSheet.create({
     fontWeight: '500'
   },
   labelActive: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontWeight: '700'
   }
 });

@@ -405,3 +405,94 @@ reale con utente confermato resta la spec 07.
 - Registrazione: tolto il segnaposto "es. Giuseppe" dal campo del nome
   visualizzato, ora "Il tuo nome" (`StreamixSignUpModal.tsx`).
 - Verifiche: frontend 538/538, tsc pulito, `git diff --check` pulito.
+
+## Restyling Apple TV+ — richiesta Giuseppe 2026-12-11 (NON un blocco numerato)
+
+Decisione di Giuseppe ~17:20 CET: applicare all'app la grafica ispirata
+ad Apple TV+ vista nell'anteprima (artefatto "anteprima-stile-apple-tv";
+lo stile Spotify era stato scartato da Giuseppe). Solo restyling visivo:
+nessun cambio di funzioni, testi, flussi, breakpoint o dipendenze.
+Lavoro in 5 parti parallele + verifica finale del parent. NESSUN commit
+su main, NESSUN merge, NESSUN deploy in produzione (un push su main
+ridistribuirebbe anche Render + Vercel).
+
+Anteprima (2026-12-11 ~18:04 CET): Giuseppe ha chiesto un link di prova.
+Ramo `preview/restyling-apple-tv` creato da main @ d9272f2; Vercel genera
+il deploy di anteprima dal ramo. Main intatto. Push del ramo su GitHub
+~18:12 CET (commit remoto `2fe40b92`); nessun merge, nessuna PR.
+
+Token (da `src/theme/colors.ts`, verificati sull'anteprima):
+sfondo #000000, superfici #0a0a0c / #1c1c1e / #2c2c2e, vetro
+`rgba(22,22,24,0.72)` + blur 20px su web, bordi hairline
+`rgba(255,255,255,0.12)`, primario bianco #ffffff con testo
+`onPrimary` #000000, rosso LIVE #fa2d48, testi #f5f5f7 / #a1a1a6 /
+#77777d, raggi 14px schede / 22px modali / 999px pillole, fontStack di
+sistema Apple. Foglio dettaglio/modali #161618 (valore dell'anteprima).
+Regola applicata ovunque: ogni sfondo `colors.primary` ha testo/icone
+`onPrimary` (trovati e sistemati ~20 punti bianco-su-bianco: pulsanti
+Accedi, Riproduci, Guarda Ora, tab attive, spinner sui pulsanti bianchi,
+ecc.). `public/manifest.json` e `index.html`: theme/background #000000.
+
+Cosa cambia, schermata per schermata:
+- Navigazione (Header, MobileHeader, BottomNav, CategorySelector,
+  fogli categoria/account): barre in vetro smerigliato, ricerca a
+  pillola, tab attiva = pillola traslucida + testo bianco, Accedi =
+  pillola bianca + testo nero, bottom nav mobile con icone 23px.
+- Home: NUOVO hero cinematografico (locandina a tutto campo +
+  LinearGradient, kicker maiuscolo, titolo 800 fino a 44px, pulsanti
+  "Riprendi"/"Riproduci"/"Vedi dettagli" bianco + "Più info" in vetro;
+  fonte: prima cronologia con locandina, altrimenti primo film, altrimenti
+  prima serie; senza locandina niente hero e resta l'intestazione
+  "LA TUA LIBRERIA / Home"). Locandine raggio 14, badge NUOVO bianco,
+  barre di avanzamento bianche.
+- Catalogo (StreamCard, MobileVodCard, MobileLiveItem, ContinueWatching,
+  Cerca): schede raggio 14, badge LIVE rosso pieno, chip ricerca con
+  attivo bianco + testo nero, riga "A seguire" in MobileLiveItem (dato
+  già presente, niente inventato).
+- Dettagli + Guida TV: foglio centrato raggio 22 sfondo #161618, titolo
+  fino a 52px, "Riproduci" bianco + "La mia lista" in vetro, chiudi
+  circolare in vetro 34px; EPG con "Guarda Ora" bianco, badge LIVE rossi,
+  barra bianca; guardia Fase 6 (paddingRight 56, X/Guarda Ora) intatta.
+- Login/account/impostazioni: modali raggio 22 #161618, input 44px
+  raggio 14 con focus bianco, primari pillola bianca + testo nero,
+  secondari in vetro; testi invariati (nota "L'account non è un
+  servizio...", nota credenziali IPTV, "Il tuo nome").
+- Lettore (UniversalVideoPlayer, solo stili): barre in vetro, play
+  circolare bianco + icona nera (anche mini-player), scrubber bianco
+  (rosso solo per live), "Torna alla diretta" in vetro, HUD/errori con
+  token. Mini-player mantenuto (l'anteprima non lo aveva, l'app sì).
+
+Verifiche finali (2026-12-11):
+- Frontend Vitest: 538/538 (30 file). Backend: 65/65. `tsc`: pulito.
+  `git diff --check`: pulito. Export web Expo da zero: OK (config
+  Supabase di test incorporata; `.env` temporaneo rimosso dopo).
+- E2E Playwright completa: 60/60 + 4 saltati (spec 07 senza utente).
+  Prima corsa: 42 verdi + 18 falliti — 15 WebKit per
+  `libgstreamer-1.0.so.0` mancante dopo riavvio VM (incidente di ambiente
+  già visto in Fase 6/Blocco 8; risolto con `npx playwright install-deps
+  webkit`, ~13 minuti) + 3 Chromium su spec 06 che aspettava il vecchio
+  segnaposto "es. Giuseppe" (rimosso da Giuseppe nel commit d9272f2:
+  spec aggiornata a "Il tuo nome"). Seconda corsa da zero: 60/60.
+- Verifica visiva (screenshot in `~/workspace/anteprima-restyling/`):
+  00-login-desktop, 01-home-desktop (hero), 02-dettaglio-desktop,
+  03-live-desktop (via M3U, lo Xtream di prova non ha live), 04-login-mobile,
+  05-home-mobile. Nessun testo tagliato, nessuna sovrapposizione, nessuno
+  scroll orizzontale della pagina. Locandine vuote/scure solo perché i
+  dati di prova non hanno poster (non un difetto del restyling).
+
+Riserve:
+- Il vetro (backdrop-filter) si vede solo in browser: senza blur resta
+  il fondo rgba, comunque leggibile.
+- Hero: l'anno compare sia nel kicker sia nella riga meta (ridondanza
+  voluta dalla specifica); etichetta serie = "Vedi dettagli" (apre i
+  dettagli, "Riproduci" sarebbe fuorviante).
+- "A seguire" in EPG: presente solo in MobileLiveItem (dato già esposto);
+  nelle viste guida non esiste il dato del programma successivo, quindi
+  non è stata inventata alcuna etichetta.
+- `SettingsScreen.tsx:332`: il campo "Nome visualizzato" in Impostazioni
+  ha ancora il segnaposto "es. Giuseppe" (la correzione d9272f2, chiesta
+  da Giuseppe per la schermata di login/registrazione, toccava solo
+  `StreamixSignUpModal`). Se Giuseppe vuole toglierlo anche lì, è una
+  riga — da decidere con lui, non fatto di iniziativa.
+- La verifica visiva resta da fare da Giuseppe su iPhone/iPad prima di
+  qualsiasi push.

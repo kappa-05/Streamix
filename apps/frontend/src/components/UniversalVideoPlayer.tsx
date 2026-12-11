@@ -10,7 +10,7 @@ import {
   ActivityIndicator
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
 import { isCompactWidth } from '../theme/breakpoints';
 import { PlayingStream, Account, SeriesEpisode } from '../types';
 import { usePlayerCore } from './player/usePlayerCore';
@@ -21,6 +21,12 @@ import { QualitySelectionModal } from './player/QualitySelectionModal';
 import { SpeedSelectionModal } from './player/SpeedSelectionModal';
 import { KeyboardShortcutsModal } from './player/KeyboardShortcutsModal';
 import { PlayerDiagnosticsModal } from './player/PlayerDiagnosticsModal';
+
+// Vetro smerigliato (web): blur sopra il fondo rgba di colors.glass;
+// su nativo resta solo il fondo semitrasparente. Stesso schema di
+// Header / MobileBottomNav.
+const glassBlur =
+  Platform.OS === 'web' ? ({ backdropFilter: 'saturate(180%) blur(20px)' } as any) : null;
 
 interface UniversalVideoPlayerProps {
   visible: boolean;
@@ -499,9 +505,9 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
         style={{
           width: '100%',
           height: '100%',
-          backgroundColor: '#000',
+          backgroundColor: colors.background,
           objectFit: videoFit,
-          borderRadius: isMinimized ? 12 : 0
+          borderRadius: isMinimized ? radii.md : 0
         }}
         autoPlay
         playsInline
@@ -520,7 +526,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
       {/* ── 4. In-Playback Buffering Spinner (Never covers video with full poster) ── */}
       {!isMinimized && isBuffering && firstFrameRendered && (
         <View style={styles.bufferingHud} pointerEvents="none">
-          <View style={styles.bufferingHudPill}>
+          <View style={[styles.bufferingHudPill, glassBlur]}>
             <ActivityIndicator size="small" color={colors.primary} />
             <Text style={styles.bufferingHudText}>Buffering...</Text>
           </View>
@@ -529,19 +535,19 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
 
       {/* ── 5. Aspect Ratio HUD Feedback ── */}
       {!isMinimized && fitFeedback !== null && (
-        <View style={styles.hudBadge} pointerEvents="none">
-          <Ionicons name="scan-outline" size={24} color="#fff" />
+        <View style={[styles.hudBadge, glassBlur]} pointerEvents="none">
+          <Ionicons name="scan-outline" size={24} color={colors.textPrimary} />
           <Text style={styles.hudBadgeText}>{fitFeedback}</Text>
         </View>
       )}
 
       {/* ── 6. Volume HUD Feedback ── */}
       {!isMinimized && volumeFeedback !== null && (
-        <View style={styles.hudBadge} pointerEvents="none">
+        <View style={[styles.hudBadge, glassBlur]} pointerEvents="none">
           <Ionicons
             name={volumeFeedback === 0 ? 'volume-mute' : volumeFeedback < 50 ? 'volume-low' : 'volume-high'}
             size={26}
-            color="#fff"
+            color={colors.textPrimary}
           />
           <Text style={styles.hudBadgeText}>{volumeFeedback}%</Text>
         </View>
@@ -550,11 +556,11 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
       {/* ── 7. Muted Autoplay Warning Banner ── */}
       {!isMinimized && showMutedBanner && (
         <TouchableOpacity
-          style={styles.unmuteBanner}
+          style={[styles.unmuteBanner, glassBlur]}
           activeOpacity={0.85}
           onPress={dismissMutedBanner}
         >
-          <Ionicons name="volume-mute" size={18} color="#fff" />
+          <Ionicons name="volume-mute" size={18} color={colors.textPrimary} />
           <Text style={styles.unmuteBannerText}>Audio disattivato dal browser — Clicca per attivare l'audio</Text>
           <Ionicons name="volume-high" size={18} color={colors.primary} />
         </TouchableOpacity>
@@ -563,13 +569,13 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
       {/* ── 8. Error Overlay with Retry ── */}
       {!isMinimized && errorMsg && (
         <View style={styles.errorOverlay}>
-          <View style={styles.errorCard}>
-            <Ionicons name="alert-circle-outline" size={44} color="#ef4444" />
+          <View style={[styles.errorCard, glassBlur]}>
+            <Ionicons name="alert-circle-outline" size={44} color={colors.accentRed} />
             <Text style={styles.errorHeading}>Errore di Riproduzione</Text>
             <Text style={styles.errorDesc}>{errorMsg}</Text>
             <View style={styles.errorActions}>
               <TouchableOpacity style={styles.retryBtn} onPress={retry}>
-                <Ionicons name="refresh" size={16} color="#fff" />
+                <Ionicons name="refresh" size={16} color={colors.onPrimary} />
                 <Text style={styles.retryBtnText}>Riprova</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.closeBtn} onPress={handleClose}>
@@ -582,16 +588,16 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
 
       {isMinimized && (
         <View style={styles.miniControls}>
-          <TouchableOpacity style={styles.miniBtn} onPress={togglePlayPause} accessibilityLabel={isPlaying ? 'Pausa' : 'Riproduci'}>
-            <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color="#fff" />
+          <TouchableOpacity style={styles.miniPlayBtn} onPress={togglePlayPause} accessibilityLabel={isPlaying ? 'Pausa' : 'Riproduci'}>
+            <Ionicons name={isPlaying ? 'pause' : 'play'} size={18} color={colors.onPrimary} />
           </TouchableOpacity>
           {onToggleMinimize && (
-            <TouchableOpacity style={styles.miniBtn} onPress={onToggleMinimize} accessibilityLabel="Espandi player">
-              <Ionicons name="expand-outline" size={18} color="#fff" />
+            <TouchableOpacity style={[styles.miniBtn, glassBlur]} onPress={onToggleMinimize} accessibilityLabel="Espandi player">
+              <Ionicons name="expand-outline" size={18} color={colors.textPrimary} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={styles.miniBtn} onPress={handleClose} accessibilityLabel="Chiudi player">
-            <Ionicons name="close" size={18} color="#fff" />
+          <TouchableOpacity style={[styles.miniBtn, glassBlur]} onPress={handleClose} accessibilityLabel="Chiudi player">
+            <Ionicons name="close" size={18} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
       )}
@@ -599,7 +605,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
       {/* Resume prompt */}
       {!isMinimized && resumePrompt?.visible && (
         <View style={styles.resumeOverlay}>
-          <View style={styles.resumeCard}>
+          <View style={[styles.resumeCard, glassBlur]}>
             <Ionicons name="play-circle-outline" size={34} color={colors.primary} />
             <Text style={styles.resumeTitle}>Vuoi riprendere la visione?</Text>
             <Text style={styles.resumeDescription}>Hai lasciato questo contenuto a {formatTime(resumePrompt.time)}.</Text>
@@ -629,7 +635,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
 
       {!isMinimized && autoNextRemaining !== null && nextEpisode && !autoNextCancelled && (
         <View style={styles.autoNextOverlay}>
-          <View style={styles.autoNextCard}>
+          <View style={[styles.autoNextCard, glassBlur]}>
             <Ionicons name="play-forward" size={22} color={colors.primary} />
             <View style={styles.autoNextCopy}>
               <Text style={styles.autoNextTitle}>Prossimo episodio tra {autoNextRemaining}</Text>
@@ -659,15 +665,15 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
           {/* Top Bar */}
           <View style={styles.topBar}>
             <View style={styles.topLeft}>
-              <TouchableOpacity style={styles.backBtn} onPress={handleClose}>
-                <Ionicons name="chevron-back" size={20} color="#fff" />
+              <TouchableOpacity style={[styles.backBtn, glassBlur]} onPress={handleClose}>
+                <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
                 <Text style={styles.backBtnText}>Chiudi</Text>
               </TouchableOpacity>
 
               <View style={styles.titleInfo}>
                 <View style={styles.badgeRow}>
                   <View style={[styles.typeBadge, isLive ? styles.typeBadgeLive : styles.typeBadgeVod]}>
-                    <Text style={styles.typeBadgeText}>
+                    <Text style={[styles.typeBadgeText, !isLive && styles.typeBadgeTextOnLight]}>
                       {isLive ? 'LIVE' : stream.type === 'series' ? 'SERIE' : 'VOD'}
                     </Text>
                   </View>
@@ -685,23 +691,23 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
 
             <View style={styles.topRight}>
               {isLive && onOpenEpg && (
-                <TouchableOpacity style={styles.glassBtn} onPress={onOpenEpg}>
-                  <Ionicons name="calendar-outline" size={16} color="#fff" />
+                <TouchableOpacity style={[styles.glassBtn, glassBlur]} onPress={onOpenEpg}>
+                  <Ionicons name="calendar-outline" size={16} color={colors.textPrimary} />
                   <Text style={styles.glassBtnText}>Guida TV</Text>
                 </TouchableOpacity>
               )}
 
               {onToggleMinimize && !isFullscreen && (
-                <TouchableOpacity style={styles.iconBtn} onPress={onToggleMinimize} accessibilityLabel="Mini-player">
-                  <Ionicons name="contract-outline" size={18} color="#fff" />
+                <TouchableOpacity style={[styles.iconBtn, glassBlur]} onPress={onToggleMinimize} accessibilityLabel="Mini-player">
+                  <Ionicons name="contract-outline" size={18} color={colors.textPrimary} />
                 </TouchableOpacity>
               )}
 
-              <TouchableOpacity style={styles.iconBtn} onPress={() => setShortcutsModalVisible(true)} accessibilityLabel="Scorciatoie">
-                <Ionicons name="help-circle-outline" size={18} color="#fff" />
+              <TouchableOpacity style={[styles.iconBtn, glassBlur]} onPress={() => setShortcutsModalVisible(true)} accessibilityLabel="Scorciatoie">
+                <Ionicons name="help-circle-outline" size={18} color={colors.textPrimary} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.iconBtn} onPress={() => { syncPlaybackQualityDiagnostics(); setDiagnosticsModalVisible(true); }} accessibilityLabel="Diagnostica player">
-                <Ionicons name="pulse-outline" size={18} color="#fff" />
+              <TouchableOpacity style={[styles.iconBtn, glassBlur]} onPress={() => { syncPlaybackQualityDiagnostics(); setDiagnosticsModalVisible(true); }} accessibilityLabel="Diagnostica player">
+                <Ionicons name="pulse-outline" size={18} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
           </View>
@@ -710,7 +716,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
           {!isPlaying && !isBuffering && (
             <View style={styles.centerPlayArea} pointerEvents="box-none">
               <TouchableOpacity style={styles.centerPlayBtn} onPress={togglePlayPause}>
-                <Ionicons name="play" size={44} color="#fff" style={{ marginLeft: 4 }} />
+                <Ionicons name="play" size={44} color={colors.onPrimary} style={{ marginLeft: 4 }} />
               </TouchableOpacity>
             </View>
           )}
@@ -749,6 +755,7 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                   <View
                     style={[
                       styles.hoverTooltip,
+                      glassBlur,
                       { left: isDragging && dragSec !== null ? `${progressPct}%` : `${hoverX}px` }
                     ]}
                   >
@@ -766,28 +773,28 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
               <View style={[styles.bottomLeft, isCompactLayout && styles.bottomLeftCompact]}>
                 {/* Zapping canali (solo live, Fase 3 Blocco 6) */}
                 {isLive && canZap && (
-                  <TouchableOpacity style={styles.ctrlBtn} onPress={onZapPrev} accessibilityLabel="Canale precedente">
-                    <Ionicons name="chevron-back" size={20} color="#fff" />
+                  <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={onZapPrev} accessibilityLabel="Canale precedente">
+                    <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
                   </TouchableOpacity>
                 )}
 
-                <TouchableOpacity style={styles.ctrlBtn} onPress={togglePlayPause}>
-                  <Ionicons name={isPlaying ? 'pause' : 'play'} size={22} color="#fff" />
+                <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={togglePlayPause}>
+                  <Ionicons name={isPlaying ? 'pause' : 'play'} size={22} color={colors.textPrimary} />
                 </TouchableOpacity>
 
                 {isLive && canZap && (
-                  <TouchableOpacity style={styles.ctrlBtn} onPress={onZapNext} accessibilityLabel="Canale successivo">
-                    <Ionicons name="chevron-forward" size={20} color="#fff" />
+                  <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={onZapNext} accessibilityLabel="Canale successivo">
+                    <Ionicons name="chevron-forward" size={20} color={colors.textPrimary} />
                   </TouchableOpacity>
                 )}
 
                 {!isLive && (
                   <>
-                    <TouchableOpacity style={styles.ctrlBtn} onPress={() => seekRelative(-10)}>
-                      <Ionicons name="arrow-undo" size={20} color="#fff" />
+                    <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={() => seekRelative(-10)}>
+                      <Ionicons name="arrow-undo" size={20} color={colors.textPrimary} />
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.ctrlBtn} onPress={() => seekRelative(10)}>
-                      <Ionicons name="arrow-redo" size={20} color="#fff" />
+                    <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={() => seekRelative(10)}>
+                      <Ionicons name="arrow-redo" size={20} color={colors.textPrimary} />
                     </TouchableOpacity>
                   </>
                 )}
@@ -798,12 +805,12 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                   // In diretta resta il badge statico di prima.
                   isBehindLive(liveBehindSeconds) ? (
                     <TouchableOpacity
-                      style={[styles.liveBadge, styles.liveBadgeAction]}
+                      style={[styles.liveBadge, styles.liveBadgeAction, glassBlur]}
                       onPress={seekToLiveEdge}
                       accessibilityLabel="Torna alla diretta"
                     >
-                      <Ionicons name="play-forward" size={12} color="#fff" />
-                      <Text style={styles.liveText}>DIRETTA</Text>
+                      <Ionicons name="play-forward" size={12} color={colors.liveRed} />
+                      <Text style={[styles.liveText, styles.liveTextAction]}>DIRETTA</Text>
                     </TouchableOpacity>
                   ) : (
                     <View style={styles.liveBadge}>
@@ -823,27 +830,27 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                 {/* Audio / Subtitle modal */}
                 {(audioTracks.length > 1 || subtitleTracks.length > 0) && (
                   <TouchableOpacity
-                    style={[styles.ctrlBtn, (activeSubtitleTrack !== -1 || audioTracks.length > 1) && styles.ctrlBtnActive]}
+                    style={[styles.ctrlBtn, glassBlur, (activeSubtitleTrack !== -1 || audioTracks.length > 1) && styles.ctrlBtnActive]}
                     onPress={() => openTrackModal()}
                   >
-                    <Ionicons name="chatbubble-ellipses-outline" size={20} color="#fff" />
+                    <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.textPrimary} />
                   </TouchableOpacity>
                 )}
 
                 {/* Quality modal */}
                 {qualityLevels.length > 1 && (
                   <TouchableOpacity
-                    style={[styles.ctrlBtn, activeQualityLevel !== -1 && styles.ctrlBtnActive]}
+                    style={[styles.ctrlBtn, glassBlur, activeQualityLevel !== -1 && styles.ctrlBtnActive]}
                     onPress={() => setQualityModalVisible(true)}
                   >
-                    <Ionicons name="speedometer-outline" size={20} color="#fff" />
+                    <Ionicons name="speedometer-outline" size={20} color={colors.textPrimary} />
                   </TouchableOpacity>
                 )}
 
                 {/* Playback speed (VOD) */}
                 {!isLive && (
                   <TouchableOpacity
-                    style={[styles.ctrlBtn, playbackSpeed !== 1.0 && styles.ctrlBtnActive]}
+                    style={[styles.ctrlBtn, glassBlur, playbackSpeed !== 1.0 && styles.ctrlBtnActive]}
                     onPress={() => setSpeedModalVisible(true)}
                   >
                     <Text style={styles.speedText}>{playbackSpeed === 1.0 ? '1x' : `${playbackSpeed}x`}</Text>
@@ -852,24 +859,24 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
 
                 {/* Aspect Ratio Toggle (Adatta / Riempi / Allunga) */}
                 <TouchableOpacity
-                  style={[styles.ctrlBtn, videoFit !== 'contain' && styles.ctrlBtnActive]}
+                  style={[styles.ctrlBtn, glassBlur, videoFit !== 'contain' && styles.ctrlBtnActive]}
                   onPress={cycleVideoFit}
                   accessibilityLabel="Formato video (Adatta / Riempi / Allunga)"
                 >
                   <Ionicons
                     name={videoFit === 'cover' ? 'crop' : videoFit === 'fill' ? 'resize' : 'scan-outline'}
                     size={20}
-                    color={videoFit !== 'contain' ? colors.primary : '#fff'}
+                    color={colors.textPrimary}
                   />
                 </TouchableOpacity>
 
                 {/* Volume Button & Hover Slider */}
                 <View style={styles.volumeWrap}>
-                  <TouchableOpacity style={styles.ctrlBtn} onPress={toggleMute}>
+                  <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={toggleMute}>
                     <Ionicons
                       name={isMuted || volume === 0 ? 'volume-mute' : volume < 0.5 ? 'volume-low' : 'volume-high'}
                       size={22}
-                      color="#fff"
+                      color={colors.textPrimary}
                     />
                   </TouchableOpacity>
                   <input
@@ -890,13 +897,13 @@ export const UniversalVideoPlayer: React.FC<UniversalVideoPlayerProps> = ({
                 </View>
 
                 {/* PiP */}
-                <TouchableOpacity style={styles.ctrlBtn} onPress={togglePictureInPicture}>
-                  <Ionicons name="albums-outline" size={20} color="#fff" />
+                <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={togglePictureInPicture}>
+                  <Ionicons name="albums-outline" size={20} color={colors.textPrimary} />
                 </TouchableOpacity>
 
                 {/* Fullscreen */}
-                <TouchableOpacity style={styles.ctrlBtn} onPress={toggleFullscreen}>
-                  <Ionicons name={isFullscreen ? 'contract' : 'expand'} size={20} color="#fff" />
+                <TouchableOpacity style={[styles.ctrlBtn, glassBlur]} onPress={toggleFullscreen}>
+                  <Ionicons name={isFullscreen ? 'contract' : 'expand'} size={20} color={colors.textPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -952,7 +959,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: '#000',
+    backgroundColor: colors.background,
     zIndex: 9999,
     overflow: 'hidden'
   },
@@ -963,12 +970,12 @@ const styles = StyleSheet.create({
     width: 320,
     maxWidth: 'calc(100vw - 32px)' as any,
     height: 180,
-    backgroundColor: '#000',
-    borderRadius: 12,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
     zIndex: 9999,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.2)',
+    borderColor: colors.borderHighlight,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.8,
@@ -998,13 +1005,13 @@ const styles = StyleSheet.create({
     maxWidth: 360,
     alignItems: 'center',
     padding: 24,
-    borderRadius: 16,
-    backgroundColor: 'rgba(15, 23, 42, 0.97)',
+    borderRadius: radii.md,
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)'
+    borderColor: colors.border
   },
   resumeTitle: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 17,
     fontWeight: '700',
     marginTop: 10,
@@ -1027,21 +1034,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 9
+    borderRadius: radii.sm
   },
   resumePrimaryText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 13,
     fontWeight: '700'
   },
   resumeSecondaryBtn: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.primaryMuted,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 9
+    borderRadius: radii.sm
   },
   resumeSecondaryText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1063,17 +1070,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(15, 23, 42, 0.96)',
+    borderRadius: radii.md,
+    backgroundColor: colors.glass,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)'
+    borderColor: colors.border
   },
   autoNextCopy: {
     flex: 1,
     minWidth: 0
   },
   autoNextTitle: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 14,
     fontWeight: '700'
   },
@@ -1086,10 +1093,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    borderRadius: 8
+    borderRadius: radii.sm
   },
   autoNextPlayText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -1098,15 +1105,25 @@ const styles = StyleSheet.create({
     paddingVertical: 9
   },
   autoNextCancelText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 12,
     fontWeight: '600'
   },
   miniBtn: {
     width: 28,
     height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  // Play/pausa del mini-player: cerchio bianco con icona nera
+  // (come il pulsante centrale); gli altri pulsanti restano vetro.
+  miniPlayBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -1132,15 +1149,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(12, 16, 26, 0.88)',
+    backgroundColor: colors.glass,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 24,
+    borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)'
+    borderColor: colors.border
   },
   bufferingHudText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1154,13 +1171,13 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 22,
     paddingVertical: 14,
-    borderRadius: 16,
-    backgroundColor: 'rgba(12, 16, 26, 0.92)',
+    borderRadius: radii.md,
+    backgroundColor: colors.glass,
     borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.5)'
+    borderColor: colors.borderHighlight
   },
   hudBadgeText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '700'
   },
@@ -1172,15 +1189,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: colors.glass,
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 24,
+    borderRadius: radii.pill,
     borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.6)'
+    borderColor: colors.borderHighlight
   },
   unmuteBannerText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1192,20 +1209,20 @@ const styles = StyleSheet.create({
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: colors.modalOverlay,
     zIndex: 40
   },
   errorCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: colors.glass,
     padding: 28,
-    borderRadius: 16,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
+    borderColor: 'rgba(250, 45, 72, 0.4)',
     maxWidth: 420
   },
   errorHeading: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 17,
     fontWeight: '700',
     marginTop: 12,
@@ -1228,21 +1245,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 8
+    borderRadius: radii.sm
   },
   retryBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
   closeBtn: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.primaryMuted,
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 8
+    borderRadius: radii.sm
   },
   closeBtnText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1273,13 +1290,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glassButton,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 20
+    borderRadius: radii.pill
   },
   backBtnText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
@@ -1297,25 +1314,30 @@ const styles = StyleSheet.create({
     borderRadius: 4
   },
   typeBadgeLive: {
-    backgroundColor: '#ef4444'
+    backgroundColor: colors.liveRed
   },
   typeBadgeVod: {
     backgroundColor: colors.primary
   },
   typeBadgeText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 11,
     fontWeight: '800'
   },
+  // Testo del badge VOD/SERIE: il badge è bianco, il testo deve
+  // essere nero (colors.onPrimary), non bianco su bianco.
+  typeBadgeTextOnLight: {
+    color: colors.onPrimary
+  },
   streamTitle: {
-    color: '#fff',
-    fontSize: 16,
+    color: colors.textPrimary,
+    fontSize: 19,
     fontWeight: '700',
     maxWidth: 400
   },
   streamSubTitle: {
-    color: colors.textSecondary,
-    fontSize: 12
+    color: colors.textMuted,
+    fontSize: 13
   },
   topRight: {
     flexDirection: 'row',
@@ -1326,21 +1348,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.glassButton,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 20
+    borderRadius: radii.pill
   },
   glassBtnText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600'
   },
   iconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.glassButton,
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -1360,9 +1382,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: colors.primary,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
+    shadowOpacity: 0.45,
     shadowRadius: 20
   },
   bottomBar: {
@@ -1378,7 +1400,7 @@ const styles = StyleSheet.create({
   } as any,
   scrubberTrack: {
     height: 5,
-    backgroundColor: 'rgba(255,255,255,0.25)',
+    backgroundColor: 'rgba(255,255,255,0.32)',
     borderRadius: 3,
     position: 'relative'
   },
@@ -1404,7 +1426,7 @@ const styles = StyleSheet.create({
     width: 15,
     height: 15,
     borderRadius: 8,
-    backgroundColor: '#fff',
+    backgroundColor: colors.primary,
     marginLeft: -7,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -1415,15 +1437,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -24,
     marginLeft: -25,
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: colors.glass,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)'
+    borderColor: colors.border
   },
   hoverTooltipText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 11,
     fontWeight: '700'
   },
@@ -1463,17 +1485,17 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.glassButton,
     justifyContent: 'center',
     alignItems: 'center'
   },
   ctrlBtnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.3)',
+    backgroundColor: colors.glassButtonHover,
     borderWidth: 1,
-    borderColor: colors.primary
+    borderColor: colors.borderActive
   },
   speedText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 12,
     fontWeight: '700'
   },
@@ -1486,31 +1508,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    backgroundColor: 'rgba(250, 45, 72, 0.2)',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: '#ef4444'
+    borderColor: colors.liveRed
   },
   // Badge "Diretta" quando è un pulsante (dietro la diretta, Fase 3
-  // Blocco 6): sfondo pieno per segnalare che si può premere.
+  // Blocco 6): pillola in vetro con bordo e testo rossi, per
+  // segnalare che si può premere (niente più riempimento rosso pieno).
   liveBadgeAction: {
-    backgroundColor: '#ef4444'
+    backgroundColor: colors.glass
   },
   liveDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#ef4444'
+    backgroundColor: colors.liveRed
   },
   liveText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 11,
     fontWeight: '800'
   },
+  // Testo del pulsante "Torna alla diretta": rosso su vetro.
+  liveTextAction: {
+    color: colors.liveRed
+  },
   timeText: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums']

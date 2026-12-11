@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, radii } from '../theme/colors';
 import { isDesktopLayoutWidth } from '../theme/breakpoints';
 import { Category } from '../types';
 
@@ -176,10 +176,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.card,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     marginBottom: 10
   },
   sidebarSearchIcon: {
@@ -204,9 +204,7 @@ const styles = StyleSheet.create({
     marginBottom: 2
   },
   sidebarItemActive: {
-    backgroundColor: colors.surfaceElevated,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.primary
+    backgroundColor: colors.primaryMuted
   },
   sidebarItemText: {
     flex: 1,
@@ -215,7 +213,7 @@ const styles = StyleSheet.create({
     fontWeight: '500'
   },
   sidebarItemTextActive: {
-    color: colors.textPrimary,
+    color: colors.primary,
     fontWeight: '700'
   },
   itemBadge: {
@@ -225,7 +223,7 @@ const styles = StyleSheet.create({
     borderRadius: 8
   },
   itemBadgeActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)'
+    backgroundColor: colors.primaryMuted
   },
   itemBadgeCount: {
     fontSize: 11,
@@ -267,7 +265,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 32,
     maxHeight: 32,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
@@ -277,8 +275,8 @@ const styles = StyleSheet.create({
     flexShrink: 0
   },
   pillActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   pillText: {
     color: colors.textSecondary,

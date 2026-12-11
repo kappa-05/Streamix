@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import {
   formatPlayerDiagnostics,
   PlayerDiagnostics,
@@ -69,7 +69,7 @@ export const PlayerDiagnosticsModal: React.FC<PlayerDiagnosticsModalProps> = ({
             <Text style={styles.title}>Diagnostica player</Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Chiudi diagnostica">
-            <Ionicons name="close" size={20} color="#fff" />
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
@@ -94,7 +94,7 @@ export const PlayerDiagnosticsModal: React.FC<PlayerDiagnosticsModalProps> = ({
           <Text style={styles.sectionTitle}>Errori registrati</Text>
           {diagnostics.errors.length > 0 ? diagnostics.errors.map((error, index) => (
             <View key={`${error}-${index}`} style={styles.errorRow}>
-              <Ionicons name="alert-circle-outline" size={16} color="#fca5a5" />
+              <Ionicons name="alert-circle-outline" size={16} color={colors.accentRed} />
               <Text style={styles.errorText}>{sanitizePlayerDiagnosticMessage(error)}</Text>
             </View>
           )) : (
@@ -108,7 +108,7 @@ export const PlayerDiagnosticsModal: React.FC<PlayerDiagnosticsModalProps> = ({
             onPress={copyReport}
             accessibilityLabel="Copia report diagnostico"
           >
-            <Ionicons name="copy-outline" size={17} color="#fff" />
+            <Ionicons name="copy-outline" size={17} color={colors.onPrimary} />
             <Text style={styles.copyText}>Copia report</Text>
           </TouchableOpacity>
           {copyStatus === 'copied' && <Text style={styles.copyFeedback}>Copiato</Text>}
@@ -127,27 +127,27 @@ const Metric: React.FC<{ label: string; value: string }> = ({ label, value }) =>
 );
 
 const styles = StyleSheet.create({
-  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(3, 5, 8, 0.82)', justifyContent: 'center', alignItems: 'center', zIndex: 70, padding: 20 },
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.modalOverlay, justifyContent: 'center', alignItems: 'center', zIndex: 70, padding: 20 },
   backdropTap: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
-  card: { width: '100%', maxWidth: 520, maxHeight: '85%', backgroundColor: '#121724', borderRadius: 18, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.16)', overflow: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.8, shadowRadius: 36, elevation: 24 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(255, 255, 255, 0.08)' },
+  card: { width: '100%', maxWidth: 520, maxHeight: '85%', backgroundColor: '#161618', borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', shadowColor: '#000', shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.8, shadowRadius: 36, elevation: 24 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
   headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  title: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  closeBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255, 255, 255, 0.08)', justifyContent: 'center', alignItems: 'center' },
+  title: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
+  closeBtn: { width: 32, height: 32, borderRadius: radii.pill, backgroundColor: colors.glassButton, justifyContent: 'center', alignItems: 'center' },
   content: { paddingHorizontal: 20 },
   contentContainer: { paddingVertical: 20 },
   hint: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginBottom: 16 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  metric: { width: '48%', minWidth: 180, backgroundColor: 'rgba(255, 255, 255, 0.04)', borderRadius: 10, padding: 11, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.06)' },
+  metric: { width: '48%', minWidth: 180, backgroundColor: colors.card, borderRadius: radii.md, padding: 11, borderWidth: 1, borderColor: colors.border },
   metricLabel: { color: colors.textSecondary, fontSize: 11, marginBottom: 4 },
-  metricValue: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  sectionTitle: { color: '#fff', fontSize: 13, fontWeight: '700', marginTop: 20, marginBottom: 8 },
-  errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 10, marginBottom: 6, borderRadius: 8, backgroundColor: 'rgba(239, 68, 68, 0.1)' },
-  errorText: { color: '#fecaca', fontSize: 12, lineHeight: 17, flex: 1 },
+  metricValue: { color: colors.textPrimary, fontSize: 13, fontWeight: '700' },
+  sectionTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: '700', marginTop: 20, marginBottom: 8 },
+  errorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 10, marginBottom: 6, borderRadius: radii.md, backgroundColor: 'rgba(250, 45, 72, 0.10)' },
+  errorText: { color: colors.accentRed, fontSize: 12, lineHeight: 17, flex: 1 },
   emptyText: { color: colors.textSecondary, fontSize: 12 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: 1, borderTopColor: 'rgba(255, 255, 255, 0.08)' },
-  copyBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.primary, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.border },
+  copyBtn: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.primary, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 10 },
   copyBtnDisabled: { opacity: 0.55 },
-  copyText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  copyText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' },
   copyFeedback: { color: colors.textSecondary, fontSize: 12 },
 });

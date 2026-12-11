@@ -8,7 +8,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { MediaTrack } from '../../types';
 
 interface TrackSelectionModalProps {
@@ -53,7 +53,7 @@ export const TrackSelectionModal: React.FC<TrackSelectionModalProps> = ({
             <Text style={styles.title}>Audio & Sottotitoli</Text>
           </View>
           <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Chiudi">
-            <Ionicons name="close" size={20} color="#fff" />
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
@@ -66,7 +66,7 @@ export const TrackSelectionModal: React.FC<TrackSelectionModalProps> = ({
             <Ionicons
               name="volume-medium-outline"
               size={16}
-              color={activeTab === 'audio' ? '#fff' : colors.textMuted}
+              color={activeTab === 'audio' ? colors.textPrimary : colors.textMuted}
             />
             <Text style={[styles.tabText, activeTab === 'audio' && styles.tabTextActive]}>
               Audio ({audioTracks.length || 1})
@@ -80,7 +80,7 @@ export const TrackSelectionModal: React.FC<TrackSelectionModalProps> = ({
             <Ionicons
               name="chatbox-outline"
               size={16}
-              color={activeTab === 'subtitles' ? '#fff' : colors.textMuted}
+              color={activeTab === 'subtitles' ? colors.textPrimary : colors.textMuted}
             />
             <Text style={[styles.tabText, activeTab === 'subtitles' && styles.tabTextActive]}>
               Sottotitoli ({subtitleTracks.length})
@@ -187,7 +187,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(3, 5, 8, 0.78)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 60,
@@ -203,10 +203,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: '#121724',
-    borderRadius: 18,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: colors.border,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 18 },
@@ -221,7 +222,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)'
+    borderBottomColor: colors.border
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -229,15 +230,15 @@ const styles = StyleSheet.create({
     gap: 10
   },
   title: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontSize: 16,
     fontWeight: '700'
   },
   closeBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.pill,
+    backgroundColor: colors.glassButton,
     justifyContent: 'center',
     alignItems: 'center'
   },
@@ -257,9 +258,9 @@ const styles = StyleSheet.create({
     borderRadius: 10
   },
   tabBtnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+    backgroundColor: colors.primaryMuted,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.45)'
+    borderColor: colors.borderHighlight
   },
   tabText: {
     color: colors.textMuted,
@@ -267,7 +268,7 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   tabTextActive: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontWeight: '700'
   },
   listScroll: {
@@ -285,9 +286,9 @@ const styles = StyleSheet.create({
     marginBottom: 4
   },
   trackRowActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    backgroundColor: colors.primaryMuted,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)'
+    borderColor: colors.borderHighlight
   },
   trackDetails: {
     flex: 1,
@@ -303,7 +304,7 @@ const styles = StyleSheet.create({
     flex: 1
   },
   trackLabelActive: {
-    color: '#fff',
+    color: colors.textPrimary,
     fontWeight: '700'
   },
   trackSub: {
@@ -319,7 +320,7 @@ const styles = StyleSheet.create({
     marginLeft: 8
   },
   tagText: {
-    color: 'rgba(255, 255, 255, 0.85)',
+    color: colors.textPrimary,
     fontSize: 10,
     fontWeight: '700'
   }

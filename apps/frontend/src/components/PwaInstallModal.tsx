@@ -7,7 +7,7 @@ import {
   TouchableOpacity
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 
 interface PwaInstallModalProps {
   visible: boolean;
@@ -91,7 +91,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
                   onClose();
                 }}
               >
-                <Ionicons name="download-outline" size={20} color="#fff" />
+                <Ionicons name="download-outline" size={20} color={colors.onPrimary} />
                 <Text style={styles.installButtonText}>Installa Applicazione Ora</Text>
               </TouchableOpacity>
             </View>
@@ -109,7 +109,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.85)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20
@@ -117,10 +117,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 18,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
+    borderColor: colors.border,
     padding: 24,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
@@ -138,18 +139,19 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: colors.glassButton,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)'
+    borderColor: colors.border
   },
   closeBtn: {
     padding: 6
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 20,
+    fontFamily: fontStack,
+    fontSize: 22,
     fontWeight: '800',
     marginBottom: 6
   },
@@ -161,7 +163,7 @@ const styles = StyleSheet.create({
   },
   iosStepsContainer: {
     backgroundColor: colors.card,
-    borderRadius: 12,
+    borderRadius: radii.md,
     padding: 16,
     borderWidth: 1,
     borderColor: colors.border,
@@ -177,11 +179,11 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(59, 130, 246, 0.25)',
+    backgroundColor: colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.primary
+    borderColor: colors.borderHighlight
   },
   stepBadgeText: {
     color: colors.primary,
@@ -215,15 +217,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     backgroundColor: colors.primary,
+    minHeight: 48,
     paddingVertical: 14,
-    borderRadius: 10,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8
+    borderRadius: radii.pill
   },
   installButtonText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '700'
   },

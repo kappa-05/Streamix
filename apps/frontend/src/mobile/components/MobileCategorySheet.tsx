@@ -10,7 +10,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../../theme/colors';
+import { colors, radii } from '../../theme/colors';
 import { Category } from '../../types';
 
 interface MobileCategorySheetProps {
@@ -158,16 +158,16 @@ export const MobileCategorySheet: React.FC<MobileCategorySheetProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.75)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end'
   },
   dismissArea: {
     flex: 1
   },
   sheetContainer: {
-    backgroundColor: colors.backgroundSecondary,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    backgroundColor: colors.surfaceElevated,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
     maxHeight: '80%',
     minHeight: '40%',
     paddingBottom: Platform.OS === 'web' ? 20 : 34,
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.surfaceElevated
+    backgroundColor: colors.borderHighlight
   },
   header: {
     flexDirection: 'row',
@@ -202,8 +202,8 @@ const styles = StyleSheet.create({
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 8,
+    backgroundColor: colors.card,
+    borderRadius: radii.pill,
     marginHorizontal: 16,
     marginBottom: 10,
     paddingHorizontal: 12,
@@ -235,8 +235,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent'
   },
   categoryRowActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
-    borderColor: colors.primary
+    backgroundColor: colors.primaryMuted,
+    borderColor: colors.borderHighlight
   },
   rowLeft: {
     flexDirection: 'row',

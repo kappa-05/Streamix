@@ -9,7 +9,7 @@ import {
   Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { WatchHistoryItem } from '../types';
 
 interface ContinueWatchingRowProps {
@@ -82,12 +82,12 @@ export const ContinueWatchingRow: React.FC<ContinueWatchingRowProps> = ({
                 onRemoveItem(item.id);
               }}
             >
-              <Ionicons name="close" size={14} color="#fff" />
+              <Ionicons name="close" size={14} color={colors.textPrimary} />
             </TouchableOpacity>
 
             {/* Center Play Icon */}
             <View style={styles.centerPlayCircle}>
-              <Ionicons name="play" size={20} color="#fff" style={{ marginLeft: 2 }} />
+              <Ionicons name="play" size={20} color={colors.onPrimary} style={{ marginLeft: 2 }} />
             </View>
 
             {/* Progress Bar Container */}
@@ -172,13 +172,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
     color: colors.textPrimary,
-    letterSpacing: -0.3
+    letterSpacing: -0.3,
+    fontFamily: fontStack
   },
   countBadge: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.primaryMuted,
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 2
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.card,
-    borderRadius: 12,
+    borderRadius: radii.md,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border
@@ -205,7 +206,7 @@ const styles = StyleSheet.create({
   imageWrapper: {
     width: '100%',
     height: 124,
-    backgroundColor: '#0c0f17',
+    backgroundColor: colors.surface,
     position: 'relative'
   },
   image: {
@@ -217,7 +218,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#121722'
+    backgroundColor: colors.surface
   },
   gradientOverlay: {
     position: 'absolute',
@@ -225,7 +226,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(5, 7, 12, 0.35)'
+    backgroundColor: 'rgba(0, 0, 0, 0.35)'
   },
   typeBadge: {
     position: 'absolute',
@@ -236,10 +237,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)'
+    borderColor: colors.border
   },
   typeBadgeText: {
-    color: '#38bdf8',
+    color: colors.textPrimary,
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.5
@@ -255,7 +256,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)'
+    borderColor: colors.borderHighlight
   },
   centerPlayCircle: {
     position: 'absolute',
@@ -265,7 +266,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(59, 130, 246, 0.88)',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -295,7 +296,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.textPrimary,
-    marginBottom: 4
+    marginBottom: 4,
+    fontFamily: fontStack
   },
   metaRow: {
     flexDirection: 'row',
@@ -303,9 +305,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   metaText: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.textMuted,
-    flex: 1
+    flex: 1,
+    fontFamily: fontStack
   },
   percentText: {
     fontSize: 11,

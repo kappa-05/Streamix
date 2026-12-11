@@ -32,7 +32,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
+import { colors, fontStack, radii } from '../theme/colors';
 import { isCompactWidth } from '../theme/breakpoints';
 import { FIRST_RUN_IPTV_NOTE } from '../services/firstRunPrompt';
 import { StreamixSignInForm } from './StreamixSignInForm';
@@ -106,7 +106,7 @@ export const StreamixFirstRunModal: React.FC<StreamixFirstRunModalProps> = ({
                   activeOpacity={0.8}
                   testID="first-run-create-account"
                 >
-                  <Ionicons name="person-add-outline" size={18} color="#fff" />
+                  <Ionicons name="person-add-outline" size={18} color={colors.onPrimary} />
                   <Text style={styles.primaryBtnText}>Crea account Streamix</Text>
                 </TouchableOpacity>
 
@@ -162,7 +162,7 @@ export const StreamixFirstRunModal: React.FC<StreamixFirstRunModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 7, 11, 0.85)',
+    backgroundColor: colors.modalOverlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -176,10 +176,11 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 440,
-    backgroundColor: colors.backgroundSecondary,
-    borderRadius: 18,
+    // Sfondo foglio dell'anteprima Apple TV+ approvata.
+    backgroundColor: '#161618',
+    borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
+    borderColor: colors.border,
     padding: 24,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
@@ -200,15 +201,16 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: colors.glassButton,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: colors.border,
   },
   title: {
     color: colors.textPrimary,
-    fontSize: 20,
+    fontFamily: fontStack,
+    fontSize: 22,
     fontWeight: '800',
     marginBottom: 6,
   },
@@ -224,16 +226,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     backgroundColor: colors.primary,
+    minHeight: 48,
     paddingVertical: 14,
-    borderRadius: 10,
+    borderRadius: radii.pill,
     marginBottom: 10,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
   },
   primaryBtnText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
@@ -242,11 +241,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    backgroundColor: colors.card,
+    backgroundColor: colors.glassButton,
     borderWidth: 1,
     borderColor: colors.border,
+    minHeight: 48,
     paddingVertical: 13,
-    borderRadius: 10,
+    borderRadius: radii.pill,
     marginBottom: 10,
   },
   secondaryBtnText: {
