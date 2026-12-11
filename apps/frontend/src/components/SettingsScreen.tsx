@@ -329,7 +329,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     style={[styles.input, focusedField === 'displayName' && styles.inputFocused]}
                     onFocus={() => setFocusedField('displayName')}
                     onBlur={() => setFocusedField(null)}
-                    placeholder="es. Giuseppe"
+                    placeholder="Il tuo nome"
                     placeholderTextColor={colors.textMuted}
                     value={nameDraft}
                     onChangeText={(v) => {
