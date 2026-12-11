@@ -127,3 +127,53 @@ ora dichiara 11 funzioni reali. Test backend 65/65 e frontend
 **Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
 tsc pulito, `git diff --check` pulito. Server di prova spenti dopo le
 verifiche.
+
+## Blocco 4 — Sicurezza pre-release (2026-12-11, verificato)
+
+Solo audit e documentazione: nessun codice, nessuna configurazione,
+nessuna dipendenza modificata. Nuovo `docs/SECURITY_RELEASE.md`.
+
+- **Segreti**: `git grep` su 157 file tracciati — 0 segreti reali
+  (nessun JWT, password, chiave API, `.env` tracciato).
+  `service_role` solo in commenti/divieti e nella Edge Function
+  lato server (`Deno.env.get`); chiave pubblicabile solo dove
+  prevista. `.gitignore` copre `.env`, `dist/`, `state/`,
+  `backups/`; `dist/` locale ha 0 file tracciati.
+- **CORS**: nessun wildcard; `ALLOWED_ORIGINS` enforced
+  (`server.py:308`, `_send_allow_origin` riga 1526), 403 su origini
+  non consentite (righe 1570, 1579). Default solo localhost;
+  origine di produzione da decidere (Blocco 2).
+- **Guardie backend verificate una per una**: SSRF
+  (`_validate_external_http_url` righe 496-544, `is_global`,
+  redirect non seguiti automaticamente), TLS attivo di default
+  con opt-out esplicito `STREAMIX_INSECURE_TLS=1`, rate limiting
+  300/60/600 per 60 s con 429 + `Retry-After`, `track_index` 0-99
+  (righe 2549-2562), cap cache API 500 voci, `Content-Length`
+  inviato. `STREAMIX_TRUST_PROXY` default 0 (da mettere a 1 in
+  produzione dietro Render). Limite noto: rate limiter in memoria
+  per processo.
+- **Dipendenze**: backend `pip-audit 2.10.1` — 0 vulnerabilità
+  (requests 2.34.2, urllib3 2.8.0); `npm audit` non eseguibile in
+  VM (registro 403 `policy_denied`) — audit sostituito con OSV
+  sull'intero albero (604 pacchetti): 9 avvisi su 6 pacchetti
+  transitivi build-time (cross-spawn, minimatch, node-forge,
+  terser, uuid, ws), 0 sulle dipendenze dirette, nessuno nel
+  bundle web. Aggiornamento da valutare, non urgente; nessuna
+  modifica eseguita. `ffmpeg` da apt non fissato (locale 8.1.2);
+  `expo-av` installato ma mai importato.
+- **Password IPTV in chiaro**: stato esatto documentato
+  (`storage.ts:66-76`, `Account` in `types/index.ts:4-16` con
+  `password?` e `m3uUrl`, localStorage in chiaro su Web; anche
+  `rawItem` in preferiti/cronologia locali, righe 385 e 428).
+  Opzioni note (solo-sessione vs rischio documentato) scritte in
+  `SECURITY_RELEASE.md` §5. **Decisione di Giuseppe, non presa:
+  blocco o limitazione dichiarata?** Niente implementato.
+- **Supabase**: confronto `SECURITY_FASE4.md` ↔ migration —
+  nessuna discrepanza (3 tabelle, RLS attiva, 12 policy,
+  `FORBIDDEN_SYNC_FIELDS` e gate `syncService.ts:829`,
+  guardia guest `supabaseClient.ts:81`). Restano aperti e non
+  verificabili in locale: SMTP, redirect, piano, Edge Function
+  non distribuita (Blocco 5).
+
+**Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
+tsc pulito, `git diff --check` pulito.
