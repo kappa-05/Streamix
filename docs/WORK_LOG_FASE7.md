@@ -219,3 +219,71 @@ commit, push, merge o deploy.
 **Numeri finali:** test frontend 528/528 (29 file), backend 65/65,
 tsc pulito, `git diff --check` pulito, `git tag -l` mostra
 `v1.0.0-rc.1` (locale).
+
+## Blocco 8 — Verifica completa della release candidate (2026-12-11)
+
+Verifica da zero della RC 1.0.0 (tag locale `v1.0.0-rc.1`, solo locale,
+non pubblicato). Server di prova come in Fase 6 (backend di test da
+`~/workspace/fase3-b9/backend/server.py` con
+`STREAMIX_TEST_ALLOW_PRIVATE=1`, provider :18899, proxy :3129,
+export :8899); spenti dopo le verifiche. Nessun utente di test creato,
+nessuna email inviata.
+
+- **Test frontend Vitest: 528/528** (29 file, da zero).
+- **Test backend: 65/65 OK** (`python3 -m unittest discover`).
+- **`npx tsc --noEmit`: pulito.**
+- **`git diff --check`: pulito.**
+- **Export web Expo da zero: OK** (`rm -rf dist`, `npx expo export
+  --platform web`; bundle con configurazione Supabase di test
+  incorporata, verificato via grep del project ref; file `.env`
+  temporaneo rimosso dopo — mai committato).
+- **Backend del repo verificato live**: avviato da
+  `services/backend/server.py`, `/api/version` →
+  `{"app": "Streamix", "version": "1.0.0", "features": [...11
+  funzioni reali...]}`, `/healthz` → 200, banner
+  `[Streamix 1.0.0]`. Nota: il backend di test di Fase 3
+  (`~/workspace/fase3-b9/`) risponde ancora con la vecchia
+  versione fittizia 2.7.0 perché è una copia congelata pre-Blocco 1:
+  è atteso, NON è un difetto della RC (gli E2E lo usano solo come
+  proxy di test con `STREAMIX_TEST_ALLOW_PRIVATE=1`).
+- **E2E Playwright completa: 40 verdi + 4 saltati** (11 scenari x 4
+  progetti; risultati in `apps/frontend/e2e/results.json`):
+  desktop-chromium 10/10, phone-chromium 10/10, tablet-chromium
+  10/10, desktop-webkit 10/10. La spec 07 account è saltata su
+  tutti e 4 i progetti (1 test x 4 = 4 saltati) perché non c'è un
+  utente confermato: è il comportamento previsto (la spec salta
+  senza credenziali), NON un fallimento; nessun utente creato, in
+  linea con la regola anti-email di test.
+- **Diagnosi WebKit (unico incidente)**: la prima corsa E2E ha dato
+  30 verdi + 10 falliti, tutti e 10 sul progetto desktop-webkit,
+  con `libgstreamer-1.0.so.0: cannot open shared object file` —
+  librerie di sistema perse al riavvio della VM (già successo in
+  Fase 6). `npx playwright install-deps webkit` ha fallito due
+  volte per il lock di apt (`E: Unable to lock directory
+  /var/lib/apt/lists/`, processo di sistema `apt-get update` del
+  replay OS-intent in corso, non interrotto). Risolto installando
+  da cache apt con `dpkg -i` (stessi pacchetti della Fase 6) e
+  chiudendo la catena delle dipendenze in 3 passaggi (67 + 38 +
+  16 + 4 pacchetti, tutti in cache, 0 problemi residui dopo
+  `dpkg --configure -a`). Rilancio WebKit: 10/10. Corsa completa
+  successiva da zero: 40/40 + 4 saltati. Artefatto
+  dell'ambiente, non un bug dell'app.
+- **Bozza CI minima**: nuovo `.github/workflows/ci.yml` (YAML
+  valido, verificato con parser): a ogni push/PR su `main` esegue
+  `npm ci`, test frontend, `tsc`, test backend, export web
+  (Node 22, Python 3.12). E2E esclusi di proposito (richiedono i
+  server di prova locali). La CI si attiverà da sola al primo push
+  che include il file: è voluto — segnalato anche nel rapporto
+  del blocco. L'export in CI gira senza configurazione Supabase
+  (modalità ospite, nessun segreto): verifica la build, non i
+  flussi account.
+
+**Numeri finali:** frontend 528/528, backend 65/65, tsc pulito,
+export OK, E2E 40 verdi + 4 saltati (spec 07, atteso), versioni
+verificate live, `git diff --check` pulito.
+
+**Riserve**: WebKit in VM resta un'approssimazione del motore
+Safari, NON Safari vero; prove fisiche iPhone/iPad, playlist reale
+e click email restano per Giuseppe (Blocco 9); la CI non è stata
+eseguita (si attiva al push) — la prima esecuzione va controllata
+dopo il push del file.
