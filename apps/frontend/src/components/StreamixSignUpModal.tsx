@@ -212,7 +212,7 @@ export const StreamixSignUpModal: React.FC<StreamixSignUpModalProps> = ({ visibl
                   <Text style={styles.label}>Nome visualizzato (facoltativo)</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="es. Giuseppe"
+                    placeholder="Il tuo nome"
                     placeholderTextColor={colors.textMuted}
                     value={displayName}
                     onChangeText={(v) => {

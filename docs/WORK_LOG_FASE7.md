@@ -397,3 +397,11 @@ produzione lo è: Vercel ha le env); con Supabase non configurato
 l'app è identica a prima. Il login Streamix dalla schermata di primo
 avvio è coperto in E2E solo a livello UI (apertura modulo): il login
 reale con utente confermato resta la spec 07.
+
+**Correzioni richieste da Giuseppe 2026-12-11 ~16:25 CET (NON pushate)**:
+- Schermata di primo avvio: aggiunta la frase "L'account non è un
+  servizio: serve solo a sincronizzare i tuoi dati tra i tuoi
+  dispositivi." (`StreamixFirstRunModal.tsx`).
+- Registrazione: tolto il segnaposto "es. Giuseppe" dal campo del nome
+  visualizzato, ora "Il tuo nome" (`StreamixSignUpModal.tsx`).
+- Verifiche: frontend 538/538, tsc pulito, `git diff --check` pulito.

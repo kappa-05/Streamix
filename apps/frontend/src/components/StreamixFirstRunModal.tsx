@@ -96,6 +96,8 @@ export const StreamixFirstRunModal: React.FC<StreamixFirstRunModalProps> = ({
                   Con un account Streamix i tuoi preferiti e la cronologia si
                   sincronizzano su tutti i tuoi dispositivi. È gratis e
                   facoltativo: puoi guardare la TV anche senza account.
+                  L'account non è un servizio: serve solo a sincronizzare
+                  i tuoi dati tra i tuoi dispositivi.
                 </Text>
 
                 <TouchableOpacity
