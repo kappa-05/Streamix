@@ -23,6 +23,7 @@ cd apps/frontend && npm run build:web
 | Versione backend | `curl http://localhost:8080/api/version` | `"app": "Streamix", "version": "1.0.0"` |
 | Frontend | aprire `http://localhost:8081` (dev) o `:8080` (export) | compare la schermata di login IPTV |
 | Log backend | stdout del processo `server.py` | righe di avvio con versione e porta |
+| Produzione | https://streamix-lyart.vercel.app e https://streamix-backend-oumt.onrender.com/api/version | schermata di primo avvio; versione 1.0.0 (il backend Free può impiegare qualche decina di secondi a risvegliarsi) |
 
 ## Se il backend non risponde
 
@@ -35,8 +36,8 @@ cd apps/frontend && npm run build:web
 4. Verificare `ALLOWED_ORIGINS`: se il browser risponde
    `403 "Origin not authorized"`, l'origine del frontend non è
    nella lista. In locale le origini sono quelle di
-   `services/backend/.env.example`; in produzione serve l'origine
-   reale (Blocco 2, Fase 7).
+   `services/backend/.env.example`; in produzione è
+   `https://streamix-lyart.vercel.app` (dashboard Render).
 5. Riavviare il processo. Il backend è stateless: non c'è niente
    da salvare prima del riavvio (cache in memoria e segmenti HLS
    temporanei si ricostruiscono).
@@ -86,7 +87,10 @@ Il rollback è un'operazione git + redeploy, non un pulsante:
 ## Dove sono i log
 
 - Backend: stdout/stderr del processo `server.py` (in locale, il
-  terminale; in produzione, i log del servizio Render).
+  terminale; in produzione, i log del servizio Render
+  `streamix-backend`).
+- Frontend in produzione: log di build/deploy del progetto
+  Vercel `streamix`.
 - Frontend: console del browser (errori di rete e di player) e
   DevTools di Expo in sviluppo.
 - Test E2E: `apps/frontend/test-results/` e `e2e/results.json`.

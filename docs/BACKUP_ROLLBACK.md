@@ -28,7 +28,7 @@ push su `main`).
 
 ### 1.2 Valori di configurazione di produzione — checklist
 
-Le variabili reali vivono solo nelle dashboard Render/Supabase
+Le variabili reali vivono solo nelle dashboard Render/Vercel/Supabase
 (`sync: false` in `render.yaml`): se si perdono, il repo non le
 ricostruisce. Prima di una release, verificare che esistano
 tutte queste chiavi (nomi e scopo, **mai i valori** — i valori
@@ -39,14 +39,15 @@ segreti non vanno mai in documenti, chat o file tracciati):
 | `BACKEND_PUBLIC_URL` | Render, servizio `streamix-backend` | URL pubblico del backend, senza slash finale |
 | `ALLOWED_ORIGINS` | Render, servizio `streamix-backend` | Origini browser autorizzate (l'origine reale del frontend; senza, il browser risponde 403) |
 | `STREAMIX_TRUST_PROXY` | Render, servizio `streamix-backend` | `1` dietro Render, altrimenti il rate limiting per IP non funziona (default 0) |
-| `EXPO_PUBLIC_API_URL` | Render, servizio `streamix-frontend` | URL del backend, incorporato nel bundle all'export: cambiarlo richiede una nuova build |
-| `EXPO_PUBLIC_SUPABASE_URL` | Render, servizio `streamix-frontend` | URL del progetto Supabase Streamix |
-| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Render, servizio `streamix-frontend` | Chiave pubblicabile Supabase (mai la chiave Secret / `service_role`) |
+| `EXPO_PUBLIC_API_URL` | Vercel, progetto `streamix` | URL del backend, incorporato nel bundle all'export: cambiarlo richiede una nuova build |
+| `EXPO_PUBLIC_SUPABASE_URL` | Vercel, progetto `streamix` | URL del progetto Supabase Streamix |
+| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Vercel, progetto `streamix` | Chiave pubblicabile Supabase (mai la chiave Secret / `service_role`) |
 
 La lista è verificata contro il codice: sono tutte e sole le
 variabili lette da `server.py` e dal frontend (`EXPO_PUBLIC_*`).
-I valori di produzione (URL e piano Render, piano Supabase)
-sono ancora da decidere — Blocco 2, Fase 7. Le variabili
+Produzione attuale (dal 2026-12-11): backend Render free a
+Francoforte, frontend Vercel Hobby, Supabase Free; URL in
+`docs/INSTALLAZIONE_AGGIORNAMENTO.md`. Le variabili
 opzionali di rate limiting (`STREAMIX_RATE_LIMIT_*`) e
 `STREAMIX_INSECURE_TLS` (mai in produzione) restano ai default
 salvo decisione esplicita.
@@ -212,7 +213,7 @@ produzione) né il ripristino dei dati Supabase (nessun export
 eseguito): quelli restano da validare quando ci sarà una
 produzione reale (§5).
 
-## 5. Cosa resta da fare quando ci sarà una produzione reale
+## 5. Cosa resta da fare per la produzione
 
 - Pubblicare il tag `v1.0.0-rc.1` (solo su decisione di
   Giuseppe) e taggare ogni release successiva.
@@ -223,8 +224,8 @@ produzione reale (§5).
   il ritorno al deploy precedente funzioni come descritto.
 - Eseguire un export di prova dei dati Supabase in sola
   lettura e verificarne il contenuto.
-- Compilare la checklist del §1.2 con i valori reali di
-  produzione (fuori dal repo) dopo le decisioni del Blocco 2.
+- Tenere aggiornata la checklist del §1.2 a ogni cambio di
+  variabile nelle dashboard (i valori restano fuori dal repo).
 
 ## 6. Cosa NON fare mai
 

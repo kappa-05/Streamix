@@ -76,18 +76,22 @@ cronologia tra dispositivi. Senza account, tutto resta sul dispositivo.
 6. Se qualcosa non torna, torna alla versione precedente: vedi
    `docs/RUNBOOK.md` (rollback via git).
 
-## Produzione (Render) — da definire
+## Produzione (dal 2026-12-11, tutto gratuito)
 
-La produzione usa `render.yaml`: servizio backend Docker (regione
-Frankfurt, health check `/healthz`) e sito statico frontend
-(build `npm ci && npx expo export --platform web`, cartella `dist`).
-Tutte le variabili d'ambiente sono `sync: false`: vanno impostate
-nella dashboard di Render, non nel repository.
-
-**Valori di produzione ancora da definire (Blocco 2, Fase 7):**
-URL pubblico del backend, origine pubblica del frontend, URL e
-chiave Publishable Supabase di produzione, piano Render, piano
-Supabase. Non inventare questi valori: finché non sono definiti,
-non esiste un ambiente di produzione funzionante. La chiave
-`EXPO_PUBLIC_API_URL` è incorporata nel bundle al momento
-dell'export: cambiarla richiede una nuova build, non un riavvio.
+- **Backend**: Render, servizio `streamix-backend` (piano Free,
+  Francoforte, Docker da `render.yaml`, health check `/healthz`):
+  https://streamix-backend-oumt.onrender.com — sul piano Free si
+  addormenta dopo ~15 minuti senza traffico e la prima richiesta
+  lo risveglia (attesa di qualche decina di secondi).
+- **Frontend**: Vercel, progetto `streamix` (piano Hobby, Root
+  Directory `apps/frontend`, build `npx expo export --platform
+  web`, output `dist`): https://streamix-lyart.vercel.app
+- **Account**: Supabase (piano Free), Site URL e Redirect URLs =
+  origine Vercel.
+- **Un push su `main` ridistribuisce automaticamente entrambi**
+  (Render e Vercel): mai pushare senza approvazione esplicita.
+- Le variabili d'ambiente vivono nelle dashboard (Render per il
+  backend, Vercel per il frontend), non nel repository; elenco in
+  `docs/BACKUP_ROLLBACK.md` §1.2. `EXPO_PUBLIC_API_URL` è
+  incorporata nel bundle al momento dell'export: cambiarla
+  richiede una nuova build, non un riavvio.

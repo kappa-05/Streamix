@@ -48,7 +48,8 @@ Tutti i dettagli in `docs/LIMITI_NOTI.md`. In breve:
 - Password IPTV salvate in chiaro sul dispositivo (decisione aperta).
 - Edge Function `delete-account` pronta ma non distribuita.
 - SMTP predefinito di Supabase con avviso bounce; SMTP personalizzato
-  da decidere. URL di produzione e piani Render/Supabase da definire.
+  da decidere. Produzione attiva dal 2026-12-11 su hosting gratuito
+  (backend Render, frontend Vercel, Supabase Free).
 
 ## Aggiornamento
 

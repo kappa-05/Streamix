@@ -65,7 +65,10 @@ stato verificato. Niente di qui è nascosto nelle note di versione.
   mescolano in un'unica lista per utente. Le cancellazioni fatte da
   ospite non si propagano; un dispositivo offline per più di 30 giorni
   dopo una cancellazione può rivedere la riga (tombstone 30 giorni).
-- **URL di produzione e redirect**: da definire (Blocco 2, Fase 7).
+- **Backend gratuito che si addormenta**: sul piano Free di
+  Render il backend si ferma dopo ~15 minuti senza traffico; la
+  prima richiesta lo risveglia con un'attesa di qualche decina di
+  secondi.
 
 ## Limiti tecnici noti
 

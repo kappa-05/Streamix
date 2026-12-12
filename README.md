@@ -32,11 +32,12 @@ URLs or `rawItem`). Details in `docs/SECURITY_FASE4.md`.
 
 ## Deployment boundary
 
-- `streamix-backend`: Render Web Service; proxy, HLS, subtitles and FFmpeg.
-- `streamix-frontend`: Render Static Site; Expo Web bundle.
-- Production URLs and plans are not set in this repository: see
-  `docs/INSTALLAZIONE_AGGIORNAMENTO.md` (values still to be defined, Blocco 2
-  of Fase 7). Nothing is deployed automatically.
+- `streamix-backend`: Render Web Service (free plan, Frankfurt); proxy, HLS,
+  subtitles and FFmpeg. https://streamix-backend-oumt.onrender.com
+- Frontend: Vercel (Hobby plan), Expo Web bundle from `apps/frontend`.
+  https://streamix-lyart.vercel.app
+- **A push to `main` redeploys production automatically** (Render backend and
+  Vercel frontend). See `docs/INSTALLAZIONE_AGGIORNAMENTO.md`.
 
 ## Documentation
 
