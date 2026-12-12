@@ -1,9 +1,11 @@
-# CI minima — Fase 7 Blocco 8 (BOZZA).
+# CI minima — Fase 7 Blocco 8, caricata su GitHub il 2026-12-12.
 # Esegue a ogni push/PR su main: test frontend, test backend, TypeScript,
 # export web. NON esegue gli E2E Playwright (richiedono i server di prova
 # locali: backend :8080, provider :18899, proxy :3129 — vedi
 # apps/frontend/e2e/README.md); gli E2E restano manuali in VM.
-# La CI si attiva da sola al primo push che include questo file: è voluto.
+# I test backend HLS richiedono ffmpeg/ffprobe: installati nello step
+# dedicato (senza, 5 test HlsVideoCopyTests falliscono con
+# "[Worker Error] start failed" — verificato alla prima esecuzione).
 # L'export web in CI gira SENZA configurazione Supabase: il bundle resta
 # in modalità ospite (nessun segreto in CI), ma la build viene verificata.
 name: CI
@@ -44,6 +46,9 @@ jobs:
       - name: TypeScript check
         working-directory: apps/frontend
         run: npx tsc --noEmit
+
+      - name: Install ffmpeg (backend tests)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Backend tests
         run: python3 -m unittest discover -s services/backend/tests
