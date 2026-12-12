@@ -1,0 +1,53 @@
+# CI minima — Fase 7 Blocco 8 (BOZZA).
+# Esegue a ogni push/PR su main: test frontend, test backend, TypeScript,
+# export web. NON esegue gli E2E Playwright (richiedono i server di prova
+# locali: backend :8080, provider :18899, proxy :3129 — vedi
+# apps/frontend/e2e/README.md); gli E2E restano manuali in VM.
+# La CI si attiva da sola al primo push che include questo file: è voluto.
+# L'export web in CI gira SENZA configurazione Supabase: il bundle resta
+# in modalità ospite (nessun segreto in CI), ma la build viene verificata.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install frontend dependencies
+        working-directory: apps/frontend
+        run: npm ci
+
+      - name: Frontend tests (Vitest)
+        working-directory: apps/frontend
+        run: npm test
+
+      - name: TypeScript check
+        working-directory: apps/frontend
+        run: npx tsc --noEmit
+
+      - name: Backend tests
+        run: python3 -m unittest discover -s services/backend/tests
+
+      - name: Web export
+        working-directory: apps/frontend
+        run: npx expo export --platform web
