@@ -2,7 +2,7 @@
 ; disinstallazione: qui sotto non c'e' nessuna regola che li cancelli.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef StagingDir
   #define StagingDir "..\dist\staging"
@@ -47,20 +47,22 @@ RestartApplications=no
 LicenseFile=..\licenses\THIRD-PARTY-NOTICES.txt
 
 [Languages]
-Name: "italian"
+Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Tasks]
-Name: "desktopicon"
+Name: "desktopicon"; Description: "Crea un'icona sul desktop"; GroupDescription: "Icone aggiuntive:"
 
 [Files]
-Source: "{#StagingDir}\*"
+Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"
-Name: "{autodesktop}\{#MyAppName}"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"
+Filename: "{app}\{#MyAppExeName}"; Description: "Avvia Streamix"; Flags: nowait postinstall skipifsilent unchecked
+; Aggiornamento diretto dall'app (installer silenzioso): riapre Streamix.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 ; Nessuna sezione [UninstallDelete] sui dati utente, di proposito:
 ; disinstallare rimuove programma e icone, ma conserva
