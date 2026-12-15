@@ -58,7 +58,7 @@ HistoryEntry entryFromJson(const QJsonObject &obj)
     return entry;
 }
 
-} // namespace
+}
 
 HistoryStore::HistoryStore(const QString &dataDir)
     : m_dataDir(dataDir.isEmpty()
@@ -117,8 +117,6 @@ QString HistoryStore::filePath() const
 {
     if (m_accountId.isEmpty())
         return {};
-    // Stesso schema di AccountStore::accountDataDir: hash dell'id,
-    // niente username/host in chiaro nei nomi cartella.
     const QString hash = QString::fromLatin1(
         QCryptographicHash::hash(m_accountId.toUtf8(), QCryptographicHash::Sha256).toHex());
     return QDir(m_dataDir).filePath(QStringLiteral("account-data/") + hash
@@ -220,7 +218,7 @@ bool HistoryStore::remove(const QString &key)
             kept.append(existing);
     }
     if (kept.size() == m_entries.size())
-        return false; // niente da rimuovere, niente scrittura
+        return false;
     m_entries = kept;
     const bool ok = persist();
     notifyChanged();

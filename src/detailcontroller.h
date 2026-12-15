@@ -37,8 +37,8 @@ struct DetailInfo {
 };
 
 struct SeasonInfo {
-    QString number; // chiave in episodes ("1", "2"...)
-    QString name;   // "Stagione 1" o nome provider
+    QString number;
+    QString name;
 };
 
 class SeasonModel : public QAbstractListModel {
@@ -124,40 +124,30 @@ public:
     int episodeCount() const { return m_currentEpisodes.size(); }
     bool isFavorite() const { return m_isFavorite; }
     void setFavorite(bool favorite);
-    // Elemento/account correnti per il toggle preferito (solo C++).
     std::optional<Account> account() const { return m_account; }
     CatalogItem item() const { return m_item; }
     QString type() const { return m_type; }
     QObject *seasonsModel() { return &m_seasonModel; }
     QObject *episodesModel() { return &m_episodeModel; }
 
-    // Apre il dettaglio di un film o di una serie Xtream/M3U (film).
-    // Le serie M3U non passano di qui: riproduzione diretta (main.cpp).
     void openDetail(const Account &account, const CatalogItem &item,
                     const QString &type);
 
     Q_INVOKABLE void close();
-    // Rilegge la posizione salvata (al ritorno dal player film).
     Q_INVOKABLE void refreshResume();
     Q_INVOKABLE void selectSeason(const QString &seasonNumber);
-    // Film: Riproduci (nessuna posizione esplicita), Riprendi e
-    // Ricomincia (esplicite, niente prompt nel player).
     Q_INVOKABLE void playFilm();
     Q_INVOKABLE void playFilmResume();
     Q_INVOKABLE void playFilmRestart();
-    // Episodio della stagione selezionata, per riga visualizzata.
     Q_INVOKABLE void playEpisode(int index);
     Q_INVOKABLE void toggleFavorite();
 
-    // Parsing (statico, testabile) con fallback ai dati catalogo.
     static DetailInfo parseVodInfo(const QJsonObject &data, const CatalogItem &item);
     static DetailInfo parseSeriesInfo(const QJsonObject &data, const CatalogItem &item,
                                       QVector<SeasonInfo> *seasons,
                                       QMap<QString, QVector<EpisodeInfo>> *episodes);
     static DetailInfo infoFromCatalog(const CatalogItem &item, bool isSeries);
 
-    // Contesti di riproduzione (statici, testabili): URL e chiavi
-    // cronologia restano in C++.
     static PlaybackContext filmContext(const Account &account, const CatalogItem &item);
     static PlaybackContext episodeContext(const Account &account,
                                           const CatalogItem &seriesItem,
@@ -171,8 +161,6 @@ public:
 
 signals:
     void stateChanged();
-    // explicitSeek: nullopt = nessuna posizione esplicita (il player
-    // può mostrare il prompt di ripresa), valore = seek esplicito.
     void favoriteToggleRequested();
     void playRequested(const PlaybackContext &context,
                        const std::optional<double> &explicitSeek);

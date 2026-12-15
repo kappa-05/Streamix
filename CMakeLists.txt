@@ -101,15 +101,12 @@ target_link_libraries(Streamix
         Qt6::OpenGL
 )
 
-# appversion.h generato nella cartella di build.
 target_include_directories(Streamix PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 if(WIN32)
     # Cassaforte credenziali Windows (DPAPI: CryptProtectData).
     target_link_libraries(Streamix PRIVATE crypt32)
 
-    # Icona e metadati dell'eseguibile (Blocco 8c), solo Windows:
-    # il file .rc viene generato con versione e percorso icona.
     configure_file(windows/Streamix.rc.in
         "${CMAKE_CURRENT_BINARY_DIR}/Streamix.rc" @ONLY)
     target_sources(Streamix PRIVATE
@@ -124,10 +121,6 @@ set_target_properties(Streamix PROPERTIES
 
 include(GNUInstallDirs)
 
-# libmpv (Blocco 4a): caricata a runtime, niente import library.
-# Se il pacchetto mpv-dev è estratto in third_party\mpv, la DLL viene
-# copiata accanto all'eseguibile a ogni build; se manca, l'app si
-# avvia comunque e il player mostra un errore onesto.
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mpv/libmpv-2.dll")
     add_custom_command(TARGET Streamix POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -143,9 +136,5 @@ install(TARGETS Streamix
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
-# Documenti e licenze accanto all'eseguibile installato (Blocco 8c).
-# L'installer vero è Inno Setup (installer/Streamix.iss) alimentato
-# dallo staging di scripts/package-windows.ps1; queste regole tengono
-# coerente anche un eventuale "cmake --install".
 install(FILES README.md DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY licenses DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -16,8 +16,6 @@
 
 namespace {
 
-// Timeout dettaglio come fetchJSON web (15 s), retry una volta solo su
-// errori di rete/timeout, mai su risposte HTTP (CATALOG_RETRY web).
 constexpr int kDetailTimeoutMs = 15000;
 
 QString fieldToString(const QJsonValue &value)
@@ -43,7 +41,6 @@ QString firstText(const QJsonObject &obj, std::initializer_list<const char *> ke
     return {};
 }
 
-// backdrop_path può essere stringa o array (primo elemento), come web.
 QString backdropText(const QJsonValue &value)
 {
     if (value.isArray()) {
@@ -59,7 +56,7 @@ QString ratingDetailText(const QJsonObject &info, const CatalogItem &item)
     if (rating.isEmpty() || rating == QStringLiteral("0")
         || rating == QStringLiteral("0.0"))
         return item.ratingText;
-    return rating.left(4); // come la web app: slice(0, 4)
+    return rating.left(4);
 }
 
 QString durationDetailText(const QJsonObject &info)
@@ -98,9 +95,7 @@ bool episodeLess(const EpisodeInfo &a, const EpisodeInfo &b)
     return QString::compare(a.episodeNum, b.episodeNum, Qt::CaseInsensitive) < 0;
 }
 
-} // namespace
-
-// --- SeasonModel ---
+}
 
 SeasonModel::SeasonModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -143,8 +138,6 @@ void SeasonModel::clear()
 {
     setSeasons({});
 }
-
-// --- EpisodeModel ---
 
 EpisodeModel::EpisodeModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -194,8 +187,6 @@ void EpisodeModel::clear()
 {
     setEpisodes({});
 }
-
-// --- DetailController ---
 
 DetailController::DetailController(HistoryStore *history, QObject *parent)
     : QObject(parent)
@@ -263,8 +254,6 @@ DetailInfo DetailController::parseSeriesInfo(
         info.title = name;
     if (const QString cover = firstText(seriesInfo, {"cover"}); !cover.isEmpty())
         info.coverUrl = cover;
-    // Come la web app: la hero serie non ha mai backdrop, solo
-    // locandina su fondo #161618 (il backdrop è solo film).
     info.plot = firstText(seriesInfo, {"plot", "description"});
     if (const QString genre = firstText(seriesInfo, {"genre"}); !genre.isEmpty())
         info.genre = genre;
@@ -319,8 +308,6 @@ DetailInfo DetailController::parseSeriesInfo(
         seasonList.append(season);
     }
     if (seasonList.isEmpty()) {
-        // Alcuni provider omettono seasons: si ricavano dalle chiavi
-        // di episodes, ordinate numericamente.
         QStringList keys = bySeason.keys();
         std::sort(keys.begin(), keys.end(), [](const QString &a, const QString &b) {
             bool okA = false;
@@ -435,7 +422,6 @@ void DetailController::openDetail(const Account &account, const CatalogItem &ite
     refreshResume();
 
     if (account.accountType == QStringLiteral("m3u")) {
-        // M3U: nessuna chiamata dettaglio, dati dalla playlist.
         m_loading = false;
         emit stateChanged();
         return;
@@ -489,7 +475,7 @@ void DetailController::fetchDetail(bool isRetry, quint64 generation)
             [this, reply, isRetry, generation]() {
                 reply->deleteLater();
                 if (generation != m_generation || !m_open)
-                    return; // Dettaglio chiuso o sostituito: ignora.
+                    return;
                 const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
                 const int httpStatus =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -539,8 +525,6 @@ void DetailController::fetchDetail(bool isRetry, quint64 generation)
                         applySeasons();
                     } else {
                         m_info = parseVodInfo(doc.object(), m_item);
-                        // movie_data può portare estensione/direct_source
-                        // più precisi del catalogo: aggiorna la copia.
                         const QJsonObject movieData =
                             doc.object().value(QStringLiteral("movie_data")).toObject();
                         const QString ext = cleanExtension(
@@ -552,8 +536,6 @@ void DetailController::fetchDetail(bool isRetry, quint64 generation)
                             m_item.streamUrl = direct;
                     }
                 }
-                // In errore restano i dati di catalogo (fallback web):
-                // il film si può comunque riprodurre.
                 emit stateChanged();
             });
 }

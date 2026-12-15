@@ -17,7 +17,6 @@
 
 namespace {
 
-// Cache EPG in memoria 10 minuti, come la web app.
 constexpr qint64 kCacheTtlMs = 10 * 60 * 1000;
 
 QString fieldToString(const QJsonValue &value)
@@ -33,9 +32,7 @@ QString fieldToString(const QJsonValue &value)
     return {};
 }
 
-} // namespace
-
-// --- EpgChannelModel ---
+}
 
 EpgChannelModel::EpgChannelModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -95,8 +92,6 @@ void EpgChannelModel::refreshAll()
     if (!filtered.isEmpty())
         emit dataChanged(index(0), index(filtered.size() - 1));
 }
-
-// --- EpgProgramModel ---
 
 EpgProgramModel::EpgProgramModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -164,13 +159,10 @@ void EpgProgramModel::clear()
     setPrograms({});
 }
 
-// --- EpgController ---
-
 EpgController::EpgController(QObject *parent)
     : QObject(parent)
 {
     m_channelModel.items = &m_items;
-    // Progresso "ORA IN ONDA" tenuto aggiornato senza rifetch.
     m_progressTimer.setInterval(30000);
     connect(&m_progressTimer, &QTimer::timeout, this, [this]() {
         if (m_schedule.listings.isEmpty())
@@ -211,7 +203,6 @@ void EpgController::setSource(const std::optional<Account> &account,
     m_revision = revision;
 
     if (!sameAccount) {
-        // Cambio account/logout: niente EPG del vecchio account.
         ++m_generation;
         m_cache.clear();
         m_selectedCategory = QStringLiteral("all");
@@ -234,8 +225,6 @@ void EpgController::setSource(const std::optional<Account> &account,
     m_categories = liveCategories;
     m_channelModel.items = &m_items;
 
-    // La selezione resta se il canale esiste ancora, altrimenti
-    // auto-selezione del primo filtrato (solo guida attiva, come web).
     if (m_selectedItemIndex >= m_items.size())
         m_selectedItemIndex = -1;
     rebuildFilter(m_guideActive);
@@ -371,7 +360,6 @@ void EpgController::showScheduleFor(const CatalogItem &item)
         applySchedule(item, it->schedule);
         return;
     }
-    // In attesa dei dati: programmazione vuota, stato caricamento.
     m_schedule = {};
     m_schedule.streamId = item.id;
     m_schedule.channelName = item.name;
@@ -383,9 +371,6 @@ void EpgController::showScheduleFor(const CatalogItem &item)
 void EpgController::loadSchedule(const CatalogItem &item)
 {
     if (!m_account || m_account->accountType == QStringLiteral("m3u")) {
-        // M3U: nessuna EPG dal provider, come la web app. Il tvg-id
-        // resta conservato in CatalogItem, ma senza una sorgente XMLTV
-        // reale la guida è vuota, mai inventata.
         EpgSchedule empty;
         empty.streamId = item.id;
         empty.channelName = item.name;
@@ -429,7 +414,7 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
             [this, reply, item, isRetry, generation]() {
                 reply->deleteLater();
                 if (generation != m_generation)
-                    return; // Account cambiato: risposta tardiva ignorata.
+                    return;
                 const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
                 const int httpStatus =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -474,11 +459,9 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                         schedule = parseListings(item.id, item.name, item.iconUrl,
                                                  listings, nowSec());
                     }
-                    // Listings vuote/assenti: guida vuota, come la web.
                 }
 
                 if (!error.isEmpty() && transientError && !isRetry) {
-                    // Un retry su rete/timeout dopo 1 s, come fetchJSON web.
                     QTimer::singleShot(m_retryDelayMs, this,
                                        [this, item, generation]() {
                                            if (generation == m_generation)
@@ -487,8 +470,6 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                     return;
                 }
 
-                // Anche l'esito vuoto/errore va in cache, come la web:
-                // niente rifetch a ogni apertura per 10 minuti.
                 m_cache.insert(cacheKey(item),
                                {schedule, m_nowSecOverride >= 0
                                               ? m_nowSecOverride * 1000
@@ -590,7 +571,6 @@ void EpgController::closeModal()
     m_modalOpen = false;
     m_modalFromPlayer = false;
     m_modalItem.reset();
-    // Torna alla programmazione del canale selezionato in guida.
     if (m_guideActive && m_selectedItemIndex >= 0
         && m_selectedItemIndex < m_items.size()) {
         showScheduleFor(m_items.at(m_selectedItemIndex));
@@ -603,8 +583,6 @@ void EpgController::closeModal()
     }
     emit stateChanged();
 }
-
-// --- Parsing ---
 
 QString EpgController::decodeMaybeBase64(const QString &text)
 {
@@ -620,8 +598,6 @@ QString EpgController::decodeMaybeBase64(const QString &text)
         || decoded.toBase64() != clean.toLatin1())
         return text;
     const QString decodedText = QString::fromUtf8(decoded);
-    // Solo testo UTF-8 pulito: un titolo normale che per caso sembra
-    // base64 non deve diventare spazzatura.
     if (decodedText.contains(QChar::ReplacementCharacter))
         return text;
     for (const QChar c : decodedText) {
@@ -644,7 +620,7 @@ qint64 EpgController::parseTimestamp(const QJsonValue &value,
         if (ok)
             timestamp = static_cast<qint64>(number);
     }
-    if (timestamp > 100000000000LL) // millisecondi invece di secondi
+    if (timestamp > 100000000000LL)
         timestamp /= 1000;
     if (timestamp > 0)
         return timestamp;
@@ -652,8 +628,6 @@ qint64 EpgController::parseTimestamp(const QJsonValue &value,
     const QString text = fallbackText.trimmed();
     if (text.isEmpty())
         return 0;
-    // Formati senza fuso prima: sono ora locale (come new Date() web),
-    // non UTC. Poi ISO con offset/Z.
     QDateTime dateTime;
     for (const QString &format : {QStringLiteral("yyyy-MM-dd HH:mm:ss"),
                                   QStringLiteral("yyyy-MM-dd HH:mm")}) {
@@ -733,7 +707,7 @@ EpgSchedule EpgController::parseListings(const QString &streamId,
             program.id = QStringLiteral("epg_%1_%2").arg(streamId).arg(index);
         QString title = obj.value(QStringLiteral("title")).toString();
         if (title.trimmed().isEmpty())
-            title = QStringLiteral("Programma"); // come la web app
+            title = QStringLiteral("Programma");
         program.title = decodeMaybeBase64(title);
         program.description = decodeMaybeBase64(
             obj.value(QStringLiteral("description")).toString());
@@ -744,7 +718,6 @@ EpgSchedule EpgController::parseListings(const QString &streamId,
             obj.value(QStringLiteral("stop_timestamp")),
             obj.value(QStringLiteral("end")).toString(), timeZone);
         ++index;
-        // Orari non validi: programma scartato, niente orari inventati.
         if (program.startTimestamp <= 0 || program.stopTimestamp <= program.startTimestamp)
             continue;
         program.startText = formatTime(program.startTimestamp, timeZone);

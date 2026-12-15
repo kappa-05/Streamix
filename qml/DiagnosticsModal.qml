@@ -3,10 +3,6 @@ import Streamix
 import QtQuick.Layouts
 import QtQuick.Controls
 
-// Diagnostica player (Blocco 8b), come la web app
-// (PlayerDiagnosticsModal): valori reali libmpv letti in C++,
-// aggiornati ogni secondo mentre la modale è aperta, report
-// copiabile senza indirizzi del flusso né credenziali.
 Item {
     id: root
 

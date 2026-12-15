@@ -3,10 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Sezione Guida TV (Blocco 5), come EpgGuideView della web desktop:
-// barra categorie live a pillole ("Tutti (n)"), lista canali con
-// ricerca a sinistra (320 px), programmazione del canale selezionato
-// a destra con "Guarda Ora". Solo EPG reale del provider.
 Item {
     id: root
 
@@ -14,7 +10,6 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // --- Barra categorie ---
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
@@ -113,7 +108,6 @@ Item {
             Layout.fillHeight: true
             spacing: 0
 
-            // --- Colonna canali ---
             Rectangle {
                 Layout.preferredWidth: 320
                 Layout.fillHeight: true
@@ -304,7 +298,6 @@ Item {
                 }
             }
 
-            // --- Programmazione canale selezionato ---
             Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true

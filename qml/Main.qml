@@ -17,14 +17,9 @@ ApplicationWindow {
     property string activeTab: "home"
     property string searchQuery: ""
 
-    // Le scorciatoie del player non agiscono mentre si scrive in un
-    // campo di testo (ricerca header/cataloghi sotto il mini-player).
     readonly property bool textFieldFocused: activeFocusItem !== null
         && activeFocusItem instanceof TextField
 
-    // Modale di login: aperta all'avvio se nessun account è collegato
-    // (e non chiudibile finché non ci si collega), riapribile da Accedi
-    // o dal badge account per cambiare playlist.
     property bool loginOpen: !Session.connected
 
     Connections {
@@ -32,12 +27,9 @@ ApplicationWindow {
         function onLoginSucceeded() { window.loginOpen = false; }
     }
 
-    // Tutte le sezioni sono vere (Blocco 8a: Cerca e Impostazioni).
-
     readonly property bool catalogTab: activeTab === "live" || activeTab === "vod"
                                        || activeTab === "series"
 
-    // Messaggio temporaneo in basso (onesto, niente azioni finte).
     property string toastText: ""
 
     Timer {
@@ -54,10 +46,6 @@ ApplicationWindow {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        // Col player a tutto schermo o col dettaglio aperti si vede
-        // solo quello (requisito di Giuseppe): barra superiore e
-        // cataloghi spariscono. In mini-player (Blocco 8b) i
-        // cataloghi sotto restano visibili e usabili.
         visible: !Detail.open && (!Player.open || Player.miniPlayer)
 
         Header {
@@ -184,9 +172,6 @@ ApplicationWindow {
     PlayerView {
         id: playerView
 
-        // A tutto schermo nella stessa finestra; in mini-player
-        // ristretto in basso a destra sopra i cataloghi (8b). Lo
-        // stesso video libmpv continua senza ricaricare lo stream.
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: Player.miniPlayer ? 16 : 0
@@ -200,8 +185,6 @@ ApplicationWindow {
         Behavior on height { NumberAnimation { duration: 200 } }
     }
 
-    // P (mini-player) ed Esc funzionano anche quando il mini-player
-    // non ha il focus tastiera, ma mai scrivendo in un campo.
     Shortcut {
         sequence: "P"
         enabled: Player.open && !window.loginOpen && !window.textFieldFocused
@@ -214,14 +197,11 @@ ApplicationWindow {
         onActivated: playerView.handleEscape()
     }
 
-    // Modale EPG canale: sopra cataloghi e player (Blocco 5).
     EpgModal {
         anchors.fill: parent
         z: 18
     }
 
-    // Al ritorno dal player film il dettaglio rilegge la posizione
-    // salvata (Riprendi % aggiornato o sparito se finito).
     Connections {
         target: Player
         function onStateChanged() {

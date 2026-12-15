@@ -13,29 +13,18 @@
 
 #include <optional>
 
-// Libreria locale (Blocco 6): preferiti, cronologia/Continua a
-// guardare e Home vera, esposta a QML come "Library". Solo ospite,
-// tutto locale per-account IPTV, come la web app senza sync.
-//
-// A QML arrivano solo metadati di card (titoli, poster dal catalogo
-// corrente, rating, progresso): URL stream e credenziali restano in
-// C++. Click e toggle viaggiano per sezione+indice; l'elemento vero
-// viene risolto qui contro il catalogo corrente (o ricostruito dagli
-// id salvati per Xtream) e passa in C++ a player/dettaglio.
-
 struct LibraryCard {
-    QString type; // "live" | "vod" | "series"
+    QString type;
     QString title;
-    QString subtitle; // genere serie / "Mancano 1h 2m" / "Aggiunto il 12/12"
-    QString iconUrl; // poster/logo dal catalogo corrente, mai salvato
+    QString subtitle;
+    QString iconUrl;
     QString ratingText;
-    QString badgeText; // SERIE / estensione / FILM / S1:E2 / NUOVO
+    QString badgeText;
     QString year;
-    int percent = 0; // cronologia
-    int progressPercent = 0; // barra, min 5 come web
+    int percent = 0;
+    int progressPercent = 0;
     bool isFavorite = false;
-    // Risoluzione click (solo C++):
-    QString key; // chiave preferito o cronologia
+    QString key;
     std::optional<CatalogItem> item;
     std::optional<HistoryEntry> history;
     std::optional<FavoriteEntry> favorite;
@@ -106,10 +95,7 @@ public:
                       FavoritesStore *favorites, const QString &dataDir = QString(),
                       QObject *parent = nullptr);
 
-    // Account attivo (cambio/logout): preferiti e cronologia del
-    // vecchio account spariscono subito, si caricano quelli nuovi.
     void setAccount(const std::optional<Account> &account);
-    // Catalogo o dati locali cambiati: ricostruisce modelli e hero.
     void refresh();
 
     int favoritesCount() const { return m_favorites->entries().size(); }
@@ -140,21 +126,17 @@ public:
     QObject *seriesModel() { return &m_seriesModel; }
 
     Q_INVOKABLE void setFavoriteSearch(const QString &query);
-    // section: "favorites" | "new" | "film" | "series" | "hero"
     Q_INVOKABLE void openCard(const QString &section, int index);
     Q_INVOKABLE void heroPrimary();
     Q_INVOKABLE void heroMoreInfo();
     Q_INVOKABLE void toggleCardFavorite(const QString &section, int index);
-    // filter: "all" | "vod" | "series"
     Q_INVOKABLE void openHistory(const QString &filter, int index);
     Q_INVOKABLE void removeHistory(const QString &filter, int index);
 
-    // Toggle da catalogo/dettaglio (main.cpp): elemento vero in C++.
     bool toggleFavorite(const CatalogItem &item, const QString &type);
     bool isFavorite(const CatalogItem &item, const QString &type) const;
     QString favoriteKey(const CatalogItem &item, const QString &type) const;
 
-    // Logica pura testabile.
     static QString historySubtitle(const HistoryEntry &entry);
     static QString historyBadge(const HistoryEntry &entry);
     static int historyProgressPercent(const HistoryEntry &entry);
@@ -163,20 +145,14 @@ public:
 
 signals:
     void stateChanged();
-    // Elemento risolto da aprire come dai cataloghi (live player,
-    // film/serie dettaglio, serie M3U diretta): main.cpp instrada.
     void openItemRequested(const QString &type, const CatalogItem &item);
-    // Episodio da cronologia: riparte diretto (prompt ripresa nel
-    // player se la posizione è valida, come già nel 4b).
     void playContextRequested(const PlaybackContext &context);
-    // Contenuto non risolvibile col catalogo corrente (es. M3U non
-    // più in playlist): messaggio onesto da mostrare, niente finti.
     void noticeRequested(const QString &message);
 
 private:
     struct NewEntry {
         QString type;
-        QString contentId; // id provider o hash M3U
+        QString contentId;
         QString title;
         qint64 detectedAt = 0;
     };
@@ -212,14 +188,13 @@ private:
     LibraryModel m_seriesModel;
 
     std::optional<LibraryCard> m_hero;
-    QString m_heroKind; // "history" | "vod" | "series"
+    QString m_heroKind;
     QString m_heroKicker;
     QString m_heroMeta;
     QString m_heroPlot;
     QString m_heroPrimaryLabel;
     bool m_heroShowMoreInfo = false;
 
-    // Stato Novità per-account (come NewContentService web).
     bool m_newInitialized = false;
     QSet<QString> m_seenVod;
     QSet<QString> m_seenSeries;

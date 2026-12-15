@@ -3,12 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Tab Impostazioni (Blocco 8a), come SettingsScreen della web desktop
-// adattata alla nativa solo-ospite: Account e playlist + Gestione
-// contenuti, testi web. Niente sezione Account Streamix/sync (decisione
-// "solo ospite, tutto locale"), niente scelta interfaccia
-// Automatica/Desktop/Mobile (la nativa è solo desktop), niente
-// Installa PWA/proxy/banner backend.
 Item {
     id: root
 
@@ -60,7 +54,6 @@ Item {
                     font.pixelSize: 13
                 }
 
-                // --- Account e playlist ---
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 16
@@ -154,8 +147,6 @@ Item {
                                         elide: Text.ElideRight
                                     }
 
-                                    // Dati reali provider (scadenza,
-                                    // connessioni, prova), solo se noti.
                                     Text {
                                         Layout.fillWidth: true
                                         text: Session.accountMeta
@@ -176,8 +167,6 @@ Item {
                             }
                         }
 
-                        // Cambia/Aggiungi: apre la modale playlist
-                        // (con le Playlist Salvate da aprire/eliminare).
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.topMargin: 7
@@ -234,9 +223,6 @@ Item {
                             }
                         }
 
-                        // Disconnetti: come la web, elimina account
-                        // attivo e i suoi dati locali (nessuna conferma
-                        // in più rispetto alla web).
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.topMargin: 7
@@ -284,7 +270,6 @@ Item {
                     }
                 }
 
-                // --- Gestione contenuti ---
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 16

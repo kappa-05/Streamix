@@ -6,10 +6,6 @@
 
 namespace {
 
-// Posizioni cercate, in ordine: accanto all'eseguibile (installazione
-// e copia post-build di CMake), poi third_party\mpv risalendo dalla
-// cartella di build di Qt Creator
-// (build\<kit>\bin\Streamix.exe -> ..\..\..\third_party\mpv).
 QStringList candidatePaths()
 {
     QStringList paths;
@@ -49,7 +45,7 @@ bool resolve(QLibrary &library, const char *name, Fn &fn)
     return fn != nullptr;
 }
 
-} // namespace
+}
 
 bool MpvApi::load(QString *errorDetail)
 {
@@ -58,8 +54,6 @@ bool MpvApi::load(QString *errorDetail)
 
     QString lastError;
     for (const QString &path : candidatePaths()) {
-        // I percorsi espliciti devono esistere; il nome nudo lo cerca
-        // il loader di sistema.
         if (path.contains(QLatin1Char('/')) && !QFileInfo::exists(path))
             continue;
         m_library.setFileName(path);

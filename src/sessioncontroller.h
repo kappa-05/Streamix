@@ -12,10 +12,6 @@
 
 #include <optional>
 
-// Stato della sessione IPTV esposto all'interfaccia QML come "Session".
-// All'avvio, se c'è un account salvato (attivo o primo della lista, come
-// la web app) si entra diretti senza modale; altrimenti la modale di
-// login resta aperta sopra il guscio finché non ci si collega.
 class SessionController : public QObject {
     Q_OBJECT
 
@@ -54,13 +50,9 @@ public:
 
     Q_INVOKABLE void loginXtream(const QString &host, const QString &username,
                                  const QString &password);
-    // Scarica e verifica la playlist M3U prima di entrare, come
-    // loadM3U della web app; l'URL resta in C++ e su disco va protetto.
     Q_INVOKABLE void loginM3u(const QString &name, const QString &url);
     Q_INVOKABLE void connectSaved(const QString &id);
     Q_INVOKABLE void deleteSaved(const QString &id);
-    // Disconnetti, come la web app: elimina l'account attivo e i suoi
-    // dati locali. La modale di login la riapre l'interfaccia.
     Q_INVOKABLE void logout();
     Q_INVOKABLE void clearError();
 
@@ -68,9 +60,6 @@ public:
     // arrivano mai a QML).
     std::optional<Account> currentAccount() const { return m_current; }
 
-    // Playlist M3U già scaricata dal login appena riuscito, per non
-    // scaricarla una seconda volta nei cataloghi. Vuota negli altri
-    // casi (avvio diretto, account Xtream): lì scarica il catalogo.
     std::optional<ParsedM3u> parsedM3uForCurrent() const
     {
         if (m_current && m_parsedM3u && m_parsedM3uAccountId == m_current->id)
@@ -81,8 +70,6 @@ public:
 signals:
     void stateChanged();
     void loginSucceeded();
-    // Account attivo cambiato (login, logout, eliminazione): i
-    // cataloghi vanno ricaricati o azzerati.
     void accountChanged();
 
 private:

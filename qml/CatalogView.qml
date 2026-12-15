@@ -3,18 +3,9 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Sezione catalogo (Canali Live / Film VOD / Serie TV), come la web
-// desktop: sidebar categorie a sinistra (250 px, filtro, "Tutte le
-// categorie" con totale) e griglia di card a destra. Card live con
-// logo e badge LIVE; card poster 2:3 con badge SERIE/estensione e
-// rating. Anteprima EPG e pulsante Guida TV sulle card live (Blocco 5),
-// stella preferito e riga Continua a guardare film/serie (Blocco 6).
-// Il click segnala tipo e riga
-// (l'elemento vero, con l'URL stream, resta in C++).
 Item {
     id: root
 
-    // "live" | "vod" | "series"
     property string catalogType: "live"
     readonly property bool isLive: catalogType === "live"
 
@@ -41,9 +32,8 @@ Item {
                                         : catalogType === "vod" ? Catalog.vodError
                                                                 : Catalog.seriesError
 
-    // Colonne responsive come la web desktop.
     readonly property int columns: {
-        var w = root.width + 250; // larghezza finestra approssimata
+        var w = root.width + 250;
         if (isLive)
             return w >= 1600 ? 4 : (w >= 1200 ? 3 : 2);
         return w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3));
@@ -55,7 +45,6 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // --- Sidebar categorie ---
         Rectangle {
             Layout.preferredWidth: 250
             Layout.fillHeight: true
@@ -144,7 +133,6 @@ Item {
                     }
                 }
 
-                // "Tutte le categorie" con conteggio totale
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 34
@@ -263,7 +251,6 @@ Item {
             }
         }
 
-        // --- Griglia contenuti ---
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -272,7 +259,6 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
-                // Banner errore con dati già presenti (catalogo parziale)
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.margins: 12
@@ -328,7 +314,6 @@ Item {
                     }
                 }
 
-                // Continua a guardare in cima a Film/Serie (Blocco 6).
                 ContinueWatchingRow {
                     Layout.fillWidth: true
                     Layout.topMargin: 12
@@ -340,7 +325,6 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    // Caricamento
                     ColumnLayout {
                         anchors.centerIn: parent
                         spacing: 12
@@ -370,7 +354,6 @@ Item {
                         }
                     }
 
-                    // Vuoto / errore senza dati
                     ColumnLayout {
                         anchors.centerIn: parent
                         spacing: 0
@@ -463,7 +446,6 @@ Item {
                             width: grid.cellWidth
                             height: grid.cellHeight
 
-                            // Card live: logo, nome, badge LIVE
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6
@@ -526,8 +508,6 @@ Item {
                                             elide: Text.ElideRight
                                         }
 
-                                        // Anteprima EPG se già caricata,
-                                        // altrimenti badge LIVE (come web).
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 3
@@ -600,7 +580,6 @@ Item {
                                         }
                                     }
 
-                                    // Pulsante Guida TV (come web).
                                     Rectangle {
                                         Layout.preferredWidth: 32
                                         Layout.preferredHeight: 32
@@ -629,7 +608,6 @@ Item {
                                     }
                                 }
 
-                                // Stella preferito (Blocco 6), come web.
                                 Rectangle {
                                     anchors.right: parent.right
                                     anchors.rightMargin: 8
@@ -675,7 +653,6 @@ Item {
                                 }
                             }
 
-                            // Card poster film/serie: locandina 2:3, badge, titolo
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6
@@ -811,7 +788,6 @@ Item {
                                     onClicked: root.itemClicked(root.catalogType, index)
                                 }
 
-                                // Stella preferito sulla locandina.
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right

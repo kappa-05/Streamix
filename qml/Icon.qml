@@ -1,14 +1,11 @@
 import QtQuick
 
-// Icona Ionicons (le stesse della web app), disegnata col font
-// assets/fonts/Ionicons.ttf. Uso: Icon { name: "home-outline"; size: 16 }
 Text {
     id: root
 
     property string name: ""
     property int size: 16
 
-    // Codici dei glifi Ionicons usati in Streamix (si allarga man mano).
     readonly property var glyphs: ({
         "home-outline": "\uf383",
         "tv-outline": "\uf605",

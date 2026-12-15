@@ -70,14 +70,12 @@ Account accountFromJson(const QJsonObject &obj)
         account.m3uUrl = *m3uUrl;
         account.credentialsReadable = true;
     } else {
-        // Dati copiati da un altro PC/utente Windows: le credenziali
-        // restano illeggibili e vanno reinserite (decisione Blocco 0).
         account.credentialsReadable = false;
     }
     return account;
 }
 
-} // namespace
+}
 
 AccountStore::AccountStore(const QString &dataDir)
     : m_dataDir(dataDir.isEmpty()
@@ -92,7 +90,7 @@ void AccountStore::load()
 {
     QFile file(m_filePath);
     if (!file.open(QIODevice::ReadOnly))
-        return; // Primo avvio: nessun account salvato.
+        return;
 
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
     if (!doc.isObject())
@@ -183,8 +181,6 @@ bool AccountStore::deleteAccount(const QString &id)
     if (m_activeAccountId == id)
         m_activeAccountId.clear();
 
-    // Dati locali dell'account (preferiti, cronologia, cache: blocchi
-    // successivi), come deleteAccount della web app.
     QDir dir(accountDataDir(id));
     if (dir.exists())
         dir.removeRecursively();

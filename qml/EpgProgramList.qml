@@ -3,15 +3,9 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Elenco programmi EPG condiviso da Guida TV e modale canale, come la
-// web app: orari, titolo, badge in onda, barra progresso e descrizione.
-// Solo programmi reali del provider: se la lista è vuota mostra lo
-// stato "Guida non disponibile per questo canale".
 Item {
     id: root
 
-    // true = stile modale ("IN ONDA", "% completato"),
-    // false = stile guida ("ORA IN ONDA", "%").
     property bool modalStyle: false
 
     ListView {

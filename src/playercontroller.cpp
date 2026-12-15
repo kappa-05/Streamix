@@ -16,8 +16,6 @@
 namespace {
 
 constexpr int kPollIntervalMs = 500;
-// Come la web app (stallWatchdog.ts): retry automatico dopo ~2 s,
-// stallo live = posizione ferma 15 s in riproduzione.
 constexpr int kAutoRetryDelayMs = 2000;
 constexpr qint64 kStallThresholdMs = 15000;
 
@@ -54,7 +52,7 @@ QString nodeString(const mpv_node &node)
     return {};
 }
 
-} // namespace
+}
 
 PlayerController::PlayerController(HistoryStore *history, QObject *parent)
     : QObject(parent)
@@ -71,8 +69,6 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
     m_retryTimer.setSingleShot(true);
     m_retryTimer.setInterval(kAutoRetryDelayMs);
     connect(&m_retryTimer, &QTimer::timeout, this, [this]() {
-        // Retry automatico pendente annullato da cambio
-        // canale/chiusura (generazione diversa): non fare nulla.
         if (!m_open || m_retryGeneration != m_loadGeneration)
             return;
         m_pendingAutoRetry = false;
@@ -88,9 +84,6 @@ PlayerController::~PlayerController()
     m_pollTimer.stop();
     m_retryTimer.stop();
     if (m_mpv) {
-        // Niente più callback verso un oggetto in distruzione. Il
-        // contesto di rendering è già stato liberato dal renderer
-        // (in main.cpp il motore QML muore prima del controller).
         m_api.setWakeupCallback(m_mpv, nullptr, nullptr);
         m_api.terminateDestroy(m_mpv);
         m_mpv = nullptr;
@@ -105,9 +98,6 @@ QString PlayerController::buildLiveUrl(const Account &account, const CatalogItem
         return {};
     if (account.host.isEmpty() || account.username.isEmpty() || item.id.isEmpty())
         return {};
-    // Come buildStreamUrl web: {host}/live/{username}/{password}/{id}.ts
-    // (username/password come li manda il provider, senza encoding,
-    // esattamente come la web app).
     return account.host + QStringLiteral("/live/") + account.username
         + QLatin1Char('/') + account.password + QLatin1Char('/') + item.id
         + QStringLiteral(".ts");
@@ -164,7 +154,6 @@ void PlayerController::openLive(const Account &account, const CatalogItem &item,
     context.account = account;
     context.type = QStringLiteral("live");
     context.title = item.name;
-    // Programma EPG corrente se già noto (Blocco 5, come la web app).
     context.subtitle = subtitle;
     context.contentId = item.id;
     context.streamUrl = item.streamUrl;
@@ -243,11 +232,7 @@ void PlayerController::zap(int direction)
         return;
     const CatalogItem item = m_zapList.at(target);
     const Account account = m_context.account;
-    // Sottotitolo EPG: azzerato subito (mai il programma del canale
-    // precedente), main.cpp lo riempie se già noto per il nuovo.
     openLive(account, item, QString(), m_zapList);
-    // openLive ha ri-risolto la lista dalla categoria del nuovo
-    // canale: stessa categoria, stessa lista, wrap-around coerente.
     emit channelZapped(item);
 }
 
@@ -268,8 +253,6 @@ void PlayerController::setMiniPlayer(bool mini)
     if (m_miniPlayer == mini)
         return;
     m_miniPlayer = mini;
-    // In mini-player niente overlay auto-next (parità web): se si
-    // torna a tutto schermo negli ultimi 10 s, ricompare.
     if (mini)
         m_autoNextRemaining = -1;
     emit stateChanged();
@@ -327,8 +310,6 @@ void PlayerController::openContext(const PlaybackContext &context,
     if (m_open && !isLive())
         saveProgress();
 
-    // Nuovo caricamento: un retry automatico pendente del contenuto
-    // precedente non deve mai partire (guardia anti-race web).
     ++m_loadGeneration;
     m_retryTimer.stop();
     if (context.type != QStringLiteral("live")) {
@@ -348,8 +329,6 @@ void PlayerController::openContext(const PlaybackContext &context,
         if (explicitSeek && *explicitSeek > 0)
             m_pendingSeek = *explicitSeek;
         else if (!explicitSeek && m_history && !context.historyKey.isEmpty()) {
-            // Apertura senza posizione esplicita: prompt di ripresa
-            // se la cronologia è valida (soglie web >15 s, <durata-30).
             if (const auto entry = m_history->find(context.historyKey)) {
                 if (HistoryStore::isResumeValid(entry->position, entry->duration))
                     m_resumePromptTime = entry->position;
@@ -393,10 +372,6 @@ bool PlayerController::ensureMpv()
     if (!m_mpv)
         return false;
 
-    // Opzioni prima di initialize: rendering nella scena QML
-    // (vo=libmpv), niente configurazione/script esterni dell'utente,
-    // decodifica hardware con ripiego sicuro, cache generosa per il
-    // live (permette pausa e "Torna alla diretta").
     const auto option = [this](const char *name, const char *value) {
         m_api.setOptionString(m_mpv, name, value);
     };
@@ -415,9 +390,6 @@ bool PlayerController::ensureMpv()
     option("user-agent", STREAMIX_USER_AGENT);
     option("ytdl", "no");
     option("audio-display", "no");
-    // Scaling bilineare: leggero e prevedibile su ogni GPU/driver
-    // (lo scaler predefinito di mpv è più pesante e con alcuni
-    // driver rendeva nero in upscale).
     option("scale", "bilinear");
     option("cscale", "bilinear");
     option("dscale", "bilinear");
@@ -468,8 +440,6 @@ void PlayerController::startPlayback()
         return;
     }
     if (!m_renderReady) {
-        // Il renderer crea il contesto al primo frame del player:
-        // lo stream parte appena è pronto (setRenderContextReady).
         m_pendingLoad = true;
         return;
     }
@@ -506,13 +476,9 @@ void PlayerController::loadNow()
     int pauseFlag = 0;
     m_api.setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag);
     applyVolumeToMpv();
-    // Velocità e formato scelti restano validi tra un contenuto e
-    // l'altro, come nella web app; tracce tornano alla scelta mpv.
     double speed = m_playbackSpeed;
     m_api.setProperty(m_mpv, "speed", MPV_FORMAT_DOUBLE, &speed);
     m_api.setPropertyString(m_mpv, "aid", "auto");
-    // Sottotitoli spenti all'avvio come la web app: si accendono da
-    // modale Audio & Sottotitoli o col tasto C.
     m_api.setPropertyString(m_mpv, "sid", "no");
     double panscan = m_videoFit == QStringLiteral("cover") ? 1.0 : 0.0;
     m_api.setProperty(m_mpv, "panscan", MPV_FORMAT_DOUBLE, &panscan);
@@ -532,8 +498,6 @@ void PlayerController::loadNow()
 
 void PlayerController::wakeupCallback(void *ctx)
 {
-    // Chiamata da un thread mpv: mai toccare mpv qui, si rimanda
-    // tutto al thread dell'interfaccia.
     auto *self = static_cast<PlayerController *>(ctx);
     QMetaObject::invokeMethod(self, [self]() { self->processEvents(); },
                               Qt::QueuedConnection);
@@ -615,9 +579,6 @@ void PlayerController::processEvents()
                     handleTerminalError(
                         QStringLiteral("Lo stream si è interrotto."));
                 } else {
-                    // Fine film/episodio: salva (≥96% rimuove la voce)
-                    // e, per le serie, passa al prossimo episodio se
-                    // l'auto-next non è stato annullato.
                     if (m_duration > 0)
                         m_position = m_duration;
                     saveProgress();
@@ -633,7 +594,6 @@ void PlayerController::processEvents()
                     }
                 }
             }
-            // STOP/QUIT sono le nostre chiusure e sostituzioni: ignora.
             break;
         }
         case MPV_EVENT_PROPERTY_CHANGE: {
@@ -740,7 +700,6 @@ void PlayerController::pollPlayback()
 
     updateAutoNext();
 
-    // Salvataggio periodico ogni ~5 s, come la web app.
     if (++m_pollTicks >= 10) {
         m_pollTicks = 0;
         if (!m_paused)
@@ -770,7 +729,6 @@ void PlayerController::updateAutoNext()
     const int remaining =
         std::max(0, static_cast<int>(std::ceil(m_duration - m_position)));
     if (remaining > 10) {
-        // Seek indietro prima degli ultimi 10 s: auto-next riarmato.
         m_autoNextCancelled = false;
         m_autoNextTriggered = false;
         if (m_autoNextRemaining >= 0) {
@@ -1135,9 +1093,6 @@ void PlayerController::returnToLive()
 {
     if (!m_mpv || !m_open || !isLive())
         return;
-    // Come la web app: salta al bordo live meno 1 s di margine e
-    // riprende la riproduzione. Se il bordo non è misurabile,
-    // ricarica lo stream (che riparte dalla diretta).
     pollPlayback();
     if (m_liveEdge) {
         const QByteArray target =
@@ -1159,11 +1114,9 @@ void PlayerController::retry()
 {
     if (!m_open || m_currentUrl.isEmpty())
         return;
-    // Il retry manuale riabilita quello automatico, come la web app.
     m_retryTimer.stop();
     m_pendingAutoRetry = false;
     m_autoRetryUsed = false;
-    // Il retry riparte dalla posizione corrente, non dall'inizio.
     if (!isLive() && m_position > 0)
         m_pendingSeek = m_position;
     m_resumePromptTime.reset();
@@ -1198,7 +1151,6 @@ void PlayerController::setError(const QString &message)
 {
     m_errorMessage = message;
     m_pollTimer.stop();
-    // L'errore deve essere visibile: si esce dal mini-player.
     m_miniPlayer = false;
     // Registro diagnostica: solo messaggi già sanificati, mai URL.
     QString clean = message;
@@ -1223,16 +1175,12 @@ bool PlayerController::scheduleAutoRetry()
     m_retryGeneration = m_loadGeneration;
     setBuffering(true);
     m_retryTimer.start();
-    // Il poll resta attivo: lo stato "in attesa di retry" è vivo e
-    // la diagnostica si aggiorna; il watchdog è in switching.
     m_pollTimer.start();
     return true;
 }
 
 void PlayerController::handleTerminalError(const QString &message)
 {
-    // Prima dell'overlay Errore, 1 retry automatico dopo ~2 s
-    // (parità web). L'errore resta comunque nel registro diagnostica.
     QString clean = message;
     clean.remove(m_currentUrl);
     clean = XtreamClient::sanitizeDetail(clean.simplified());
@@ -1256,7 +1204,7 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
     if (!state)
         return 0;
     if (switching)
-        return 0; // la ricarica in corso è già il recupero
+        return 0;
     if (paused || ended) {
         state->stallStartedAt = -1;
         state->stallCounted = false;
@@ -1266,8 +1214,6 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
         return 0;
     }
     if (position < state->lastPosition - 1.0) {
-        // Salto indietro (reload stream/seek): nuova base, niente
-        // stallo fantasma confrontando con la posizione vecchia.
         state->lastPosition = position;
         state->stallStartedAt = -1;
         state->stallCounted = false;
@@ -1282,9 +1228,6 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
         return 0;
     }
     if (buffering) {
-        // Buffering dichiarato da mpv: cautela, niente reload e
-        // orologio di stallo azzerato (i recuperi già fatti restano
-        // finché la posizione non avanza davvero).
         state->stallStartedAt = -1;
         return 0;
     }
@@ -1326,15 +1269,11 @@ void PlayerController::checkWatchdog(double position, bool havePosition)
                                         !m_errorMessage.isEmpty(), position);
     if (action == 0)
         return;
-    // Recupero nativo: reload diretto dello stesso stream (con mpv
-    // non esiste la catena di fallback web). Massimo 2 per stallo.
     watchdogOnRecovery(&m_watchdog, now);
     startPlayback();
     emit stateChanged();
 }
 
-
-// --- Diagnostica player (Blocco 8b) ---
 // Valori reali libmpv, mai inventati: ciò che mpv non espone è
 // dichiarato "Non disponibile". Nel report non finiscono mai URL,
 // host con credenziali o password: solo motore, stato e misure.
@@ -1425,8 +1364,6 @@ void PlayerController::refreshDiagnostics()
     else
         addRow(QStringLiteral("Risoluzione"), QString());
 
-    // mpv descrive il codec per esteso ("H.264 / AVC / ..."): in
-    // diagnostica basta il nome breve, il valore resta quello reale.
     addRow(QStringLiteral("Codec video"),
            mpvStringProperty("video-codec").section(QStringLiteral(" / "), 0, 0));
     addRow(QStringLiteral("Codec audio"), mpvStringProperty("audio-codec"));

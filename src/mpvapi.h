@@ -3,17 +3,6 @@
 #include <QLibrary>
 #include <QString>
 
-// Dichiarazioni minime dell'API libmpv (Blocco 4a), caricate a runtime
-// con QLibrary invece di linkare l'import library del pacchetto
-// mpv-dev: quella è per MinGW e MSVC non la accetta, e così Giuseppe
-// non deve incollare gli header mpv completi. A runtime serve solo
-// libmpv-2.dll accanto all'eseguibile (CMake la copia da
-// third_party\mpv se presente); se manca, il player mostra un errore
-// onesto in italiano invece di crashare.
-//
-// Solo i tipi e le funzioni che usiamo davvero. Le firme seguono
-// include/mpv/client.h e render.h / render_gl.h di libmpv.
-
 struct mpv_handle;
 struct mpv_render_context;
 
@@ -76,15 +65,12 @@ struct mpv_event_property {
     void *data;
 };
 
-// Nodo libmpv (MPV_FORMAT_NODE), per leggere track-list. Layout da
-// include/mpv/client.h: union + format; liste e mappe con puntatori
-// paralleli. La memoria va liberata con mpv_free_node_contents.
 struct mpv_node;
 
 struct mpv_node_list {
     int num;
     mpv_node *values;
-    char **keys; // solo per le mappe, altrimenti nullptr
+    char **keys;
 };
 
 struct mpv_byte_array {
@@ -131,9 +117,6 @@ struct mpv_opengl_fbo {
 
 inline constexpr unsigned long long MPV_RENDER_UPDATE_FRAME = 1;
 
-// Tabella delle funzioni libmpv risolte a runtime. load() cerca la
-// libreria accanto all'eseguibile e nelle posizioni di sviluppo
-// (third_party\mpv), poi nel percorso di sistema.
 struct MpvApi {
     using CreateFn = mpv_handle *(*)();
     using InitializeFn = int (*)(mpv_handle *);
@@ -180,9 +163,6 @@ struct MpvApi {
 
     bool loaded() const { return m_library.isLoaded() && create != nullptr; }
 
-    // True se la libreria è stata caricata e tutti i simboli risolti.
-    // In caso di errore, errorDetail descrive il problema senza
-    // percorsi completi né dati dell'utente.
     bool load(QString *errorDetail = nullptr);
 
 private:

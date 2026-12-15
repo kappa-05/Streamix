@@ -20,8 +20,6 @@
 
 namespace {
 
-// Attributo #EXTINF tra virgolette singole o doppie, come le regex
-// della web app (tvg-id, tvg-name, tvg-logo, group-title).
 QString attributeValue(const QString &line, const QString &attribute)
 {
     static const QHash<QString, QRegularExpression> patterns = [] {
@@ -39,9 +37,6 @@ QString attributeValue(const QString &line, const QString &attribute)
     return match.hasMatch() ? match.captured(1).trimmed() : QString();
 }
 
-// Nome del contenuto: testo dopo la prima virgola fuori dalle
-// virgolette degli attributi (la web usa l'ultima virgola e tronca i
-// nomi che ne contengono).
 QString extInfTitle(const QString &line)
 {
     bool inSingle = false;
@@ -58,9 +53,6 @@ QString extInfTitle(const QString &line)
     return {};
 }
 
-// Id categoria dal nome, come slugify della web app: minuscolo, via i
-// caratteri non [a-z0-9_], spazi in underscore. Categorie con nomi
-// diversi ma stesso slug si fondono, come sul web.
 QString slugify(const QString &text)
 {
     static const QRegularExpression unwanted(QStringLiteral("[^a-z0-9_\\s-]"));
@@ -72,7 +64,6 @@ QString slugify(const QString &text)
     return slug.isEmpty() ? QStringLiteral("cat_gen") : slug;
 }
 
-// Estensione contenitore per il badge film, come extractExtension web.
 QString extractExtension(const QString &url)
 {
     const QString path = QUrl(url).path();
@@ -83,8 +74,6 @@ QString extractExtension(const QString &url)
     return QStringLiteral("mp4");
 }
 
-// Testo playlist: UTF-8, con ripiego Latin-1 se compaiono caratteri di
-// sostituzione (playlist vecchie con accenti non UTF-8).
 QString decodePlaylistText(const QByteArray &body)
 {
     QString text = QString::fromUtf8(body);
@@ -96,7 +85,7 @@ QString decodePlaylistText(const QByteArray &body)
     return text;
 }
 
-} // namespace
+}
 
 M3uClient::M3uClient(QObject *parent)
     : QObject(parent)
@@ -116,9 +105,6 @@ int M3uClient::detectMediaType(const QString &group, const QString &url,
     const QString u = url.toLower();
     const QString n = name.toLower();
 
-    // Stesse regex di detectMediaType della web app, stessi errori di
-    // classificazione inclusi: i cataloghi non devono cambiare sotto
-    // l'utente passando dal web alla nativa.
     static const QRegularExpression seriesPattern(
         QStringLiteral("(?:s\\d{1,2}\\s*[ex]\\s*\\d{1,2}|\\b\\d{1,2}x\\d{1,2}\\b"
                        "|\\bstagione\\s*\\d+|\\bseason\\s*\\d+|\\bepisod[io]\\s*\\d+"
@@ -179,7 +165,7 @@ ParsedM3u M3uClient::parse(const QString &content)
             continue;
         }
         if (line.startsWith(QLatin1Char('#')) || !meta)
-            continue; // Commenti e URL orfani: ignorati, come la web app.
+            continue;
 
         const QString streamUrl = line;
         const QString categoryName =
@@ -209,7 +195,7 @@ ParsedM3u M3uClient::parse(const QString &content)
         } else if (type == 2) {
             item.id = QStringLiteral("m3u_s_%1").arg(streamIndex);
             item.badgeText = QStringLiteral("SERIE");
-            item.subtitle = categoryName; // genre = categoria, come la web
+            item.subtitle = categoryName;
         } else {
             item.id = QStringLiteral("m3u_%1").arg(streamIndex);
             item.epgChannelId = meta->tvgId.isEmpty() ? meta->tvgName : meta->tvgId;
@@ -256,8 +242,6 @@ Account M3uClient::makeAccount(const QString &cleanUrl, const QString &name)
     }
 
     Account account;
-    // Id dall'hash dell'URL: l'URL può contenere credenziali e l'id
-    // finisce in chiaro nel file degli account.
     account.id = QStringLiteral("m3u_")
         + QString::fromLatin1(
               QCryptographicHash::hash(cleanUrl.toUtf8(), QCryptographicHash::Sha256)
@@ -289,7 +273,6 @@ void M3uClient::load(const QString &url, const QString &name)
 
     const QString cleanUrl = normalizeUrl(url);
     if (cleanUrl.isEmpty()) {
-        // Come loadM3U della web app.
         finishWithError(QStringLiteral("Inserisci un URL M3U valido."));
         return;
     }
@@ -308,7 +291,7 @@ void M3uClient::load(const QString &url, const QString &name)
             [this, reply, generation, cleanUrl, name]() {
                 reply->deleteLater();
                 if (generation != m_generation)
-                    return; // Sostituito o annullato: ignora.
+                    return;
                 const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
                 const int httpStatus =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -319,8 +302,6 @@ void M3uClient::load(const QString &url, const QString &name)
                     return;
                 }
                 if (httpStatus >= 400) {
-                    // Come loadM3U web: titolo/dettaglio JSON se c'è,
-                    // altrimenti "Errore caricamento M3U: HTTP {status}".
                     const QJsonDocument doc = QJsonDocument::fromJson(body);
                     QString title;
                     QString detail;
@@ -356,17 +337,12 @@ void M3uClient::load(const QString &url, const QString &name)
 
                 const QString text = decodePlaylistText(body);
                 if (!isValidPlaylistText(text)) {
-                    // Come loadM3U della web app. Una playlist valida ma
-                    // vuota (solo #EXTM3U) invece entra, con cataloghi
-                    // vuoti e stato vuoto onesto, come sul web.
                     finishWithError(QStringLiteral(
                         "Il link fornito non contiene una playlist M3U valida "
                         "(#EXTM3U mancante)."));
                     return;
                 }
 
-                // Parsing su thread separato: playlist enormi non devono
-                // bloccare l'interfaccia.
                 const Account account = makeAccount(cleanUrl, name);
                 QPointer<M3uClient> self(this);
                 std::thread([self, generation, account, text]() {

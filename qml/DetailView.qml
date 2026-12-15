@@ -1,11 +1,6 @@
 import QtQuick
 import Streamix
 
-// Schermata dettaglio film/serie a tutto schermo, come
-// ContentDetailsScreen della web app desktop: foglio centrato con
-// hero (backdrop, locandina, meta, trama, Riproduci/Riprendi),
-// crediti e, per le serie, stagioni a pillole ed elenco episodi.
-// Pulsante preferiti "Aggiungi ai preferiti"/"Nei preferiti" (Blocco 6).
 Item {
     id: root
 
@@ -51,7 +46,6 @@ Item {
 
                 width: scroller.width
 
-                // --- Hero ---
                 Item {
                     id: hero
 
@@ -80,7 +74,6 @@ Item {
                         }
                     }
 
-                    // Barra superiore: indietro + STREAMIX
                     Item {
                         anchors.top: parent.top
                         anchors.left: parent.left
@@ -137,7 +130,6 @@ Item {
                         anchors.bottomMargin: 28
                         spacing: 54
 
-                        // Locandina
                         Rectangle {
                             width: 250
                             height: 375
@@ -268,7 +260,6 @@ Item {
                                 elide: Text.ElideRight
                             }
 
-                            // Azioni film (le serie partono dagli episodi)
                             Row {
                                 visible: !Detail.isSeries
                                 spacing: 12
@@ -306,7 +297,6 @@ Item {
                                         }
                                     }
 
-                                    // Barra progresso ripresa nel pulsante
                                     Rectangle {
                                         visible: Detail.hasResume
                                         anchors.left: parent.left
@@ -417,7 +407,6 @@ Item {
                                 }
                             }
 
-                            // Preferiti serie (pulsante a sé, come web).
                             Rectangle {
                                 visible: Detail.isSeries
                                 height: 52
@@ -467,7 +456,6 @@ Item {
                     }
                 }
 
-                // --- Corpo: caricamento, errore, crediti, episodi ---
                 Column {
                     width: parent.width - 56
                     x: 28
@@ -524,7 +512,6 @@ Item {
                         }
                     }
 
-                    // Crediti
                     Column {
                         width: parent.width
                         spacing: 0
@@ -577,7 +564,6 @@ Item {
                         }
                     }
 
-                    // Episodi serie
                     Column {
                         width: parent.width
                         spacing: 16

@@ -3,9 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Tab Preferiti (Blocco 6): griglia mista live/film/serie come la web
-// desktop (niente sidebar), ricerca per titolo, stato vuoto dedicato
-// con testi web. Stella rimuove, click apre player/dettaglio.
 Item {
     id: root
 
@@ -18,7 +15,6 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Ricerca nei preferiti.
         Rectangle {
             Layout.fillWidth: true
             Layout.margins: 12
@@ -59,7 +55,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // Stato vuoto (testi web) / nessun risultato ricerca.
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 0
@@ -135,7 +130,6 @@ Item {
                             height: isLive ? 78
                                            : Math.floor((cellWidth - 12) * 1.5) + 82
 
-                            // Card live (come catalogo).
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6
@@ -260,7 +254,6 @@ Item {
                                 }
                             }
 
-                            // Card poster film/serie (come catalogo).
                             Rectangle {
                                 anchors.fill: parent
                                 anchors.leftMargin: 6

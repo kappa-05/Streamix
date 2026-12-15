@@ -15,15 +15,12 @@
 
 namespace {
 
-// Timeout letture catalogo: più lungo dei 15 s web, i cataloghi veri
-// sono grandi. Retry una volta su rete/timeout, come CATALOG_RETRY web.
 constexpr int kCatalogTimeoutMs = 60000;
 
 const char *kCategoryActions[3] = {"get_live_categories", "get_vod_categories",
                                    "get_series_categories"};
 const char *kStreamActions[3] = {"get_live_streams", "get_vod_streams", "get_series"};
 
-// Campo che il provider può mandare come stringa o numero.
 QString fieldToString(const QJsonValue &value)
 {
     if (value.isString())
@@ -37,10 +34,6 @@ QString fieldToString(const QJsonValue &value)
     return {};
 }
 
-// Rating come la card web: rating, altrimenti rating_5based; numero con
-// un decimale, stringa troncata a 3 caratteri. "0"/vuoto = niente badge
-// (la web nasconde il badge se rating è falsy; "0" stringa lo mostra,
-// ma un rating zero non è un'informazione: lo nascondiamo).
 QString ratingText(const QJsonObject &obj)
 {
     QJsonValue rating = obj.value(QStringLiteral("rating"));
@@ -60,9 +53,7 @@ QString ratingText(const QJsonObject &obj)
     return text.left(3);
 }
 
-} // namespace
-
-// --- CategoryModel ---
+}
 
 CategoryModel::CategoryModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -105,8 +96,6 @@ void CategoryModel::clear()
 {
     setCategories({});
 }
-
-// --- CatalogModel ---
 
 CatalogModel::CatalogModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -243,8 +232,6 @@ void CatalogModel::rebuildFilter()
     }
 }
 
-// --- CatalogController ---
-
 CatalogController::CatalogController(QObject *parent)
     : QObject(parent)
     , m_m3uClient(std::make_unique<M3uClient>())
@@ -283,8 +270,6 @@ void CatalogController::setAccount(const std::optional<Account> &account,
     clearAll();
     if (m_account && preloaded
         && m_account->accountType == QStringLiteral("m3u")) {
-        // Login M3U appena riuscito: playlist già scaricata dalla
-        // sessione, niente secondo download.
         applyParsedM3u(*preloaded);
     } else if (m_account) {
         startLoad();
@@ -296,9 +281,6 @@ void CatalogController::refresh()
 {
     if (!m_account)
         return;
-    // Come il refresh web: si ricarica tutto da capo (per M3U si
-    // riscarica la playlist). I dati già mostrati restano finché non
-    // arrivano quelli nuovi.
     startLoad();
 }
 
@@ -361,7 +343,7 @@ void CatalogController::clearAll()
 {
     ++m_liveRevision;
     ++m_revision;
-    ++m_generation; // Risposte in volo del vecchio account: ignorate.
+    ++m_generation;
     m_m3uClient->cancel();
     m_pending = 0;
     for (int i = 0; i < 3; ++i) {
@@ -391,10 +373,6 @@ void CatalogController::startLoad()
 
 void CatalogController::startM3uLoad(quint64 generation)
 {
-    // Avvio diretto con account M3U salvato e refresh: la playlist si
-    // scarica qui. Un solo download alimenta le tre sezioni; se
-    // fallisce, l'errore vale per tutte (con Riprova), e i dati già
-    // mostrati restano.
     m_pending = 1;
     emit stateChanged();
 
@@ -402,7 +380,7 @@ void CatalogController::startM3uLoad(quint64 generation)
     connect(m_m3uClient.get(), &M3uClient::succeeded, this,
             [this, generation](const Account &, const ParsedM3u &parsed) {
                 if (generation != m_generation)
-                    return; // Account cambiato o ricaricamento più recente.
+                    return;
                 m_pending = 0;
                 applyParsedM3u(parsed);
                 emit stateChanged();
@@ -471,8 +449,6 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
                     error = QStringLiteral("Timeout richiesta (60s). Il server non risponde.");
                     transientError = true;
                 } else if (httpStatus >= 400) {
-                    // Come fetchJSON web: titolo/dettaglio dal corpo se
-                    // c'è, altrimenti "Errore HTTP {status}". Mai retry.
                     const QJsonDocument doc = QJsonDocument::fromJson(body);
                     QString title;
                     QString detail;
@@ -505,13 +481,9 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
                                        .toObject()
                                        .value(QStringLiteral("auth"))
                                        .toBool()) {
-                        // Alcuni provider rispondono con l'oggetto login
-                        // quando le credenziali non sono più valide.
                         error = QStringLiteral(
                             "Credenziali non valide o accesso non autorizzato.");
                     } else {
-                        // Come la web app: risposta non-array = lista vuota,
-                        // non un errore inventato.
                         data = QJsonArray();
                     }
                 }
@@ -527,11 +499,10 @@ void CatalogController::onFetchDone(int type, bool categories, bool isRetry,
                                     const QString &error, bool transientError)
 {
     if (generation != m_generation)
-        return; // Account cambiato o ricaricamento più recente: ignora.
+        return;
     --m_pending;
 
     if (!data && transientError && !isRetry) {
-        // Retry una volta su rete/timeout, come CATALOG_RETRY web.
         fetch(type, categories, true, generation);
         emit stateChanged();
         return;
@@ -551,8 +522,6 @@ void CatalogController::onFetchDone(int type, bool categories, bool isRetry,
                 *data));
         }
     } else if (m_errors[type].isEmpty()) {
-        // Un errore per tipo basta: categorie o contenuti, il messaggio
-        // mostrato è il primo arrivato.
         m_errors[type] = error;
     }
     emit stateChanged();
@@ -560,9 +529,6 @@ void CatalogController::onFetchDone(int type, bool categories, bool isRetry,
 
 void CatalogController::applyDefaultCategory(int type)
 {
-    // Come la web app: all'apertura del tab si seleziona la prima
-    // categoria del provider, non "Tutte". Se l'utente ha già scelto
-    // una categoria valida, la scelta resta.
     const QVector<CatalogCategory> &categories = m_categoryModels[type].categories();
     if (categories.isEmpty())
         return;
@@ -574,7 +540,6 @@ void CatalogController::applyDefaultCategory(int type)
         }
     }
     if (current == QStringLiteral("all") && m_userSelected[type]) {
-        // L'utente ha scelto "Tutte": un refresh non deve spostarlo.
         return;
     }
     m_models[type].setCategoryFilter(categories.first().id);
@@ -608,7 +573,6 @@ QVector<CatalogItem> CatalogController::parseItems(const QString &type, const QJ
             continue;
         const QJsonObject obj = value.toObject();
 
-        // Separazione rigida film/serie, come la web app.
         const QString streamType = obj.value(QStringLiteral("stream_type")).toString();
         if (isSeries && (streamType == QStringLiteral("movie")
                          || obj.value(QStringLiteral("type")).toString()
@@ -635,8 +599,6 @@ QVector<CatalogItem> CatalogController::parseItems(const QString &type, const QJ
         if (item.iconUrl.isEmpty())
             item.iconUrl = obj.value(QStringLiteral("cover")).toString().trimmed();
         item.categoryId = fieldToString(obj.value(QStringLiteral("category_id")));
-        // direct_source Xtream: ha precedenza nella costruzione URL
-        // (come buildStreamUrl web), solo C++.
         item.streamUrl = obj.value(QStringLiteral("direct_source")).toString().trimmed();
         item.ratingText = type == QStringLiteral("live") ? QString() : ratingText(obj);
         item.year = fieldToString(obj.value(QStringLiteral("year")));

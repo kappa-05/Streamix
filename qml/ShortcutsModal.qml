@@ -2,9 +2,6 @@ import QtQuick
 import Streamix
 import QtQuick.Layouts
 
-// Guida scorciatoie da tastiera (Blocco 8b), come la web app
-// (KeyboardShortcutsModal): elenco reale della nativa, inclusi
-// zapping PagSu/PagGiù, mini-player con P e C sottotitoli funzionante.
 Item {
     id: root
 
@@ -110,8 +107,6 @@ Item {
             Flickable {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                // Senza altezza preferita la card si schiaccia su
-                // intestazione+hint: la tabella è 16 righe da 34.
                 Layout.preferredHeight: root.shortcuts.length * 34
                 contentWidth: width
                 contentHeight: shortcutsTable.implicitHeight

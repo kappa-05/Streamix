@@ -36,9 +36,7 @@ QString formatRemaining(double seconds)
     return QStringLiteral("%1m").arg(m);
 }
 
-} // namespace
-
-// --- LibraryModel ---
+}
 
 LibraryModel::LibraryModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -103,8 +101,6 @@ void LibraryModel::setCards(QVector<LibraryCard> cards)
     emit countChanged();
 }
 
-// --- LibraryController ---
-
 LibraryController::LibraryController(CatalogController *catalog, HistoryStore *history,
                                      FavoritesStore *favorites, const QString &dataDir,
                                      QObject *parent)
@@ -132,7 +128,6 @@ void LibraryController::setAccount(const std::optional<Account> &account)
         m_seenSeries.clear();
         m_newEntries.clear();
         m_catalogSeenOnce = false;
-        // setAccountId ricarica da disco e notifica -> refresh().
         m_favorites->setAccountId(newId);
         m_history->setAccountId(newId);
     }
@@ -229,7 +224,6 @@ bool LibraryController::homeLoading() const
 
 QString LibraryController::homeError() const
 {
-    // Come homeCatalogErrorMessage web: errore specifico se c'è.
     if (!m_catalog->vodError().isEmpty())
         return m_catalog->vodError();
     return m_catalog->seriesError();
@@ -249,7 +243,6 @@ void LibraryController::refresh()
 
 void LibraryController::rebuild()
 {
-    // Stelle sulle card catalogo.
     QSet<QString> keys;
     for (const FavoriteEntry &entry : m_favorites->entries())
         keys.insert(entry.key);
@@ -337,8 +330,6 @@ void LibraryController::rebuildHistory()
         card.progressPercent = historyProgressPercent(entry);
         card.key = entry.key;
         card.history = entry;
-        // Poster dal catalogo corrente, mai salvato su disco: film per
-        // id/hash, episodio dalla serie madre se nota.
         if (entry.type == QStringLiteral("vod")) {
             if (const auto item = resolveItem(QStringLiteral("vod"), entry.contentId,
                                               entry.key)) {
@@ -350,7 +341,6 @@ void LibraryController::rebuildHistory()
                                               QString()))
                 card.iconUrl = item->iconUrl;
         } else {
-            // Serie M3U singola: chiave = hash URL, risolve come film.
             if (const auto item = resolveItem(QStringLiteral("series"), entry.contentId,
                                               entry.key)) {
                 card.item = item;
@@ -390,22 +380,16 @@ QString LibraryController::newContentPath() const
 
 void LibraryController::updateNewContent()
 {
-    // Come NewContentService web: rilevamento locale per-account,
-    // ritenzione 30 giorni, data "added" del provider per i film
-    // Xtream. Niente URL stream salvati: per M3U solo hash.
     if (!m_account)
         return;
     const quint64 revision = m_catalog->revision();
     if (m_catalogSeenOnce && revision == m_catalogRevisionSeen)
         return;
-    // Aspetta la fine del caricamento: film e serie arrivano in
-    // parallelo e inizializzare a metà farebbe risultare "nuovo"
-    // tutto il catalogo arrivato dopo.
     if (m_catalog->loading())
         return;
     const bool catalogReady = m_catalog->vodTotal() > 0 || m_catalog->seriesTotal() > 0;
     if (!catalogReady && !m_catalogSeenOnce)
-        return; // Catalogo non ancora arrivato: niente stato "visto" vuoto.
+        return;
     m_catalogSeenOnce = true;
     m_catalogRevisionSeen = revision;
 
@@ -418,7 +402,6 @@ void LibraryController::updateNewContent()
     };
 
     if (!m_newInitialized) {
-        // Carica lo stato salvato, se c'è.
         QFile file(newContentPath());
         if (file.open(QIODevice::ReadOnly)) {
             const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
@@ -443,8 +426,6 @@ void LibraryController::updateNewContent()
             }
         }
         if (!m_newInitialized) {
-            // Prima inizializzazione: solo film Xtream con "added"
-            // recente, come la web app (niente catalogo intero "nuovo").
             m_newInitialized = true;
             for (const CatalogItem &item : m_catalog->items(QStringLiteral("vod"))) {
                 m_seenVod.insert(contentIdOf(item));
@@ -497,7 +478,6 @@ void LibraryController::updateNewContent()
         kept.resize(kNewMaxItems);
     m_newEntries = kept;
 
-    // Persiste stato (atomico), senza URL/poster.
     const QString path = newContentPath();
     if (!path.isEmpty() && QDir().mkpath(QFileInfo(path).absolutePath())) {
         QJsonArray seenVod;
@@ -559,7 +539,7 @@ void LibraryController::rebuildHome()
             : FavoritesStore::keyFor(entry.type, entry.contentId);
         const auto item = resolveItem(entry.type, entry.contentId, key);
         if (!item)
-            continue; // Come web: novità non più in catalogo, saltata.
+            continue;
         LibraryCard card = cardForItem(*item, entry.type);
         card.badgeText = QStringLiteral("NUOVO");
         card.subtitle = QStringLiteral("Aggiunto il %1")
@@ -571,8 +551,6 @@ void LibraryController::rebuildHome()
     }
     m_newModel.setCards(std::move(newCards));
 
-    // Hero: priorità cronologia con poster, poi primo film con
-    // locandina, poi prima serie (come HomeScreen web).
     m_hero.reset();
     m_heroKind.clear();
     m_heroKicker.clear();
@@ -626,7 +604,6 @@ void LibraryController::rebuildHome()
             : (m_heroKind == QStringLiteral("series")
                    ? QStringLiteral("Vedi dettagli")
                    : QStringLiteral("Riproduci"));
-        // "Più info" non per le serie (anche da cronologia), come web.
         m_heroShowMoreInfo = !isSeries;
     }
 }
@@ -679,8 +656,6 @@ void LibraryController::openCard(const QString &section, int index)
         emit openItemRequested(card.type, *card.item);
         return;
     }
-    // Preferito Xtream non più in catalogo: ricostruisci dagli id
-    // salvati (live/film riproducibili, serie dettaglio dal provider).
     if (card.favorite && m_account
         && m_account->accountType != QStringLiteral("m3u")) {
         CatalogItem item;
@@ -718,7 +693,6 @@ void LibraryController::heroPrimary()
     if (m_heroKind == QStringLiteral("history") && m_hero->history) {
         openHistoryEntry(*m_hero->history);
     } else if (m_heroKind == QStringLiteral("vod") && m_hero->item && m_account) {
-        // Come web: hero film "Riproduci" parte diretto dall'inizio.
         emit playContextRequested(
             DetailController::filmContext(*m_account, *m_hero->item));
     } else if (m_hero->item) {
@@ -731,7 +705,6 @@ void LibraryController::heroMoreInfo()
     if (!m_hero)
         return;
     if (m_heroKind == QStringLiteral("history") && m_hero->history) {
-        // Più info su film in cronologia: dettaglio con Riprendi %.
         const HistoryEntry &entry = *m_hero->history;
         if (entry.type == QStringLiteral("vod")) {
             openHistoryEntry(entry);
@@ -747,7 +720,6 @@ void LibraryController::openHistoryEntry(const HistoryEntry &entry)
     if (!m_account)
         return;
     if (entry.type == QStringLiteral("vod")) {
-        // Film da cronologia: dettaglio con Riprendi %/Ricomincia.
         if (const auto item = resolveItem(QStringLiteral("vod"), entry.contentId,
                                           entry.key)) {
             emit openItemRequested(QStringLiteral("vod"), *item);
@@ -764,9 +736,6 @@ void LibraryController::openHistoryEntry(const HistoryEntry &entry)
         openResolved(QStringLiteral("vod"), std::nullopt, entry.title);
         return;
     }
-    // Episodio: riparte diretto. Serie M3U singola dal catalogo;
-    // episodio Xtream dagli id salvati (auto-next non armato senza
-    // elenco stagione: si riarma aprendo la serie dal dettaglio).
     if (m_account->accountType == QStringLiteral("m3u")) {
         if (const auto item = resolveItem(QStringLiteral("series"), entry.contentId,
                                           entry.key)) {
@@ -814,7 +783,7 @@ void LibraryController::removeHistory(const QString &filter, int index)
     if (index < 0 || index >= model->cards().size())
         return;
     if (const auto &entry = model->cards().at(index).history) {
-        m_history->remove(entry->key); // notifica -> refresh
+        m_history->remove(entry->key);
         refresh();
     }
 }

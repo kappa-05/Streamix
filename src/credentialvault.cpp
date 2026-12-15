@@ -32,8 +32,6 @@ QByteArray protect(const QString &plainText)
     input.cbData = static_cast<DWORD>(plain.size());
 
     DATA_BLOB output{};
-    // CRYPTPROTECT_UI_FORBIDDEN: nessuna finestra di sistema, l'app si
-    // apre già collegata senza chiedere nulla.
     if (!CryptProtectData(&input, L"Streamix", nullptr, nullptr, nullptr,
                           CRYPTPROTECT_UI_FORBIDDEN, &output)) {
         return {};
@@ -62,7 +60,6 @@ std::optional<QString> unprotect(const QByteArray &blob)
     DATA_BLOB output{};
     if (!CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr,
                             CRYPTPROTECT_UI_FORBIDDEN, &output)) {
-        // Blob di un altro utente/PC o danneggiato: illeggibile qui.
         return std::nullopt;
     }
     const QByteArray plain(reinterpret_cast<const char *>(output.pbData),
@@ -75,4 +72,4 @@ std::optional<QString> unprotect(const QByteArray &blob)
 #endif
 }
 
-} // namespace CredentialVault
+}

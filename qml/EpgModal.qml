@@ -3,10 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Modale EPG singolo canale (Blocco 5), come EpgModal della web app:
-// da card live e dal pulsante Guida TV del player. Intestazione con
-// badge GUIDA TV, "Guarda Ora" e X sempre raggiungibile (la X sta
-// sopra, il pulsante ha margine destro: fix sovrapposizione Fase 6).
 Item {
     id: root
     visible: Epg.modalOpen
@@ -51,7 +47,6 @@ Item {
             anchors.fill: parent
             spacing: 0
 
-            // Intestazione canale
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 82
@@ -68,7 +63,6 @@ Item {
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 18
-                    // Margine per la X assoluta in alto a destra.
                     anchors.rightMargin: 56
                     anchors.topMargin: 18
                     anchors.bottomMargin: 18
@@ -199,7 +193,6 @@ Item {
             }
         }
 
-        // X di chiusura, sempre sopra e raggiungibile.
         Rectangle {
             anchors.top: parent.top
             anchors.right: parent.right

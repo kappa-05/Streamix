@@ -5,13 +5,10 @@
 #include <QPointer>
 #include <QVarLengthArray>
 
-
 #include <algorithm>
 
 namespace {
 
-// Levenshtein con tetto: ritorna maxDistance+1 appena la distanza
-// supera il tetto (per il fuzzy serve solo sapere se è entro).
 int levenshteinBounded(const QString &a, const QString &b, int maxDistance)
 {
     if (std::abs(a.size() - b.size()) > maxDistance)
@@ -36,9 +33,7 @@ int levenshteinBounded(const QString &a, const QString &b, int maxDistance)
     return previous[b.size()];
 }
 
-} // namespace
-
-// --- SearchModel ---
+}
 
 SearchModel::SearchModel(QObject *parent)
     : QAbstractListModel(parent)
@@ -113,8 +108,6 @@ void SearchModel::setFavorites(const QVector<bool> &favorites)
         emit dataChanged(index(0), index(m_results.size() - 1), {IsFavoriteRole});
 }
 
-// --- SearchController ---
-
 SearchController::SearchController(CatalogController *catalog,
                                    LibraryController *library, QObject *parent)
     : QObject(parent)
@@ -122,7 +115,7 @@ SearchController::SearchController(CatalogController *catalog,
     , m_library(library)
 {
     m_debounce.setSingleShot(true);
-    m_debounce.setInterval(200); // come SearchScreen web
+    m_debounce.setInterval(200);
     connect(&m_debounce, &QTimer::timeout, this, [this]() {
         m_debouncedQuery = m_query;
         runSearch();
@@ -133,15 +126,9 @@ SearchController::SearchController(CatalogController *catalog,
             [this]() { startIndexBuild(); });
     connect(m_catalog, &CatalogController::stateChanged, this, [this]() {
         if (indexReady()) {
-            // Revisione invariata (es. cambio categoria): i risultati
-            // restano validi, aggiorna solo loading/errori.
             emit stateChanged();
             return;
         }
-        // Catalogo arrivato/aggiornato o account cambiato: indice da
-        // ricostruire fuori dal percorso di digitazione. I risultati
-        // di un altro account spariscono subito; quelli dello stesso
-        // account restano finché il nuovo indice non è pronto.
         if (m_indexedAccountId != currentAccountId())
             m_model.setResults({}, {});
         if (hasQuery())
@@ -185,7 +172,6 @@ bool SearchController::loading() const
 
 QString SearchController::errorText() const
 {
-    // Primo errore catalogo disponibile (titolo, prima riga).
     const QString errors[3] = {m_catalog->liveError(), m_catalog->vodError(),
                                m_catalog->seriesError()};
     for (const QString &error : errors) {
@@ -230,11 +216,6 @@ void SearchController::toggleFavorite(int index)
 
 QString SearchController::normalize(const QString &value)
 {
-    // Come SearchService.normalize: NFD, via i segni diacritici
-    // combinanti U+0300–U+036F, minuscole, non [a-z0-9] diventa spazio.
-    // Via rapida ASCII (la maggior parte dei cataloghi): senza
-    // caratteri non-ASCII la decomposizione NFD è l'identità, quindi
-    // si salta; risultato identico.
     bool ascii = true;
     for (const QChar ch : value) {
         if (ch.unicode() >= 0x80) {
@@ -263,7 +244,7 @@ QString SearchController::normalize(const QString &value)
     const QString decomposed = value.normalized(QString::NormalizationForm_D);
     QString out;
     out.reserve(decomposed.size());
-    bool lastWasSpace = true; // anche trim iniziale
+    bool lastWasSpace = true;
     for (const QChar ch : decomposed) {
         const ushort code = ch.unicode();
         if (code >= 0x0300 && code <= 0x036F)
@@ -317,13 +298,10 @@ void SearchController::startIndexBuild()
     const quint64 generation = ++m_indexGeneration;
     const quint64 revision = m_catalog->revision();
     const QString accountId = currentAccountId();
-    // Cataloghi piccoli: build immediata, niente attesa/thread.
     if (snapshot.total < 3000) {
         installIndex(buildIndex(snapshot), generation, revision, accountId);
         return;
     }
-    // Cataloghi grandi: build fuori dal thread GUI su istantanea;
-    // digitare non si blocca, i risultati arrivano a indice pronto.
     m_indexBuilding = true;
     emit stateChanged();
     QPointer<SearchController> guard(this);
@@ -353,8 +331,6 @@ void SearchController::installIndex(IndexData data, quint64 generation,
     if (m_indexThread.joinable())
         m_indexThread.join();
     if (generation != m_indexGeneration || revision != m_catalog->revision()) {
-        // Account/catalogo cambiati durante la build: scarta e
-        // ricostruisci sui dati correnti.
         if (m_searchPending)
             startIndexBuild();
         else
@@ -385,8 +361,6 @@ SearchController::IndexData SearchController::buildIndex(
                               QStringLiteral("series")};
     data.documents.reserve(snapshot.total);
 
-    // Cache normalizzazioni ripetute (categorie, generi, anni): nei
-    // cataloghi veri gli stessi valori ricorrono migliaia di volte.
     QHash<QString, QString> normalizedCache;
     const auto normalizeCached = [&normalizedCache](const QString &raw) {
         const auto it = normalizedCache.constFind(raw);
@@ -426,12 +400,6 @@ SearchController::IndexData SearchController::buildIndex(
                     document.joinedFields.append(QLatin1Char('\n'));
                 document.joinedFields.append(field);
             }
-            // Token come viste su joinedFields (niente allocazione per
-            // occorrenza: nei cataloghi grandi sono milioni); la
-            // QString del token si crea solo la prima volta che il
-            // token entra nel vocabolario. Le viste restano valide:
-            // joinedFields/title non cambiano dopo la costruzione e
-            // QString condivide i dati anche spostando il documento.
             const QString &joined = document.joinedFields;
             int start = 0;
             for (int i = 0; i <= joined.size(); ++i) {
@@ -474,14 +442,10 @@ SearchController::IndexData SearchController::buildIndex(
     return data;
 }
 
-
 void SearchController::runSearch()
 {
     const QString normalizedQuery = normalize(m_debouncedQuery);
     if (!indexReady()) {
-        // Indice in costruzione (cataloghi grandi): niente blocco
-        // dell'interfaccia, la ricerca parte appena è pronto. I
-        // risultati di un altro account non restano visibili.
         m_searchPending = !normalizedQuery.isEmpty();
         if (m_indexedAccountId != currentAccountId())
             m_model.setResults({}, {});
@@ -494,10 +458,6 @@ void SearchController::runSearch()
         const QStringList queryTokens =
             normalizedQuery.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 
-        // Candidati per token come vettori ordinati senza duplicati
-        // (le liste di posting sono già in ordine di documento).
-        // Stessa precedenza di prima: esatto, altrimenti prefisso,
-        // fuzzy solo se il match normale non trova nulla.
         QVector<QVector<int>> tokenMatches;
         bool noMatch = queryTokens.isEmpty();
         bool anyFuzzy = false;
@@ -507,8 +467,6 @@ void SearchController::runSearch()
             if (exact != m_inverted.constEnd()) {
                 candidates = exact.value().documents;
             } else if (queryToken.size() >= 2) {
-                // Prefisso: solo l'intervallo del vocabolario ordinato
-                // che inizia col token, non tutto il vocabolario.
                 auto it = std::lower_bound(m_vocabulary.constBegin(),
                                            m_vocabulary.constEnd(), queryToken);
                 for (; it != m_vocabulary.constEnd()
@@ -521,10 +479,6 @@ void SearchController::runSearch()
             if (candidates.isEmpty() && queryToken.size() >= 4) {
                 anyFuzzy = true;
                 const int maxDistance = queryToken.size() >= 8 ? 2 : 1;
-                // Potatura: con distanza <= maxDistance il token può
-                // avere al massimo maxDistance caratteri in eccesso
-                // rispetto alla query (multinsieme); la maggior parte
-                // del vocabolario cade qui senza il Levenshtein.
                 int queryCounts[36] = {};
                 for (const QChar ch : queryToken) {
                     const ushort code = ch.unicode();
@@ -583,12 +537,7 @@ void SearchController::runSearch()
                 matching = std::move(intersected);
             }
 
-            // Punteggio per ogni match, ma copie degli elementi solo
-            // per i primi 500: con token comuni i match sono migliaia
-            // e copiarli/ordinarli tutti era il lag principale.
-            // Ordine identico a prima: punteggio desc, a parità ordine
-            // documento (sort stabile della web app).
-            QVector<QPair<int, int>> scored; // (punteggio, documento)
+            QVector<QPair<int, int>> scored;
             scored.reserve(matching.size());
             for (const int id : matching) {
                 const Document &document = m_documents.at(id);
@@ -603,9 +552,6 @@ void SearchController::runSearch()
                     score += 75;
                 for (const QString &token : queryTokens)
                     score += document.titleTokens.contains(token) ? 35 : 10;
-                // Query di un token con match esatto/prefisso: un
-                // campo contiene di certo il token, +10 senza
-                // riscansionare tutti i campi di ogni match.
                 if ((queryTokens.size() == 1 && !anyFuzzy)
                     || document.joinedFields.contains(normalizedQuery))
                     score += 10;
@@ -619,7 +565,7 @@ void SearchController::runSearch()
             if (scored.size() > 500) {
                 std::nth_element(scored.begin(), scored.begin() + 500,
                                  scored.end(), byScoreThenDocument);
-                scored.resize(500); // limite SearchScreen web
+                scored.resize(500);
             }
             std::sort(scored.begin(), scored.end(), byScoreThenDocument);
             results.reserve(scored.size());

@@ -1,37 +1,7 @@
-<#
-.SYNOPSIS
-  Prepara la cartella di staging dell'installer Streamix (Blocco 8c).
-
-.DESCRIPTION
-  Da una build Release gia' compilata in Qt Creator raccoglie in
-  dist\staging tutto cio' che serve a Streamix per girare fuori dalla
-  cartella di sviluppo:
-    - Streamix.exe (Release)
-    - DLL Qt, plugin piattaforma e moduli QML (windeployqt)
-    - libmpv-2.dll da third_party\mpv
-    - runtime MSVC "app-local" (DLL redistribuibili copiate accanto
-      all'exe: cosi' l'installer per-utente non deve chiedere i
-      permessi amministratore per il pacchetto VC++ di sistema)
-    - README.md e cartella licenses
-
-  Con -BuildInstaller compila anche l'installer Inno Setup e lo mette
-  in dist\installer\Streamix-Setup-<versione>.exe.
-
-  La versione viene letta da CMakeLists.txt (unica fonte): cambiare
-  VERSION li' aggiorna app, metadati exe e nome installer.
-
-.EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1 -BuildInstaller
-#>
 [CmdletBinding()]
 param(
-    # Cartella del kit Qt MSVC 2022 64-bit.
     [string]$QtDir = "C:\Qt\6.12.1\msvc2022_64",
-    # Cartella che contiene Streamix.exe Release. Se omessa, lo script
-    # cerca da solo nelle cartelle build\ del progetto (preferisce i
-    # percorsi con "Release" nel nome, poi la build piu' recente).
     [string]$BuildBinDir = "",
-    # Compila anche l'installer con Inno Setup (ISCC.exe).
     [switch]$BuildInstaller
 )
 
@@ -47,7 +17,6 @@ function Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
 }
 
-# --- Percorsi del progetto -------------------------------------------------
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $DistDir     = Join-Path $ProjectRoot "dist"
 $StagingDir  = Join-Path $DistDir "staging"
@@ -58,7 +27,6 @@ $LicensesDir = Join-Path $ProjectRoot "licenses"
 $ReadmeFile  = Join-Path $ProjectRoot "README.md"
 $IssFile     = Join-Path $ProjectRoot "installer\Streamix.iss"
 
-# --- Versione da CMakeLists.txt --------------------------------------------
 $cmakeText = Get-Content -Raw (Join-Path $ProjectRoot "CMakeLists.txt")
 if ($cmakeText -notmatch 'project\(\s*Streamix\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
     Fail "Non riesco a leggere la versione da CMakeLists.txt."
@@ -66,7 +34,6 @@ if ($cmakeText -notmatch 'project\(\s*Streamix\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9
 $AppVersion = $Matches[1]
 Step "Streamix versione $AppVersion"
 
-# --- Controlli preliminari ---------------------------------------------------
 $WinDeployQt = Join-Path $QtDir "bin\windeployqt.exe"
 if (-not (Test-Path $WinDeployQt)) {
     Fail "windeployqt non trovato in '$WinDeployQt'. Controlla che Qt 6.12.1 MSVC 2022 64-bit sia installato in C:\Qt, oppure passa -QtDir <cartella del kit>."
@@ -80,7 +47,6 @@ foreach ($required in @($QmlDir, $LicensesDir, $ReadmeFile, $IssFile)) {
     }
 }
 
-# --- Trova la build Release ---------------------------------------------------
 if ($BuildBinDir -eq "") {
     $candidates = @()
     $buildRoot = Join-Path $ProjectRoot "build"
@@ -91,7 +57,6 @@ if ($BuildBinDir -eq "") {
     if (-not $candidates) {
         Fail "Nessun Streamix.exe trovato sotto '$buildRoot'. Prima compila in Qt Creator con la configurazione Release (kit Desktop Qt 6.12.1 MSVC2022 64bit), poi rilancia questo script. In alternativa passa -BuildBinDir <cartella che contiene Streamix.exe>."
     }
-    # Preferisci le build Release (nome cartella con "Release"), poi la piu' recente.
     $release = $candidates | Where-Object { $_.FullName -match 'Release' } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($release) {
@@ -107,7 +72,6 @@ if (-not (Test-Path $ExeSource)) {
 }
 Step "Build Release: $ExeSource"
 
-# --- Staging pulita -------------------------------------------------------------
 # Sicurezza: cancella solo dist\staging dentro il progetto, mai altro.
 $resolvedDist = [System.IO.Path]::GetFullPath($DistDir)
 $resolvedStaging = [System.IO.Path]::GetFullPath($StagingDir)
@@ -125,7 +89,6 @@ Copy-Item $LibMpvDll (Join-Path $StagingDir "libmpv-2.dll")
 Copy-Item $ReadmeFile (Join-Path $StagingDir "README.md")
 Copy-Item -Recurse $LicensesDir (Join-Path $StagingDir "licenses")
 
-# --- DLL Qt, plugin e moduli QML -------------------------------------------------
 Step "Raccolgo DLL Qt e moduli QML con windeployqt..."
 & $WinDeployQt --release --no-compiler-runtime --qmldir $QmlDir (Join-Path $StagingDir "Streamix.exe")
 if ($LASTEXITCODE -ne 0) {
@@ -144,7 +107,6 @@ Step "Copio il modulo QML Streamix da: $moduleSource"
 New-Item -ItemType Directory -Force (Join-Path $StagingDir "qml") | Out-Null
 Copy-Item -Recurse $moduleSource (Join-Path $StagingDir "qml\Streamix")
 
-# --- Runtime MSVC app-local --------------------------------------------------------
 # L'installer e' per-utente (niente amministratore), quindi il pacchetto
 # VC++ di sistema non puo' essere installato dall'installer. Le DLL
 # redistribuibili del runtime vengono copiate accanto all'exe dalla
@@ -183,7 +145,6 @@ Get-ChildItem -Path $crtDir -Filter "*.dll" | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $StagingDir $_.Name)
 }
 
-# --- Verifica finale dello staging --------------------------------------------------
 $mustExist = @(
     "Streamix.exe",
     "libmpv-2.dll",
@@ -214,7 +175,6 @@ if (-not $BuildInstaller) {
     exit 0
 }
 
-# --- Compila l'installer Inno Setup ---------------------------------------------------
 Step "Compilo l'installer con Inno Setup..."
 $isccCandidates = @(
     "${env:ProgramFiles}\Inno Setup 7\ISCC.exe",

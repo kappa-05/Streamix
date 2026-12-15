@@ -35,7 +35,10 @@ File distribuito: libmpv-2.dll, caricata a runtime da Streamix.
 Provenienza esatta della DLL inclusa in questa build:
   pacchetto  mpv-dev-x86_64-20261210-git-afd386480c.7z
   build      shinchiro/mpv-winbuild-cmake, release 20261210
-  mpv        commit afd386480c
+  mpv        commit afd386480c27e8556e9fdef503a9ca82ab754d4f
+  FFmpeg     N-129782-ga08586ab6
+             (commit a08586ab61540afbf523538f6896af8969a22483)
+  ricetta    commit 75033c1e5b207aee88d0c44a5839331ba64dfb5d
 La build shinchiro e' compilata con componenti GPL (FFmpeg con
 --enable-gpl --enable-version3): la DLL nel suo insieme e'
 distribuita con licenza GNU General Public License v3
@@ -51,11 +54,13 @@ La DLL contiene anche altre librerie (per esempio libass, dav1d,
 libplacebo) ciascuna con la propria licenza, elencate nella ricetta
 di build qui sopra.
 
-Nota per chi ridistribuisce Streamix ad altri: la GPL richiede di
-rendere disponibile il codice sorgente corrispondente dei componenti
-GPL (libmpv/FFmpeg e ricetta), non solo i link generici. Prima di
-una distribuzione pubblica va preparata un'offerta/archivio sorgenti
-completo per la DLL esatta inclusa.
+Codice sorgente corrispondente: l'archivio
+Streamix-1.0.0-third-party-sources.zip, allegato alla release
+GitHub v1.0.0 (https://github.com/kappa-05/Streamix/releases),
+contiene i sorgenti di mpv e FFmpeg ai commit esatti qui sopra,
+x264 e x265 allo stato della data di build, la ricetta shinchiro
+al commit indicato, i testi GPL/LGPL e un documento SOURCES.md che
+spiega provenienza e ricostruzione della DLL.
 
 ----------------------------------------------------------------
 3. Ionicons (icone)

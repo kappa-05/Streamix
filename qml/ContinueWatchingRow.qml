@@ -3,10 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Riga "Continua a guardare" (Blocco 6), come ContinueWatchingRow web:
-// card 220 con poster, badge tipo/stagione, X rimozione, play centrale,
-// barra progresso (min 5%), titolo, "Mancano {durata}"/serie e %.
-// filter: "all" (Home, max 12) | "vod" | "series" (in cima ai tab).
 ColumnLayout {
     id: root
 
@@ -226,7 +222,6 @@ ColumnLayout {
                 onClicked: Library.openHistory(root.filter, index)
             }
 
-            // X rimozione sopra la card (come web).
             Rectangle {
                 anchors.top: parent.top
                 anchors.right: parent.right

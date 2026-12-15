@@ -11,10 +11,8 @@
 
 namespace {
 
-constexpr int kTimeoutMs = 15000; // Come fetchJSON della web app.
+constexpr int kTimeoutMs = 15000;
 
-// exp_date arriva come stringa o numero (timestamp): la web app lo
-// salva come stringa.
 QString variantToString(const QJsonValue &value)
 {
     if (value.isString())
@@ -28,7 +26,7 @@ QString variantToString(const QJsonValue &value)
     return {};
 }
 
-} // namespace
+}
 
 XtreamClient::XtreamClient(QObject *parent)
     : QObject(parent)
@@ -48,7 +46,6 @@ QString XtreamClient::normalizeHost(const QString &host)
 
     const QUrl url(clean);
     if (!url.isValid() || url.host().isEmpty()) {
-        // Come il catch della web app: almeno via gli slash finali.
         while (clean.endsWith(QLatin1Char('/')))
             clean.chop(1);
         return clean;
@@ -64,7 +61,7 @@ QString XtreamClient::normalizeHost(const QString &host)
 
     QString hostPart = url.host();
     if (hostPart.contains(QLatin1Char(':')))
-        hostPart = QLatin1Char('[') + hostPart + QLatin1Char(']'); // IPv6
+        hostPart = QLatin1Char('[') + hostPart + QLatin1Char(']');
     if (url.port() != -1)
         hostPart += QLatin1Char(':') + QString::number(url.port());
 
@@ -188,8 +185,6 @@ void XtreamClient::attempt(const QString &host, const QString &username,
         if (reply->error() == QNetworkReply::TimeoutError) {
             result.error = QStringLiteral("Timeout richiesta (15s). Il server non risponde.");
         } else if (httpStatus >= 400) {
-            // Come fetchJSON: titolo/dettaglio dal corpo se c'è, altrimenti
-            // "Errore HTTP {status}".
             const QJsonDocument doc = QJsonDocument::fromJson(body);
             QString title;
             QString detail;
@@ -232,19 +227,14 @@ void XtreamClient::attempt(const QString &host, const QString &username,
                 return;
             }
             if (isFallback) {
-                // Come la web app: se anche il fallback fallisce, si
-                // mostra l'errore del primo tentativo.
                 finishWithError(primaryError);
             } else {
-                // Risposta ricevuta ma account non valido: niente
-                // fallback, l'errore è quello vero (come la web app).
                 finishWithError(parseError);
             }
             return;
         }
 
         if (!isFallback) {
-            // Fallback automatico http<->https, come la web app.
             QString altHost;
             if (host.startsWith(QStringLiteral("http://")))
                 altHost = QStringLiteral("https://") + host.mid(7);

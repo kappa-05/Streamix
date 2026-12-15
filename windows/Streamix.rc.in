@@ -1,8 +1,5 @@
 #include <windows.h>
 
-// Icona e metadati dell'eseguibile Windows (Blocco 8c).
-// Questo file viene generato da CMake nella cartella di build:
-// versione e percorso dell'icona arrivano da CMakeLists.txt.
 1 ICON "@CMAKE_CURRENT_SOURCE_DIR@/assets/streamix.ico"
 
 VS_VERSION_INFO VERSIONINFO

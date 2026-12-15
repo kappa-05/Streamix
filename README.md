@@ -1,84 +1,178 @@
-# Streamix — app nativa Windows
+<div align="center">
 
-Ricostruzione nativa di Streamix per Windows, con la stessa identità
-grafica e le stesse funzionalità della web app, salvo le divergenze
-decise esplicitamente:
+<img src="assets/logo.png" width="120" alt="Logo Streamix">
 
-- Qt/QML + C++ + libmpv
-- player nella stessa finestra, a tutto schermo
-- solo ospite, tutto locale: niente account Streamix, niente sincronizzazione
-- credenziali IPTV nella cassaforte di Windows (DPAPI)
-- installer per-utente, senza permessi amministratore
+# Streamix
 
-## Installazione (utente)
+**Il tuo lettore IPTV nativo per Windows — veloce, locale, senza account.**
 
-1. Doppio click su `Streamix-Setup-<versione>.exe`.
-2. L'installer installa solo per l'utente corrente, in
-   `%LOCALAPPDATA%\Programs\Streamix`, senza chiedere la password di
-   amministratore. Crea l'icona nel menu Start e, se la casella resta
-   spuntata, anche sul desktop.
-3. Al primo avvio Streamix chiede la playlist IPTV (Xtream o link M3U).
-   Le credenziali vengono salvate nella cassaforte di Windows (DPAPI),
-   mai in chiaro e mai inviate a un server Streamix.
+[![Release](https://img.shields.io/github/v/release/kappa-05/Streamix?label=release&color=2ea44f)](https://github.com/kappa-05/Streamix/releases)
+[![Download](https://img.shields.io/github/downloads/kappa-05/Streamix/total?label=download&color=blue)](https://github.com/kappa-05/Streamix/releases)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011%2064--bit-0078D6?logo=windows&logoColor=white)
+![Qt](https://img.shields.io/badge/Qt%206-C%2B%2B%20%2F%20QML-41CD52?logo=qt&logoColor=white)
+![Player](https://img.shields.io/badge/player-libmpv-8A2BE2)
 
-### Avviso SmartScreen
+### ⬇️ [Scarica Streamix 1.0.0 per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.0.0/Streamix-Setup-1.0.0.exe)
 
-L'eseguibile non è firmato con un certificato di firma codice (scelta
-non ancora presa/acquistata). Windows SmartScreen può quindi mostrare
-"Windows ha protetto il tuo PC" / "Autore sconosciuto". Se l'installer
-arriva da una fonte fidata: **Ulteriori informazioni → Esegui comunque**.
-Non disattivare SmartScreen in modo permanente per questo.
+Installer per-utente, senza permessi amministratore ·
+[Tutte le release](https://github.com/kappa-05/Streamix/releases)
 
-## Aggiornamento
+</div>
 
-Lancia il nuovo `Streamix-Setup-<versione>.exe` sopra l'installazione
-esistente: stessa cartella, icone aggiornate, dati conservati. Se
-Streamix è aperta, l'installer chiede di chiuderla.
+> [!WARNING]
+> **Avviso SmartScreen:** l'installer non è firmato con un certificato di
+> firma codice, quindi Windows può mostrare "Windows ha protetto il tuo PC" /
+> "Autore sconosciuto". Se hai scaricato Streamix da questa pagina:
+> **Ulteriori informazioni → Esegui comunque**. Non disattivare SmartScreen
+> in modo permanente.
 
-## Disinstallazione e dati
+> [!IMPORTANT]
+> **Streamix è solo un lettore multimediale.** Non fornisce, non ospita e
+> non distribuisce canali, film, serie o playlist. Per usarlo serve una
+> playlist IPTV propria (credenziali Xtream Codes o link M3U) del tuo
+> fornitore.
 
-Disinstalla da **Impostazioni → App → Streamix** oppure dal menu Start.
-La disinstallazione rimuove programma e icone, ma **non cancella i dati
-utente**, che stanno separati in:
+---
+
+## 📸 Screenshot
+
+<div align="center">
+
+<img src="docs/screenshots/home.png" alt="Home di Streamix" width="900">
+
+*Home: in evidenza, Continua a guardare e Novità*
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/canali-live.png" alt="Canali live" width="440"><br>
+      <em>Canali live con categorie e anteprima EPG</em>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/dettaglio-film.png" alt="Dettaglio film" width="440"><br>
+      <em>Dettaglio film con ripresa della visione</em>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/player.png" alt="Player a tutto schermo" width="440"><br>
+      <em>Player a tutto schermo nella stessa finestra</em>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/guida-tv.png" alt="Guida TV" width="440"><br>
+      <em>Guida TV con programmazione reale</em>
+    </td>
+  </tr>
+</table>
+
+</div>
+
+*Gli screenshot mostrano dati dimostrativi, non una playlist reale.*
+
+## ✨ Funzionalità
+
+| | |
+|---|---|
+| 📺 **Canali live, film e serie** | Cataloghi completi con categorie, locandine, valutazioni e dettagli con trama, cast e stagioni/episodi. |
+| 🔑 **Xtream Codes e M3U** | Accedi con credenziali Xtream o link M3U diretto; più playlist salvate e cambio rapido. |
+| 🗓️ **Guida TV (EPG)** | Programmazione reale fornita dal provider, con "ora in onda", barra di avanzamento e anteprima sui canali. Se il provider non fornisce dati, Streamix lo dice: niente palinsesti inventati. |
+| 🎬 **Player libmpv** | Riproduzione a tutto schermo nella stessa finestra, controlli in sovrimpressione, decodifica hardware, live TS/HLS, HEVC, AC3/EAC3. |
+| 🔀 **Zapping live** | Canale precedente/successivo con pulsanti o **PagSu/PagGiù**, circolare dentro la categoria. |
+| 🪟 **Mini-player** | Riduci il video in un angolo della finestra (**P**) e continua a sfogliare i cataloghi senza interrompere lo stream. |
+| 🎧 **Audio e sottotitoli** | Tracce audio e sottotitoli incorporati selezionabili dal player; tasto **C** per ciclare i sottotitoli. |
+| ⏯️ **Ripresa e Continua a guardare** | Film ed episodi riprendono da dove li avevi lasciati, con riga dedicata in Home e in cima a Film/Serie. Auto-next a fine episodio. |
+| ⭐ **Preferiti** | Stella su canali, film e serie, con sezione dedicata e ricerca. |
+| 🔍 **Ricerca istantanea** | Ricerca su tutto il catalogo con filtri TV/Film/Serie, tollerante ad accenti ed errori di battitura. |
+| 🏠 **Home personale** | In evidenza, Continua a guardare, Novità degli ultimi 30 giorni e righe Film/Serie. |
+| 🩺 **Diagnostica player** | Risoluzione, codec, bitrate, buffer e frame persi reali da libmpv, con report copiabile senza URL né credenziali. |
+
+E ancora: velocità di riproduzione, formato video (Adatta/Riempi/Allunga),
+"Torna alla diretta" se resti indietro sul live, retry automatico e
+recupero anti-stallo, guida scorciatoie integrata (**?**).
+
+## 🔒 Privacy e sicurezza
+
+- **Tutto locale, niente account.** Streamix non ha registrazione, login
+  Streamix o sincronizzazione: preferiti, cronologia e impostazioni restano
+  sul tuo PC.
+- **Credenziali nella cassaforte di Windows.** Password Xtream e URL M3U
+  sono protetti con **DPAPI**, legati al tuo utente Windows: mai in chiaro
+  su disco, mai inviati a un server Streamix, mai sincronizzati.
+- **Connessione diretta al provider.** L'app parla direttamente con il tuo
+  fornitore IPTV, senza proxy né backend intermedi.
+- Copiando i dati su un altro PC o un altro utente Windows, le credenziali
+  protette non sono leggibili e vanno reinserite: è voluto.
+
+## ⌨️ Scorciatoie principali
+
+| Tasto | Azione |
+|---|---|
+| `Spazio` / `K` | Play / pausa |
+| `←` `→` / `J` `L` | Indietro / avanti di 10 secondi |
+| `PagSu` / `PagGiù` | Canale successivo / precedente (live) |
+| `D` | Torna alla diretta (live) |
+| `↑` `↓` / rotella | Volume |
+| `M` | Muto |
+| `F` / doppio click | Schermo intero |
+| `P` | Mini-player |
+| `C` | Cicla i sottotitoli |
+| `A` | Formato video |
+| `0`–`9` | Salta alla percentuale del film/episodio |
+| `?` / `H` | Guida scorciatoie |
+| `Esc` | Chiudi modale / esci da mini-player o player |
+
+## 💾 Installazione, aggiornamento, disinstallazione
+
+**Requisiti:** Windows 10 o 11 a 64 bit. Nessun permesso amministratore.
+
+1. Scarica `Streamix-Setup-1.0.0.exe` dalla
+   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.0.0) e
+   avvialo.
+2. L'installer installa solo per l'utente corrente in
+   `%LOCALAPPDATA%\Programs\Streamix`, crea l'icona nel menu Start e, se la
+   casella resta spuntata, anche sul desktop.
+3. Al primo avvio inserisci la tua playlist IPTV (Xtream o M3U). Ai riavvii
+   successivi Streamix entra direttamente.
+
+**Aggiornamento:** lancia il nuovo installer sopra l'installazione
+esistente: stessa cartella, icone aggiornate, dati conservati. Se Streamix
+è aperta, l'installer chiede di chiuderla.
+
+**Disinstallazione:** da **Impostazioni → App → Streamix** oppure dal menu
+Start. Vengono rimossi programma e icone, ma **non i dati utente**, che
+stanno separati in:
 
 ```text
 %LOCALAPPDATA%\Streamix\Streamix
 ```
 
 Lì ci sono playlist salvate (credenziali protette DPAPI), preferiti e
-cronologia. Reinstallando Streamix ritrova tutto. Per cancellare anche
-i dati, elimina manualmente quella cartella dopo la disinstallazione.
-Nota: copiando i dati su un altro PC o un altro utente Windows, le
-credenziali protette DPAPI non sono leggibili e vanno reinserite.
+cronologia: reinstallando Streamix ritrova tutto. Per cancellare anche i
+dati, elimina manualmente quella cartella dopo la disinstallazione.
 
-## Licenze
-
-Streamix usa Qt, libmpv/FFmpeg, Ionicons e il runtime Microsoft Visual
-C++. Note e testi di licenza sono nella cartella `licenses` accanto
-all'eseguibile installato, e vengono mostrati anche dall'installer.
-
-## Sviluppo
+## 🛠️ Compilazione da sorgente
 
 Strumenti:
 
 - Visual Studio Build Tools con carico di lavoro
   "Sviluppo di applicazioni desktop con C++"
-- Qt 6.12.1, kit MSVC 2022 64-bit, in `C:\Qt`
+- **Qt 6.12.1**, kit **MSVC 2022 64-bit**, in `C:\Qt`
+  (librerie aggiuntive: Image Formats, Shader Tools, SVG)
 - Qt Creator, CMake e Ninja dall'installer Qt
-- Librerie aggiuntive Qt: Image Formats, Shader Tools, SVG
-- libmpv: pacchetto `mpv-dev-x86_64-...7z` (build shinchiro) estratto
-  in `third_party\mpv`, con `libmpv-2.dll`
-- Inno Setup per compilare l'installer:
-  https://jrsoftware.org/isdl.php
+- **libmpv**: pacchetto `mpv-dev-x86_64-...7z` (build
+  [shinchiro](https://github.com/shinchiro/mpv-winbuild-cmake)) estratto in
+  `third_party\mpv`, con `libmpv-2.dll` — non è nel repository
+- [Inno Setup](https://jrsoftware.org/isdl.php) per compilare l'installer
 
-La versione dell'app sta in un solo posto: `project(Streamix VERSION ...)`
-in `CMakeLists.txt`. Da lì arrivano versione applicazione, User-Agent,
-metadati dell'eseguibile e nome dell'installer.
+Apri `CMakeLists.txt` in Qt Creator (kit *Desktop Qt 6.12.1 MSVC2022
+64bit*) e compila. La versione dell'app sta in un solo posto:
+`project(Streamix VERSION ...)` in `CMakeLists.txt`; da lì arrivano
+versione applicazione, User-Agent, metadati dell'eseguibile e nome
+dell'installer.
 
 ### Creare l'installer
 
-1. In Qt Creator compila con configurazione **Release**
-   (kit Desktop Qt 6.12.1 MSVC2022 64bit).
+1. In Qt Creator compila con configurazione **Release**.
 2. Da PowerShell, nella cartella del progetto:
 
    ```powershell
@@ -86,22 +180,52 @@ metadati dell'eseguibile e nome dell'installer.
    ```
 
    Lo script raccoglie in `dist\staging` eseguibile Release, DLL Qt e
-   moduli QML (windeployqt), `libmpv-2.dll`, runtime MSVC accanto
-   all'exe, README e licenze; poi compila l'installer Inno Setup.
+   moduli QML (windeployqt), `libmpv-2.dll`, runtime MSVC accanto all'exe,
+   README e licenze; poi compila l'installer Inno Setup.
 3. L'installer pronto è `dist\installer\Streamix-Setup-<versione>.exe`.
 
-Senza `-BuildInstaller` lo script prepara solo `dist\staging`; in quel
-caso l'installer si compila aprendo `installer\Streamix.iss` con Inno
-Setup.
+Senza `-BuildInstaller` lo script prepara solo `dist\staging`; in quel caso
+l'installer si compila aprendo `installer\Streamix.iss` con Inno Setup.
 
-## Struttura
+### Struttura del repository
 
-- `src/` — codice C++
-- `qml/` — interfaccia QML
-- `assets/` — logo, icona Windows e font icone
-- `installer/` — script Inno Setup
-- `scripts/` — packaging Windows (PowerShell)
-- `licenses/` — note e testi di licenza dei componenti di terze parti
-- `windows/` — risorse Windows (icona e metadati eseguibile)
-- `third_party\mpv\` — libmpv scaricata a parte (non nel repository)
-- `dist\` — staging e installer generati (non nel repository)
+```text
+src/          codice C++
+qml/          interfaccia QML
+assets/       logo, icona Windows e font icone
+installer/    script Inno Setup
+scripts/      packaging Windows (PowerShell)
+licenses/     note e testi di licenza dei componenti di terze parti
+windows/      risorse Windows (icona e metadati eseguibile)
+third_party/  libmpv scaricata a parte (non nel repository)
+```
+
+## 📜 Licenze
+
+Streamix è costruita con componenti open source, ciascuno con la propria
+licenza; note complete e testi sono nella cartella [`licenses/`](licenses/)
+e vengono mostrati anche dall'installer.
+
+- **Qt 6.12.1** — LGPL-3.0, distribuita come DLL separate sostituibili.
+  Sorgenti: <https://download.qt.io/official_releases/qt/6.12/6.12.1/single/>
+- **libmpv / mpv e FFmpeg** — GPL-3.0 (build shinchiro con componenti GPL).
+  Il codice sorgente corrispondente è nell'archivio
+  `Streamix-1.0.0-third-party-sources.zip` allegato alla
+  [release v1.0.0](https://github.com/kappa-05/Streamix/releases/tag/v1.0.0),
+  con mpv e FFmpeg ai commit esatti, x264/x265, ricetta di build e testi di
+  licenza.
+- **Ionicons** — MIT, © Ionic.
+- **Runtime Microsoft Visual C++** — componente Microsoft ridistribuibile,
+  copiato accanto all'eseguibile ("local deployment").
+
+Streamix non è affiliata a Qt, mpv, FFmpeg, Ionic o Microsoft.
+
+---
+
+<div align="center">
+
+**Streamix** · lettore IPTV nativo per Windows · Qt/QML + C++ + libmpv
+
+*Solo lettore multimediale: non fornisce, ospita o distribuisce canali o playlist.*
+
+</div>

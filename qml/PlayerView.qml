@@ -5,17 +5,10 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 
-// Player a tutto schermo nella stessa finestra (Blocco 4a live,
-// 4b film/serie): cataloghi e barra superiore spariscono, resta solo
-// il video con i controlli in sovrimpressione, come la web app. Il
-// video lo rende libmpv nella scena QML (MpvVideoItem); qui vivono
-// solo overlay, timeline, modali tracce/velocità, prompt ripresa,
-// overlay prossimo episodio, tastiera, mouse e fullscreen.
 Item {
     id: root
     objectName: "playerView"
 
-    // Finestra principale, per il fullscreen vero di Windows.
     property var windowRef: null
     readonly property bool isFullscreen: windowRef !== null
                                          && windowRef.visibility === Window.FullScreen
@@ -31,11 +24,7 @@ Item {
                                       || shortcutsModalOpen
                                       || diagnosticsModalOpen
                                       || Epg.modalOpen
-    // Mini-player nella stessa finestra (Blocco 8b): Main.qml lo
-    // restringe in basso a destra, i cataloghi sotto restano usabili.
     readonly property bool mini: Player.miniPlayer
-    // Pulsante tracce solo con tracce reali utili, come la web app
-    // (anche live, se mpv le espone: miglioria dichiarata).
     readonly property bool hasTracks: Player.audioTracks.length > 1
                                       || Player.subtitleTracks.length > 0
 
@@ -81,17 +70,12 @@ Item {
     }
 
     function toggleMini() {
-        // Dal fullscreen si esce prima: il mini-player vive nella
-        // finestra normale, sopra i cataloghi.
         if (!Player.miniPlayer && isFullscreen)
             windowRef.visibility = Window.Windowed;
         Player.toggleMiniPlayer();
         showControls();
     }
 
-    // Esc (scorciatoia in Main.qml, con guardia campo di testo):
-    // chiude prima le modali, poi esce da fullscreen/mini-player,
-    // infine chiude il player.
     function handleEscape() {
         if (!Player.open)
             return;
@@ -144,7 +128,7 @@ Item {
 
     Timer {
         id: hideTimer
-        interval: 2800 // come la web app
+        interval: 2800
         onTriggered: {
             if (Player.playing && Player.errorMessage === "" && !root.modalOpen
                     && !Player.resumePromptVisible)
@@ -160,12 +144,10 @@ Item {
 
     Timer {
         id: fitHudTimer
-        interval: 1500 // come la web app
+        interval: 1500
         onTriggered: root.fitFeedback = ""
     }
 
-    // Click singolo = play/pausa, doppio = fullscreen (come la web,
-    // ma senza far partire la pausa al primo click del doppio).
     Timer {
         id: singleClickTimer
         interval: 280
@@ -175,8 +157,6 @@ Item {
     Keys.onPressed: function(event) {
         if (!Player.open)
             return;
-        // Con una modale aperta le scorciatoie non agiscono sotto:
-        // ?/H chiude la guida, Esc (in Main.qml) chiude la modale.
         if (root.modalOpen) {
             if (event.key === Qt.Key_Question || event.key === Qt.Key_H) {
                 root.shortcutsModalOpen = !root.shortcutsModalOpen;
@@ -237,7 +217,6 @@ Item {
             event.accepted = true;
             break;
         case Qt.Key_PageUp:
-            // Zapping come telecomando TV: PagSu canale successivo.
             if (Player.canZap)
                 Player.zapNext();
             root.showControls();
@@ -256,17 +235,11 @@ Item {
             event.accepted = true;
             break;
         case Qt.Key_C:
-            // Cicla i sottotitoli (nella web app il tasto è dichiarato
-            // ma non collegato: qui funziona).
             Player.cycleSubtitles();
             root.showControls();
             event.accepted = true;
             break;
-        // Esc e P sono scorciatoie in Main.qml: devono funzionare
-        // anche col mini-player senza focus, ma mai mentre si scrive
-        // in un campo di testo dei cataloghi sotto.
         default:
-            // Tasti 0-9: salta al 0%-90% (solo film/serie).
             if (!Player.isLive && event.key >= Qt.Key_0 && event.key <= Qt.Key_9) {
                 Player.seekToPercent((event.key - Qt.Key_0) * 10);
                 root.showControls();
@@ -276,7 +249,6 @@ Item {
         }
     }
 
-    // Pulsante rotondo di vetro dei controlli, come la web app.
     component CtrlButton: Rectangle {
         id: btn
 
@@ -337,7 +309,6 @@ Item {
         controller: Player
     }
 
-    // Area mouse sul video: click, doppio click, rotella volume.
     MouseArea {
         anchors.fill: parent
         cursorShape: root.controlsVisible ? Qt.ArrowCursor : Qt.BlankCursor
@@ -359,7 +330,6 @@ Item {
         onPointChanged: root.showControls()
     }
 
-    // --- Barra superiore: Chiudi, badge LIVE, nome canale ---
     Rectangle {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -457,7 +427,6 @@ Item {
                 }
             }
 
-            // Pulsante Guida TV, solo live (come la web app).
             Rectangle {
                 visible: Player.isLive
                 Layout.preferredWidth: guidaRow.implicitWidth + 24
@@ -526,7 +495,6 @@ Item {
         }
     }
 
-    // --- Centro: buffering, play grande in pausa, volume, errore ---
     Rectangle {
         anchors.centerIn: parent
         width: bufferingRow.implicitWidth + 28
@@ -725,8 +693,6 @@ Item {
         }
     }
 
-    // --- Barra inferiore: timeline (film/serie), play/pausa, -10/+10,
-    // tempi o DIRETTA, tracce, velocità, formato, volume, fullscreen ---
     Rectangle {
         id: bottomBar
 
@@ -742,8 +708,6 @@ Item {
             GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.75) }
         }
 
-        // Timeline film/serie: cliccabile e trascinabile, con buffer
-        // (demuxer-cache-time mpv) e tooltip del tempo.
         Item {
             id: timeline
 
@@ -756,7 +720,7 @@ Item {
             anchors.bottomMargin: 10
             height: 28
 
-            property real dragPosition: -1 // secondi sotto il mouse, -1 = fuori
+            property real dragPosition: -1
             property bool scrubbing: false
             readonly property real shownPosition: scrubbing && dragPosition >= 0
                 ? dragPosition : Player.position
@@ -916,8 +880,6 @@ Item {
                 font.weight: Font.DemiBold
             }
 
-            // In diretta: badge statico. Dietro di oltre 10 s: diventa
-            // il pulsante "Torna alla diretta", come la web app.
             Rectangle {
                 visible: Player.isLive
                 Layout.preferredWidth: direttaRow.implicitWidth + 20
@@ -1060,7 +1022,6 @@ Item {
         }
     }
 
-    // Feedback formato video (tasto A o pulsante), come la web app.
     Rectangle {
         anchors.centerIn: parent
         width: fitFeedbackText.implicitWidth + 28
@@ -1082,8 +1043,6 @@ Item {
         }
     }
 
-    // Prompt ripresa: apertura senza posizione esplicita ma con
-    // cronologia valida.
     Rectangle {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.48)
@@ -1183,7 +1142,6 @@ Item {
         }
     }
 
-    // Overlay prossimo episodio (ultimi 10 s, stessa stagione).
     Rectangle {
         anchors.right: parent.right
         anchors.bottom: bottomBar.top
@@ -1282,7 +1240,6 @@ Item {
         }
     }
 
-    // Modale Audio & Sottotitoli (tracce native mpv, cambio immediato).
     Rectangle {
         id: tracksModal
 
@@ -1290,7 +1247,7 @@ Item {
         color: Theme.modalOverlay
         visible: root.tracksModalOpen
 
-        property int activeTab: 0 // 0 audio, 1 sottotitoli
+        property int activeTab: 0
 
         onVisibleChanged: if (visible)
             activeTab = 0
@@ -1434,7 +1391,6 @@ Item {
                         width: parent.width
                         spacing: 4
 
-                        // Sottotitoli disattivati (solo tab sottotitoli)
                         Rectangle {
                             visible: tracksModal.activeTab === 1
                             width: parent.width
@@ -1569,7 +1525,6 @@ Item {
         }
     }
 
-    // Modale Velocità di Riproduzione.
     Rectangle {
         anchors.fill: parent
         color: Theme.modalOverlay
@@ -1698,9 +1653,6 @@ Item {
         }
     }
 
-    // --- Mini-player: controlli essenziali sopra il video ristretto.
-    // Play/pausa, volume/muto, espandi, chiudi (chiudere il mini
-    // chiude la riproduzione, come Chiudi). Niente auto-next qui.
     Rectangle {
         anchors.fill: parent
         visible: root.mini

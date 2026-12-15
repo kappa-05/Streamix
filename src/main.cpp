@@ -31,29 +31,18 @@ int main(int argc, char *argv[])
     QGuiApplication::setApplicationName(QStringLiteral("Streamix"));
     QGuiApplication::setApplicationVersion(QStringLiteral(STREAMIX_VERSION));
 
-    // Stile neutro: l'interfaccia Streamix è interamente personalizzata,
-    // senza dipendere dai controlli di sistema.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
-    // Superficie video libmpv per PlayerView.qml.
     qmlRegisterType<MpvVideoItem>("StreamixPlayer", 1, 0, "MpvVideoItem");
 
-    // Sessione IPTV (account salvati, login, disconnessione), esposta
-    // all'interfaccia QML come "Session".
     SessionController session;
 
-    // Cataloghi Xtream/M3U della sessione attiva, esposti come
-    // "Catalog". Al cambio account si ricaricano (per un login M3U la
-    // playlist già scaricata passa dalla sessione), al logout si
-    // azzerano.
     CatalogController catalog;
     catalog.setAccount(session.currentAccount());
     QObject::connect(&session, &SessionController::accountChanged, &catalog, [&session, &catalog]() {
         catalog.setAccount(session.currentAccount(), session.parsedM3uForCurrent());
     });
 
-    // Guida TV / EPG (Blocco 5), esposta come "Epg": segue account e
-    // catalogo live completo; anteprime sulle card live via Catalog.
     EpgController epg;
     epg.setSource(catalog.account(), catalog.liveItems(),
                   catalog.liveCategoryList(), catalog.liveRevision());
@@ -76,24 +65,16 @@ int main(int argc, char *argv[])
                              epg.openModal(*item, false);
                      });
 
-    // Cronologia/ripresa locale per account IPTV (Blocco 4b): file
-    // JSON atomico nella cartella dati per-account, niente URL o
-    // credenziali salvati.
     HistoryStore history;
 
-    // Preferiti locali per-account e libreria Home/Continua (Blocco 6).
     FavoritesStore favorites;
     LibraryController library(&catalog, &history, &favorites);
     library.setAccount(session.currentAccount());
     QObject::connect(&catalog, &CatalogController::stateChanged, &library,
                      [&library]() { library.refresh(); });
 
-    // Ricerca globale nei cataloghi scaricati (Blocco 8a), esposta
-    // come "Search": click e stella con lo stesso instradamento dei
-    // cataloghi/Home/Preferiti, elemento vero solo in C++.
     SearchController search(&catalog, &library);
 
-    // Dettaglio film/serie, esposto come "Detail" (Blocco 4b).
     DetailController detail(&history);
 
     // Player, esposto come "Player". Il click su un contenuto arriva
@@ -102,8 +83,6 @@ int main(int argc, char *argv[])
     // Dichiarato prima del motore QML: alla chiusura il motore (e il
     // renderer video) muore per primo, poi l'handle libmpv.
     PlayerController player(&history);
-    // Instradamento unico click contenuto (cataloghi, Home, Preferiti,
-    // cronologia film): live player, serie M3U diretta, resto dettaglio.
     const auto openItem = [&catalog, &detail, &epg, &library, &player](
                               const QString &type, const CatalogItem &item) {
         const auto account = catalog.account();
@@ -115,8 +94,6 @@ int main(int argc, char *argv[])
                             catalog.liveItems());
         } else if (type == QStringLiteral("series")
                    && account->accountType == QStringLiteral("m3u")) {
-            // Serie M3U: ogni voce è un episodio a sé, riproduzione
-            // diretta senza auto-next.
             player.openPlayback(DetailController::m3uSeriesContext(*account, item),
                                 std::nullopt);
         } else {
@@ -166,9 +143,6 @@ int main(int argc, char *argv[])
                                          epg.currentSubtitleFor(item),
                                          catalog.liveItems());
                      });
-    // Zapping live (Blocco 8b): Guida TV e sottotitolo programma del
-    // nuovo canale restano coerenti; la lista segue i refresh del
-    // catalogo live senza ricaricare lo stream in riproduzione.
     QObject::connect(&player, &PlayerController::channelZapped, &epg,
                      [&epg, &player](const CatalogItem &item) {
                          epg.setPlayingItem(item);
@@ -184,24 +158,15 @@ int main(int argc, char *argv[])
     QObject::connect(&detail, &DetailController::playRequested, &player,
                      [&detail, &player](const PlaybackContext &context,
                                          const std::optional<double> &explicitSeek) {
-                         // Episodio: il dettaglio serie si chiude prima
-                         // di partire (come la web app), chiudendo il
-                         // player si torna ai cataloghi. Film: il
-                         // dettaglio resta sotto, ci si torna chiudendo.
                          if (context.type == QStringLiteral("series"))
                              detail.close();
                          player.openPlayback(context, explicitSeek);
                      });
-    // Cambio account/logout: player e dettaglio si chiudono (il
-    // player salva la posizione sul vecchio account) prima di
-    // spostare la cronologia sul nuovo account.
     QObject::connect(&session, &SessionController::accountChanged, &player,
                      [&session, &detail, &epg, &library, &player]() {
                          player.close();
                          detail.close();
                          epg.setPlayingItem(std::nullopt);
-                         // Preferiti/cronologia del vecchio account
-                         // spariscono, si caricano quelli del nuovo.
                          library.setAccount(session.currentAccount());
                      });
 

@@ -17,10 +17,6 @@ SessionController::SessionController(QObject *parent)
     connect(&m_m3uClient, &M3uClient::failed,
             this, &SessionController::onLoginFailed);
 
-    // Avvio come la web app: account salvato = si entra diretti.
-    // Se le credenziali non sono leggibili su questo utente Windows
-    // (dati copiati da un altro PC) non si entra: la modale chiede di
-    // reinserirle.
     if (auto saved = m_store.activeOrFirst()) {
         if (saved->credentialsReadable)
             m_current = saved;
@@ -41,7 +37,6 @@ QString SessionController::accountType() const
 
 QString SessionController::accountName() const
 {
-    // Come la card web: username, altrimenti nome playlist.
     if (!m_current)
         return {};
     return m_current->username.isEmpty() ? m_current->name : m_current->username;
@@ -61,8 +56,6 @@ QString SessionController::accountHost() const
 
 QString SessionController::accountMeta() const
 {
-    // Dati reali del provider Xtream (scadenza, stato, connessioni,
-    // prova): righe composte solo con ciò che il provider ha dato.
     if (!m_current || m_current->accountType == QStringLiteral("m3u"))
         return {};
     QStringList parts;
@@ -100,7 +93,6 @@ QVariantList SessionController::savedAccounts() const
         entry.insert(QStringLiteral("username"), account.username);
         entry.insert(QStringLiteral("accountType"), account.accountType);
         if (account.accountType == QStringLiteral("m3u")) {
-            // L'URL M3U può contenere credenziali: si mostra solo l'host.
             const QString host = QUrl(account.m3uUrl).host();
             entry.insert(QStringLiteral("host"),
                          host.isEmpty() ? QStringLiteral("Playlist M3U") : host);
@@ -176,8 +168,6 @@ void SessionController::connectSaved(const QString &id)
 
     setError(QString());
     setBusy(true);
-    // Riconnessione con riverifica, come "Apri" della web app: per
-    // M3U si riscarica la playlist, per Xtream si rifà il login.
     if (account->accountType == QStringLiteral("m3u"))
         m_m3uClient.load(account->m3uUrl, account->name);
     else
@@ -212,8 +202,6 @@ void SessionController::logout()
 void SessionController::onM3uLoginSucceeded(const Account &account,
                                             const ParsedM3u &parsed)
 {
-    // La playlist è già scaricata: i cataloghi la ricevono da qui,
-    // senza un secondo download.
     m_parsedM3u = parsed;
     m_parsedM3uAccountId = account.id;
     onLoginSucceeded(account);
@@ -225,9 +213,6 @@ void SessionController::onLoginSucceeded(const Account &account)
         m_parsedM3u.reset();
         m_parsedM3uAccountId.clear();
     }
-    // Come la web app: salvataggio e account attivo, poi si entra.
-    // Se la scrittura fallisce la sessione resta valida fino alla
-    // chiusura, ma al riavvio andrà reinserita.
     m_store.saveAccount(account);
     m_current = account;
     setBusy(false);

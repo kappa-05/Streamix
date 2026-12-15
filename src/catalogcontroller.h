@@ -16,38 +16,23 @@
 
 class M3uClient;
 
-// Cataloghi Xtream (Blocco 3b) e M3U (Blocco 3c): categorie e
-// contenuti di Canali Live, Film VOD e Serie TV, scaricati direttamente
-// dal provider con le credenziali della sessione attiva. Le credenziali
-// restano in C++: all'interfaccia QML arrivano solo nomi, locandine e
-// conteggi.
-//
-// Come la web app (src/services/api.ts): azioni get_*_categories e
-// get_live_streams / get_vod_streams / get_series, retry una volta su
-// errori di rete/timeout delle letture catalogo, mai su risposte HTTP.
-// Timeout più lungo del web (60 s invece di 15 s): i cataloghi veri
-// possono pesare decine di MB e su Windows non c'è il proxy a fare da
-// cuscinetto.
-
 struct CatalogCategory {
     QString id;
     QString name;
 };
 
 struct CatalogItem {
-    QString id;          // stream_id (live/vod) o series_id (serie)
+    QString id;
     QString name;
-    QString iconUrl;     // stream_icon (live/vod) o cover (serie)
+    QString iconUrl;
     QString categoryId;
-    QString ratingText;  // già formattato come la card web, vuoto se assente
-    QString badgeText;   // "SERIE" o estensione contenitore (MKV, MP4...)
-    QString subtitle;    // genere per le serie, come la card web
-    QString year;        // anno (releaseDate/year), per Home
-    QString genre;       // genere, per hero Home
-    QString plot;        // trama se il catalogo la porta, per hero Home
-    QString added;       // data "added" provider (Novità Home), se presente
-    // Estensione contenitore VOD (minuscola, senza punto) per costruire
-    // l'URL /movie/... nel player: campo dedicato, non il badge.
+    QString ratingText;
+    QString badgeText;
+    QString subtitle;
+    QString year;
+    QString genre;
+    QString plot;
+    QString added;
     QString containerExtension;
     // Solo C++, mai esposti a QML (l'URL può contenere credenziali):
     // stream diretto M3U (direct_source web) e tvg-id per la futura
@@ -57,8 +42,6 @@ struct CatalogItem {
     QString epgChannelId;
 };
 
-// Playlist M3U già interpretata, divisa per tipo (0 live, 1 vod,
-// 2 series) come ParsedM3U della web app. La produce M3uClient.
 struct ParsedM3u {
     QVector<CatalogCategory> categories[3];
     QVector<CatalogItem> items[3];
@@ -69,7 +52,6 @@ struct ParsedM3u {
     }
 };
 
-// Modello categorie per la sidebar: id + nome.
 class CategoryModel : public QAbstractListModel {
     Q_OBJECT
 
@@ -90,10 +72,6 @@ private:
     QVector<CatalogCategory> m_categories;
 };
 
-// Modello contenuti con filtro categoria: tiene tutto il catalogo del
-// tipo e mostra solo gli elementi della categoria selezionata
-// ("all" = tutte). Efficiente anche con decine di migliaia di voci:
-// il filtro è una lista di indici, nessun dato duplicato.
 class CatalogModel : public QAbstractListModel {
     Q_OBJECT
 
@@ -106,8 +84,6 @@ public:
         BadgeTextRole,
         SubtitleRole,
         CategoryIdRole,
-        // Anteprima EPG card live (Blocco 5): programma corrente già
-        // noto, vuoto se la guida non è stata caricata o è assente.
         EpgTitleRole,
         EpgStartRole,
         EpgProgressRole,
@@ -135,8 +111,6 @@ public:
     const QVector<CatalogItem> &items() const { return m_items; }
     void setEpgPreview(const QString &itemId, const QString &title,
                        const QString &startText, int progressPercent);
-    // Chiavi preferito di questo tipo (Blocco 6): calcolate dal
-    // LibraryController, qui solo il confronto per la stella sulle card.
     void setFavoriteKeys(const QSet<QString> &keys, bool m3uAccount);
     QString favoriteKeyFor(const CatalogItem &item) const;
 
@@ -153,7 +127,6 @@ private:
     QString m_categoryFilter = QStringLiteral("all");
 };
 
-// Controller esposto a QML come "Catalog".
 class CatalogController : public QObject {
     Q_OBJECT
 
@@ -161,8 +134,6 @@ class CatalogController : public QObject {
     Q_PROPERTY(QString liveError READ liveError NOTIFY stateChanged)
     Q_PROPERTY(QString vodError READ vodError NOTIFY stateChanged)
     Q_PROPERTY(QString seriesError READ seriesError NOTIFY stateChanged)
-    // Conteggi mostrati nelle tab: elementi visualizzati (filtrati per
-    // categoria), come displayedItems.length della web app.
     Q_PROPERTY(int liveCount READ liveCount NOTIFY stateChanged)
     Q_PROPERTY(int vodCount READ vodCount NOTIFY stateChanged)
     Q_PROPERTY(int seriesCount READ seriesCount NOTIFY stateChanged)
@@ -184,11 +155,6 @@ public:
     explicit CatalogController(QObject *parent = nullptr);
     ~CatalogController() override;
 
-    // Imposta l'account attivo: ricarica i cataloghi se è cambiato,
-    // azzera tutto se non c'è più un account (logout/cambio playlist).
-    // Nessun dato del vecchio account resta visibile. Per un login M3U
-    // appena riuscito la sessione passa la playlist già scaricata e
-    // interpretata (preloaded), così non si scarica due volte.
     void setAccount(const std::optional<Account> &account,
                     const std::optional<ParsedM3u> &preloaded = std::nullopt);
 
@@ -213,27 +179,16 @@ public:
     QObject *vodCategories() { return &m_categoryModels[1]; }
     QObject *seriesCategories() { return &m_categoryModels[2]; }
 
-    // Pulsante aggiorna dell'header e "Riprova" negli stati di errore.
     Q_INVOKABLE void refresh();
-    // type: "live" | "vod" | "series"; categoryId "all" o id provider.
     Q_INVOKABLE void selectCategory(const QString &type, const QString &categoryId);
-    // Click su un contenuto: QML passa solo tipo e riga visualizzata;
-    // account ed elemento (con streamUrl) restano in C++ e viaggiano
-    // col segnale playRequested verso il player (main.cpp).
     Q_INVOKABLE void requestPlay(const QString &type, int displayedIndex);
-    // Pulsante Guida TV sulla card live: stessa logica, solo riga.
     Q_INVOKABLE void requestEpg(int displayedIndex);
-    // Stella preferito sulla card (Blocco 6): tipo e riga, come il click.
     Q_INVOKABLE void requestToggleFavorite(const QString &type, int displayedIndex);
 
-    // Account ed elemento per il player, solo C++.
     std::optional<Account> account() const { return m_account; }
     std::optional<CatalogItem> itemAt(const QString &type, int displayedIndex) const;
-    // Catalogo live completo per la Guida TV (Blocco 5), solo C++.
     const QVector<CatalogItem> &liveItems() const { return m_models[0].items(); }
-    // Catalogo completo per tipo (Home/preferiti/cronologia), solo C++.
     const QVector<CatalogItem> &items(const QString &type) const;
-    // Categorie per tipo (nome categoria nell'indice di ricerca, 8a).
     const QVector<CatalogCategory> &categories(const QString &type) const
     {
         static const QVector<CatalogCategory> empty;
@@ -253,8 +208,6 @@ public:
         m_models[0].setEpgPreview(streamId, title, startText, progressPercent);
     }
 
-    // Parsing (statico, testabile): campi stringa/numero come li manda
-    // il provider, voci senza nome scartate.
     static QVector<CatalogCategory> parseCategories(const QJsonArray &data);
     static QVector<CatalogItem> parseItems(const QString &type, const QJsonArray &data);
 
@@ -265,7 +218,6 @@ signals:
     void favoriteToggleRequested(const QString &type, int displayedIndex);
 
 private:
-    // Indici tipo: 0 live, 1 vod, 2 series.
     static int typeIndex(const QString &type);
     void startLoad();
     void startM3uLoad(quint64 generation);
@@ -278,7 +230,6 @@ private:
     void applyDefaultCategory(int type);
 
     QNetworkAccessManager m_network;
-    // Download playlist per gli account M3U (refresh e avvio diretto).
     std::unique_ptr<M3uClient> m_m3uClient;
     std::optional<Account> m_account;
     CatalogModel m_models[3];

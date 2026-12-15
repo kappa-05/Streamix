@@ -20,9 +20,6 @@ class MpvRenderer : public QQuickFramebufferObject::Renderer {
 public:
     ~MpvRenderer() override
     {
-        // Sul thread di rendering, con il contesto GL corrente: è qui
-        // che il contesto mpv va liberato. L'handle mpv vive nel
-        // controller e muore dopo il motore QML (vedi main.cpp).
         if (m_renderContext && m_api)
             m_api->renderContextFree(m_renderContext);
     }
@@ -66,8 +63,6 @@ public:
         m_api->renderContextSetUpdateCallback(
             m_renderContext,
             [](void *ctx) {
-                // Thread mpv: si chiede solo un nuovo frame alla
-                // scena, sul thread dell'interfaccia.
                 auto *target = static_cast<MpvVideoItem *>(ctx);
                 QMetaObject::invokeMethod(target, "update", Qt::QueuedConnection);
             },
@@ -76,18 +71,12 @@ public:
 
     QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override
     {
-        // size è già in pixel reali (DPR incluso): il video resta
-        // nitido anche con scaling Windows 125%/150%.
-        // FBO semplice senza depth/stencil: a mpv non serve, e con
-        // l'attachment combinato il frame risultava nero in prova.
         return new QOpenGLFramebufferObject(size);
     }
 
     void render() override
     {
         if (!m_renderContext || !m_api) {
-            // libmpv assente o non ancora pronto: nero pulito sotto
-            // l'overlay di caricamento/errore, mai spazzatura video.
             if (QOpenGLContext *gl = QOpenGLContext::currentContext()) {
                 QOpenGLFunctions *f = gl->functions();
                 f->glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -127,7 +116,7 @@ private:
     bool m_notified = false;
 };
 
-} // namespace
+}
 
 MpvVideoItem::MpvVideoItem(QQuickItem *parent)
     : QQuickFramebufferObject(parent)
@@ -145,9 +134,6 @@ void MpvVideoItem::setController(PlayerController *controller)
         disconnect(m_controller, nullptr, this, nullptr);
     m_controller = controller;
     if (m_controller) {
-        // All'apertura del player l'item diventa visibile ma la
-        // scena potrebbe non ridisegnarlo: senza update() il
-        // renderer non crea il contesto mpv e lo stream non parte.
         connect(m_controller, &PlayerController::stateChanged, this,
                 [this]() { update(); });
     }

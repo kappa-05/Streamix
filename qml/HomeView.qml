@@ -3,11 +3,6 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Home vera (Blocco 6), come HomeScreen web desktop: hero
-// cinematografico (cronologia → film → serie), banner errore catalogo
-// con Riprova, Continua a guardare, Novità ultimi 30 giorni, righe
-// Film e Serie TV (max 18, "Vedi tutti"), stati vuoto onesti.
-// Solo dati reali dei cataloghi già scaricati.
 Item {
     id: root
 
@@ -29,7 +24,6 @@ Item {
             bottomPadding: 36
             spacing: 0
 
-            // --- Hero ---
             Item {
                 width: parent.width
                 height: 520
@@ -182,7 +176,6 @@ Item {
                 }
             }
 
-            // Senza locandina: intestazione come web.
             Column {
                 width: parent.width
                 leftPadding: 20
@@ -207,7 +200,6 @@ Item {
                 }
             }
 
-            // Banner errore con contenuto parziale (come web).
             Rectangle {
                 width: parent.width - 32
                 x: 16
@@ -290,7 +282,6 @@ Item {
                 height: Library.historyCount > 0 ? 20 : 0
             }
 
-            // --- Sezioni poster ---
             component PosterSection: Column {
                 id: section
 
@@ -424,7 +415,6 @@ Item {
                                     visible: iconUrl === ""
                                 }
 
-                                // Badge NUOVO (Novità) a sinistra.
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.left: parent.left
@@ -446,8 +436,6 @@ Item {
                                     }
                                 }
 
-                                // Rating: a destra, sotto la stella se c'è
-                                // (nella web si sovrappongono; qui leggibili).
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right
@@ -512,7 +500,6 @@ Item {
                             onClicked: Library.openCard(section.sectionKey, index)
                         }
 
-                        // Stella preferito sopra la locandina (come web).
                         Rectangle {
                             anchors.top: parent.top
                             anchors.right: parent.right
@@ -566,7 +553,6 @@ Item {
                 destination: "series"
             }
 
-            // Caricamento senza contenuti.
             Column {
                 width: parent.width
                 topPadding: 48
@@ -597,7 +583,6 @@ Item {
                 }
             }
 
-            // Vuoto con errore / vuoto senza errore (testi web).
             Column {
                 width: parent.width
                 topPadding: 48

@@ -3,18 +3,12 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Tab Cerca (Blocco 8a), come SearchScreen della web desktop:
-// intestazione, campo di ricerca sincronizzato con la barra superiore,
-// filtri Tutti/TV/Film/Serie TV, griglia risultati con badge tipo e
-// stella preferito, stati vuoto/nessun risultato/caricamento/errore
-// con testi web. Ricerca nei cataloghi già scaricati (Search in C++).
 Item {
     id: root
 
     property string query: ""
     signal queryEdited(string query)
 
-    // Colonne come SearchScreen web (larghezza finestra).
     readonly property int columns: width >= 1400 ? 6
                                    : width >= 1000 ? 5
                                    : width >= 650 ? 4 : 2
@@ -50,7 +44,6 @@ Item {
             font.pixelSize: 13
         }
 
-        // Campo di ricerca (sincronizzato con la barra superiore).
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 52
@@ -103,7 +96,6 @@ Item {
             }
         }
 
-        // Filtri tipo.
         RowLayout {
             Layout.topMargin: 10
             Layout.bottomMargin: 10
@@ -148,7 +140,6 @@ Item {
             Item { Layout.fillWidth: true }
         }
 
-        // Banner errore catalogo parziale (risultati presenti).
         Rectangle {
             Layout.fillWidth: true
             Layout.bottomMargin: 10
@@ -207,7 +198,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // Query vuota (testi web).
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 0
@@ -242,7 +232,6 @@ Item {
                 }
             }
 
-            // Caricamento cataloghi, nessun risultato ancora.
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 12
@@ -272,7 +261,6 @@ Item {
                 }
             }
 
-            // Nessun risultato / errore senza dati (testi web + Riprova).
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 0
@@ -363,7 +351,6 @@ Item {
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     cellWidth: Math.floor(width / root.columns)
-                    // Locandina 4:5 come la card ricerca web + titolo/anno.
                     cellHeight: Math.floor((cellWidth - 10) * 1.25) + 64
 
                     delegate: Item {
@@ -436,7 +423,6 @@ Item {
                                     }
                                 }
 
-                                // Stella preferito (come cataloghi/Home).
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right
@@ -468,7 +454,6 @@ Item {
                                     }
                                 }
 
-                                // Rating sotto la stella, se presente.
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right

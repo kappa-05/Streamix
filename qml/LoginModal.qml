@@ -3,15 +3,9 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Modale "Carica Playlist IPTV", come nella web app: segmenti Xtream
-// Codes / Link M3U Diretto, playlist salvate, box errore con titolo e
-// dettaglio. Lo switch bypass proxy della web qui non esiste (app
-// nativa, connessione diretta).
 Item {
     id: root
 
-    // False quando nessun account è collegato: la modale è un muro,
-    // niente X e niente Esc (come canClose della web app).
     property bool canClose: false
 
     signal closed()
@@ -33,7 +27,7 @@ Item {
         target: Session
         function onLoginSucceeded() {
             passwordField.text = "";
-            m3uUrlField.text = ""; // Può contenere credenziali.
+            m3uUrlField.text = "";
             root.localError = "";
         }
     }
@@ -58,7 +52,6 @@ Item {
         }
     }
 
-    // Campo con etichetta, come i form della web app.
     component LabeledField: ColumnLayout {
         id: fieldRoot
 
@@ -127,7 +120,6 @@ Item {
         anchors.fill: parent
         color: Theme.modalOverlay
 
-        // Blocca i click verso il guscio sotto la modale.
         MouseArea { anchors.fill: parent }
     }
 
@@ -155,7 +147,6 @@ Item {
                 width: parent.width
                 spacing: 0
 
-                // Intestazione
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 14
@@ -196,7 +187,6 @@ Item {
                     }
                 }
 
-                // Segmenti Xtream / M3U
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 38
@@ -258,7 +248,6 @@ Item {
                     }
                 }
 
-                // Box errore: titolo + dettaglio su riga separata
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 12
@@ -305,7 +294,6 @@ Item {
                     }
                 }
 
-                // Form Xtream Codes
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 10
@@ -337,7 +325,6 @@ Item {
                     }
                 }
 
-                // Form Link M3U Diretto
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 10
@@ -360,7 +347,6 @@ Item {
                     }
                 }
 
-                // Pulsante di connessione
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
@@ -404,7 +390,6 @@ Item {
                     }
                 }
 
-                // Playlist salvate
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.topMargin: 20
@@ -536,7 +521,6 @@ Item {
             }
         }
 
-        // X di chiusura, solo se un account è già collegato
         Rectangle {
             anchors.top: parent.top
             anchors.right: parent.right

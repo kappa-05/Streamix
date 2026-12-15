@@ -3,26 +3,19 @@ import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Barra superiore Streamix, come nella web app: logo e nome, ricerca,
-// azioni e la riga delle sezioni. I pulsanti PWA e versione Mobile della
-// web qui non esistono (app nativa Windows).
 Rectangle {
     id: root
 
     property string activeTab: "home"
     property string searchQuery: ""
 
-    // Account IPTV collegato: badge "Ciao {username}" al posto di Accedi.
     property bool accountConnected: false
     property string accountUsername: ""
     property string accountType: ""
 
-    // Conteggi catalogo nelle tab Live/Film/Serie: mostrati solo sulla
-    // tab attiva, come la web app. -1 = nessun conteggio.
     property int liveCount: -1
     property int vodCount: -1
     property int seriesCount: -1
-    // Badge Preferiti: sempre se > 0, come la web app (Blocco 6).
     property int favoritesCount: 0
 
     signal tabSelected(string tab)
@@ -189,9 +182,6 @@ Rectangle {
                     ToolTip.delay: 600
                 }
 
-                // Badge account collegato: pallino verde, "Ciao {username}"
-                // e disconnetti, come nella web app. Click sul badge apre
-                // la modale per cambiare playlist.
                 Rectangle {
                     Layout.preferredHeight: 34
                     Layout.preferredWidth: accountRow.implicitWidth + 20

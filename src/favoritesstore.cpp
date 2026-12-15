@@ -45,7 +45,7 @@ FavoriteEntry entryFromJson(const QJsonObject &obj)
     return entry;
 }
 
-} // namespace
+}
 
 FavoritesStore::FavoritesStore(const QString &dataDir)
     : m_dataDir(dataDir.isEmpty()
