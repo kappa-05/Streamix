@@ -1,0 +1,7 @@
+#pragma once
+
+// Versione unica dell'app: il valore arriva da project(... VERSION ...)
+// in CMakeLists.txt. Cambiare la versione solo lì aggiorna applicazione,
+// User-Agent, metadati dell'eseguibile Windows e nome dell'installer.
+#define STREAMIX_VERSION "@PROJECT_VERSION@"
+#define STREAMIX_USER_AGENT "Streamix/@PROJECT_VERSION@"

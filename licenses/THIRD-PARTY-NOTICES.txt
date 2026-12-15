@@ -1,0 +1,112 @@
+Streamix - note sulle licenze dei componenti di terze parti
+============================================================
+
+Streamix usa i componenti open source elencati qui sotto. Ogni
+componente resta dei rispettivi autori ed e' distribuito con la
+propria licenza. I testi completi GPL-3.0 e LGPL-3.0 sono nella
+stessa cartella di questo file (licenses).
+
+----------------------------------------------------------------
+1. Qt 6.12.1
+----------------------------------------------------------------
+Moduli Qt usati da Streamix: Qt Core, Qt GUI, Qt Network, Qt OpenGL,
+Qt Qml, Qt Quick, Qt Quick Controls (con i plugin piattaforma,
+immagini e moduli QML raccolti da windeployqt).
+
+Qt e' usato con licenza GNU Lesser General Public License v3
+(LGPL-3.0, testo in LGPL-3.0.txt, che richiama GPL-3.0.txt).
+Le librerie Qt sono distribuite come DLL separate accanto a
+Streamix.exe e possono essere sostituite con una versione
+compatibile ricompilata dai sorgenti.
+
+Sorgenti Qt 6.12.1:
+  https://download.qt.io/official_releases/qt/6.12/6.12.1/single/
+Informazioni sulle licenze Qt:
+  https://doc.qt.io/qt-6/licensing.html
+Qt contiene anche codice di terze parti con licenze proprie,
+documentate dal progetto Qt (pagina "Third-Party Code Used in Qt"
+e documenti SBOM forniti con Qt 6.12).
+
+----------------------------------------------------------------
+2. libmpv / mpv e FFmpeg (motore video)
+----------------------------------------------------------------
+File distribuito: libmpv-2.dll, caricata a runtime da Streamix.
+
+Provenienza esatta della DLL inclusa in questa build:
+  pacchetto  mpv-dev-x86_64-20261210-git-afd386480c.7z
+  build      shinchiro/mpv-winbuild-cmake, release 20261210
+  mpv        commit afd386480c
+La build shinchiro e' compilata con componenti GPL (FFmpeg con
+--enable-gpl --enable-version3): la DLL nel suo insieme e'
+distribuita con licenza GNU General Public License v3
+(GPL-3.0, testo in GPL-3.0.txt).
+
+Sorgenti e ricetta di build:
+  mpv:     https://github.com/mpv-player/mpv
+           (commit afd386480c per questa build)
+  FFmpeg:  https://github.com/FFmpeg/FFmpeg
+  ricetta: https://github.com/shinchiro/mpv-winbuild-cmake
+           (release 20261210, stesso pacchetto indicato sopra)
+La DLL contiene anche altre librerie (per esempio libass, dav1d,
+libplacebo) ciascuna con la propria licenza, elencate nella ricetta
+di build qui sopra.
+
+Nota per chi ridistribuisce Streamix ad altri: la GPL richiede di
+rendere disponibile il codice sorgente corrispondente dei componenti
+GPL (libmpv/FFmpeg e ricetta), non solo i link generici. Prima di
+una distribuzione pubblica va preparata un'offerta/archivio sorgenti
+completo per la DLL esatta inclusa.
+
+----------------------------------------------------------------
+3. Ionicons (icone)
+----------------------------------------------------------------
+File distribuito: font Ionicons incorporato nelle risorse dell'app.
+
+Copyright (c) 2015-present Ionic (http://ionic.io/)
+Progetto: https://github.com/ionic-team/ionicons
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+I marchi delle icone di brand restano dei rispettivi proprietari.
+
+----------------------------------------------------------------
+4. Runtime Microsoft Visual C++
+----------------------------------------------------------------
+Le DLL del runtime MSVC (per esempio msvcp140.dll, vcruntime140.dll)
+copiate accanto a Streamix.exe sono componenti Microsoft
+ridistribuibili, distribuiti secondo i termini di licenza Microsoft
+per Visual Studio / Build Tools ("local deployment" accanto
+all'applicazione). Non sono open source e restano di proprieta' di
+Microsoft.
+
+----------------------------------------------------------------
+5. Inno Setup
+----------------------------------------------------------------
+L'installer e' stato creato con Inno Setup (JRSoftware). Inno Setup
+non e' incluso come componente dell'app installata.
+Sito ufficiale: https://jrsoftware.org/isinfo.php
+
+----------------------------------------------------------------
+Streamix non e' affiliata a Qt, mpv, FFmpeg, Ionic o Microsoft.
+Le credenziali IPTV dell'utente non fanno parte di questi componenti
+e restano solo sul PC dell'utente, protette dalla cassaforte di
+Windows (DPAPI).

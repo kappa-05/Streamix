@@ -1,0 +1,693 @@
+import QtQuick
+import Streamix
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// Home vera (Blocco 6), come HomeScreen web desktop: hero
+// cinematografico (cronologia → film → serie), banner errore catalogo
+// con Riprova, Continua a guardare, Novità ultimi 30 giorni, righe
+// Film e Serie TV (max 18, "Vedi tutti"), stati vuoto onesti.
+// Solo dati reali dei cataloghi già scaricati.
+Item {
+    id: root
+
+    signal navigate(string tab)
+
+    Flickable {
+        id: scroller
+        objectName: "homeScroller"
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: content.height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        Column {
+            id: content
+            width: scroller.width
+            bottomPadding: 36
+            spacing: 0
+
+            // --- Hero ---
+            Item {
+                width: parent.width
+                height: 520
+                visible: Library.heroVisible
+
+                Image {
+                    anchors.fill: parent
+                    source: Library.heroPoster
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.45) }
+                        GradientStop { position: 0.3; color: "transparent" }
+                        GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0, 0.45) }
+                        GradientStop { position: 1; color: Theme.background }
+                    }
+                }
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: 32
+                    anchors.rightMargin: 32
+                    anchors.bottomMargin: 28
+                    spacing: 8
+
+                    Text {
+                        text: Library.heroKicker
+                        color: Theme.textPrimary
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                        font.letterSpacing: 2
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: Library.heroTitle
+                        color: Theme.textPrimary
+                        font.pixelSize: 44
+                        font.weight: Font.ExtraBold
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        lineHeight: 1.08
+                    }
+
+                    Text {
+                        visible: Library.heroMeta !== ""
+                        text: Library.heroMeta
+                        color: Theme.textSecondary
+                        font.pixelSize: 13
+                    }
+
+                    Text {
+                        width: Math.min(parent.width, 520)
+                        visible: Library.heroPlot !== ""
+                        text: Library.heroPlot
+                        color: Theme.textSecondary
+                        font.pixelSize: 15
+                        lineHeight: 1.4
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                    }
+
+                    Row {
+                        spacing: 10
+                        topPadding: 8
+
+                        Rectangle {
+                            width: heroPrimaryRow.implicitWidth + 40
+                            height: 44
+                            radius: Theme.radiusPill
+                            color: heroPrimaryHover.containsMouse ? Theme.primaryHover
+                                                                   : Theme.primary
+
+                            Row {
+                                id: heroPrimaryRow
+                                anchors.centerIn: parent
+                                spacing: 8
+
+                                Icon {
+                                    name: Library.heroPrimaryLabel === "Vedi dettagli"
+                                          ? "information-circle-outline" : "play"
+                                    size: 18
+                                    color: Theme.textOnPrimary
+                                }
+
+                                Text {
+                                    text: Library.heroPrimaryLabel
+                                    color: Theme.textOnPrimary
+                                    font.pixelSize: 15
+                                    font.weight: Font.Bold
+                                }
+                            }
+
+                            MouseArea {
+                                id: heroPrimaryHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Library.heroPrimary()
+                            }
+                        }
+
+                        Rectangle {
+                            visible: Library.heroShowMoreInfo
+                            width: heroInfoRow.implicitWidth + 40
+                            height: 44
+                            radius: Theme.radiusPill
+                            color: heroInfoHover.containsMouse ? Theme.glassButtonHover
+                                                                : Theme.glassButton
+                            border.width: 1
+                            border.color: Theme.borderHighlight
+
+                            Row {
+                                id: heroInfoRow
+                                anchors.centerIn: parent
+                                spacing: 8
+
+                                Icon {
+                                    name: "information-circle-outline"
+                                    size: 18
+                                    color: Theme.textPrimary
+                                }
+
+                                Text {
+                                    text: qsTr("Più info")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            MouseArea {
+                                id: heroInfoHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Library.heroMoreInfo()
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Senza locandina: intestazione come web.
+            Column {
+                width: parent.width
+                leftPadding: 20
+                topPadding: 22
+                bottomPadding: 18
+                spacing: 3
+                visible: !Library.heroVisible
+
+                Text {
+                    text: qsTr("LA TUA LIBRERIA")
+                    color: Theme.primary
+                    font.pixelSize: 10
+                    font.weight: Font.ExtraBold
+                    font.letterSpacing: 2
+                }
+
+                Text {
+                    text: qsTr("Home")
+                    color: Theme.textPrimary
+                    font.pixelSize: 28
+                    font.weight: Font.ExtraBold
+                }
+            }
+
+            // Banner errore con contenuto parziale (come web).
+            Rectangle {
+                width: parent.width - 32
+                x: 16
+                height: bannerRow.implicitHeight + 28
+                radius: Theme.radiusMd
+                color: Theme.surface
+                border.width: 1
+                border.color: Theme.border
+                visible: Library.homeError !== "" && !Library.homeLoading
+                         && Library.homeHasContent
+
+                RowLayout {
+                    id: bannerRow
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 12
+
+                    Icon {
+                        name: "cloud-offline-outline"
+                        size: 22
+                        color: Theme.textPrimary
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Text {
+                            text: qsTr("Catalogo non aggiornato")
+                            color: Theme.textPrimary
+                            font.pixelSize: 14
+                            font.weight: Font.Bold
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: Library.homeError.split("\n")[0]
+                            color: Theme.textSecondary
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: bannerRetryText.implicitWidth + 32
+                        Layout.preferredHeight: 38
+                        radius: Theme.radiusPill
+                        color: Theme.primary
+
+                        Text {
+                            id: bannerRetryText
+                            anchors.centerIn: parent
+                            text: qsTr("Riprova")
+                            color: Theme.textOnPrimary
+                            font.pixelSize: 13
+                            font.weight: Font.ExtraBold
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Catalog.refresh()
+                        }
+                    }
+                }
+            }
+
+            Item {
+                width: parent.width
+                height: Library.homeError !== "" && Library.homeHasContent ? 20 : 0
+            }
+
+            ContinueWatchingRow {
+                width: parent.width
+                filter: "all"
+            }
+
+            Item {
+                width: parent.width
+                height: Library.historyCount > 0 ? 20 : 0
+            }
+
+            // --- Sezioni poster ---
+            component PosterSection: Column {
+                id: section
+
+                property string title: ""
+                property string icon: ""
+                property string sectionKey: ""
+                property var rowModel: null
+                property string destination: ""
+                property string subtitle: ""
+
+                width: content.width
+                spacing: 12
+                bottomPadding: 28
+                visible: rowModel !== null && rowModel.count > 0
+
+                RowLayout {
+                    width: parent.width - 36
+                    x: 18
+                    spacing: 9
+
+                    Icon {
+                        name: section.icon
+                        size: 19
+                        color: Theme.primary
+                    }
+
+                    Text {
+                        text: section.title
+                        color: Theme.textPrimary
+                        font.pixelSize: 24
+                        font.weight: Font.Bold
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Text {
+                        visible: section.subtitle !== ""
+                        text: section.subtitle
+                        color: Theme.textMuted
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
+
+                    Item {
+                        visible: section.destination !== ""
+                        implicitWidth: seeAllRow.implicitWidth
+                        implicitHeight: seeAllRow.implicitHeight
+
+                        Row {
+                            id: seeAllRow
+                            spacing: 3
+
+                            Text {
+                                text: qsTr("Vedi tutti")
+                                color: Theme.primary
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
+
+                            Icon {
+                                name: "chevron-forward"
+                                size: 15
+                                color: Theme.primary
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.navigate(section.destination)
+                        }
+                    }
+                }
+
+                ListView {
+                    width: parent.width
+                    height: 142 * 1.5 + 44
+                    orientation: ListView.Horizontal
+                    spacing: 12
+                    clip: true
+                    model: section.rowModel
+                    boundsBehavior: Flickable.StopAtBounds
+                    leftMargin: 16
+                    rightMargin: 16
+                    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: Item {
+                        required property int index
+                        required property string type
+                        required property string title
+                        required property string subtitle
+                        required property string iconUrl
+                        required property string ratingText
+                        required property string badgeText
+                        required property string year
+                        required property bool isFavorite
+
+                        width: 142
+                        height: 142 * 1.5 + 44
+
+                        Column {
+                            width: parent.width
+                            spacing: 0
+
+                            Rectangle {
+                                width: parent.width
+                                height: 142 * 1.5
+                                radius: Theme.radiusMd
+                                color: Theme.surface
+                                border.width: 1
+                                border.color: posterHover.containsMouse
+                                              ? Theme.borderActive : Theme.border
+                                clip: true
+
+                                Image {
+                                    anchors.fill: parent
+                                    source: iconUrl
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 284
+                                    visible: status === Image.Ready
+                                }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: type === "series" ? "albums-outline"
+                                                            : "film-outline"
+                                    size: 30
+                                    color: Theme.textMuted
+                                    visible: iconUrl === ""
+                                }
+
+                                // Badge NUOVO (Novità) a sinistra.
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.margins: 7
+                                    width: newBadgeText.implicitWidth + 14
+                                    height: 18
+                                    radius: 5
+                                    color: Theme.primary
+                                    visible: badgeText === "NUOVO"
+
+                                    Text {
+                                        id: newBadgeText
+                                        anchors.centerIn: parent
+                                        text: qsTr("NUOVO")
+                                        color: Theme.textOnPrimary
+                                        font.pixelSize: 9
+                                        font.weight: Font.ExtraBold
+                                        font.letterSpacing: 0.5
+                                    }
+                                }
+
+                                // Rating: a destra, sotto la stella se c'è
+                                // (nella web si sovrappongono; qui leggibili).
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.topMargin: 40
+                                    anchors.rightMargin: 7
+                                    width: ratingRow.implicitWidth + 12
+                                    height: 18
+                                    radius: 5
+                                    color: Qt.rgba(0, 0, 0, 0.8)
+                                    visible: ratingText !== ""
+
+                                    Row {
+                                        id: ratingRow
+                                        anchors.centerIn: parent
+                                        spacing: 3
+
+                                        Icon {
+                                            name: "star"
+                                            size: 10
+                                            color: Theme.accentAmber
+                                        }
+
+                                        Text {
+                                            text: ratingText
+                                            color: Theme.textPrimary
+                                            font.pixelSize: 10
+                                            font.weight: Font.Bold
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                width: parent.width
+                                topPadding: 8
+                                text: title
+                                color: Theme.textPrimary
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.Wrap
+                                maximumLineCount: 2
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                width: parent.width
+                                topPadding: 2
+                                visible: section.sectionKey === "new"
+                                         ? subtitle !== "" : year !== ""
+                                text: section.sectionKey === "new" ? subtitle : year
+                                color: Theme.textMuted
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            id: posterHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Library.openCard(section.sectionKey, index)
+                        }
+
+                        // Stella preferito sopra la locandina (come web).
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 6
+                            width: 28
+                            height: 28
+                            radius: 14
+                            color: Qt.rgba(0, 0, 0, 0.72)
+                            z: 2
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: isFavorite ? "star" : "star-outline"
+                                size: 16
+                                color: isFavorite ? Theme.accentAmber
+                                                  : Theme.textPrimary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Library.toggleCardFavorite(
+                                               section.sectionKey, index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            PosterSection {
+                title: qsTr("Novità")
+                icon: "sparkles"
+                sectionKey: "new"
+                rowModel: Library.newModel
+                subtitle: qsTr("Ultimi 30 giorni")
+            }
+
+            PosterSection {
+                title: qsTr("Film")
+                icon: "film-outline"
+                sectionKey: "film"
+                rowModel: Library.filmModel
+                destination: "vod"
+            }
+
+            PosterSection {
+                title: qsTr("Serie TV")
+                icon: "albums-outline"
+                sectionKey: "series"
+                rowModel: Library.seriesModel
+                destination: "series"
+            }
+
+            // Caricamento senza contenuti.
+            Column {
+                width: parent.width
+                topPadding: 48
+                spacing: 12
+                visible: Library.homeLoading
+
+                Icon {
+                    id: loadingIcon
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: "reload"
+                    size: 28
+                    color: Theme.textSecondary
+
+                    RotationAnimation on rotation {
+                        from: 0
+                        to: 360
+                        duration: 900
+                        loops: Animation.Infinite
+                        running: Library.homeLoading
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Caricamento contenuti in corso...")
+                    color: Theme.textSecondary
+                    font.pixelSize: 14
+                }
+            }
+
+            // Vuoto con errore / vuoto senza errore (testi web).
+            Column {
+                width: parent.width
+                topPadding: 48
+                spacing: 0
+                visible: !Library.homeLoading && !Library.homeHasContent
+
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    name: Library.homeError !== "" ? "cloud-offline-outline"
+                                                   : "library-outline"
+                    size: 38
+                    color: Theme.textMuted
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    topPadding: 12
+                    text: Library.homeError !== "" ? qsTr("Catalogo non caricato")
+                                                   : qsTr("La tua Home è pronta")
+                    color: Theme.textPrimary
+                    font.pixelSize: 18
+                    font.weight: Font.Bold
+                }
+
+                Text {
+                    width: Math.min(parent.width - 60, 360)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    topPadding: 7
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Library.homeError !== ""
+                          ? Library.homeError.split("\n")[0]
+                          : qsTr("Quando il catalogo sarà disponibile, troverai qui film, serie e contenuti da riprendere.")
+                    color: Theme.textMuted
+                    font.pixelSize: 13
+                    lineHeight: 1.45
+                    wrapMode: Text.Wrap
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: emptyPrimaryText.implicitWidth + 32
+                    height: 40
+                    radius: Theme.radiusPill
+                    color: Theme.primary
+                    visible: Library.homeError !== ""
+
+                    Text {
+                        id: emptyPrimaryText
+                        anchors.centerIn: parent
+                        text: qsTr("Riprova")
+                        color: Theme.textOnPrimary
+                        font.pixelSize: 12
+                        font.weight: Font.ExtraBold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Catalog.refresh()
+                    }
+                }
+
+                Item { width: 1; height: 18 }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: emptyLiveText.implicitWidth + 32
+                    height: 40
+                    radius: Theme.radiusPill
+                    color: Library.homeError !== "" ? Theme.glassButton : Theme.primary
+                    border.width: Library.homeError !== "" ? 1 : 0
+                    border.color: Theme.borderHighlight
+
+                    Text {
+                        id: emptyLiveText
+                        anchors.centerIn: parent
+                        text: qsTr("Vai alla TV in diretta")
+                        color: Library.homeError !== "" ? Theme.textPrimary
+                                                        : Theme.textOnPrimary
+                        font.pixelSize: 12
+                        font.weight: Font.ExtraBold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.navigate("live")
+                    }
+                }
+            }
+        }
+    }
+}
