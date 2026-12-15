@@ -135,6 +135,12 @@ QVariant CatalogModel::data(const QModelIndex &index, int role) const
         return m_epgPreviews.value(item.id).progress;
     case IsFavoriteRole:
         return m_favoriteKeys.contains(favoriteKeyFor(item));
+    case YearRole:
+        return item.year;
+    case GenreRole:
+        return item.genre;
+    case PlotRole:
+        return item.plot;
     default:
         return {};
     }
@@ -152,7 +158,10 @@ QHash<int, QByteArray> CatalogModel::roleNames() const
             {EpgTitleRole, "epgTitle"},
             {EpgStartRole, "epgStart"},
             {EpgProgressRole, "epgProgress"},
-            {IsFavoriteRole, "isFavorite"}};
+            {IsFavoriteRole, "isFavorite"},
+            {YearRole, "year"},
+            {GenreRole, "genre"},
+            {PlotRole, "plot"}};
 }
 
 void CatalogModel::setItems(QVector<CatalogItem> items)
@@ -299,6 +308,13 @@ void CatalogController::requestPlay(const QString &type, int displayedIndex)
     if (typeIndex(type) < 0 || !m_account)
         return;
     emit playRequested(type, displayedIndex);
+}
+
+void CatalogController::requestQuickPlay(const QString &type, int displayedIndex)
+{
+    if (typeIndex(type) < 0 || !m_account)
+        return;
+    emit quickPlayRequested(type, displayedIndex);
 }
 
 void CatalogController::requestEpg(int displayedIndex)

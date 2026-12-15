@@ -4,8 +4,10 @@ import Streamix
 Item {
     id: root
 
-    visible: Detail.open
-    focus: visible
+    opacity: Detail.open ? 1 : 0
+    visible: opacity > 0
+    focus: Detail.open
+    Behavior on opacity { NumberAnimation { duration: 180 } }
 
     onVisibleChanged: if (visible)
         forceActiveFocus()
@@ -28,8 +30,10 @@ Item {
         height: parent.height - 32
         anchors.centerIn: parent
         radius: Theme.radiusLg
-        color: "#161618"
+        color: Theme.modalCard
         clip: true
+        scale: Detail.open ? 1 : 0.985
+        Behavior on scale { NumberAnimation { duration: 180 } }
 
         Flickable {
             id: scroller
@@ -69,7 +73,7 @@ Item {
                             }
                             GradientStop {
                                 position: 1
-                                color: "#161618"
+                                color: Theme.modalCard
                             }
                         }
                     }

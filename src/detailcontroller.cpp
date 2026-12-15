@@ -84,6 +84,17 @@ QString cleanExtension(const QString &extension)
     return clean;
 }
 
+bool seasonLess(const QString &a, const QString &b)
+{
+    bool okA = false;
+    bool okB = false;
+    const double numA = a.toDouble(&okA);
+    const double numB = b.toDouble(&okB);
+    if (okA && okB)
+        return numA < numB;
+    return QString::compare(a, b, Qt::CaseInsensitive) < 0;
+}
+
 bool episodeLess(const EpisodeInfo &a, const EpisodeInfo &b)
 {
     bool okA = false;
@@ -619,4 +630,196 @@ void DetailController::playEpisode(int index)
     emit playRequested(
         episodeContext(*m_account, m_item, m_info.title, m_currentEpisodes, index),
         std::nullopt);
+}
+
+void DetailController::finishQuickPlay()
+{
+    if (!m_quickPlayLoading)
+        return;
+    m_quickPlayLoading = false;
+    emit stateChanged();
+}
+
+void DetailController::cancelQuickPlay()
+{
+    ++m_quickGeneration;
+    finishQuickPlay();
+}
+
+void DetailController::quickPlay(const Account &account, const CatalogItem &item,
+                                 const QString &type)
+{
+    const quint64 generation = ++m_quickGeneration;
+    finishQuickPlay();
+
+    if (type == QStringLiteral("vod")) {
+        std::optional<double> seek = 0.0;
+        if (m_history) {
+            const QString key = historyKeyForItem(account, item, type);
+            if (const auto entry = m_history->find(key);
+                entry && HistoryStore::isResumeValid(entry->position, entry->duration))
+                seek = entry->position;
+        }
+        emit playRequested(filmContext(account, item), seek);
+        return;
+    }
+    if (type != QStringLiteral("series"))
+        return;
+    if (account.accountType == QStringLiteral("m3u")) {
+        std::optional<double> seek = 0.0;
+        if (m_history) {
+            const QString key = historyKeyForItem(account, item, type);
+            if (const auto entry = m_history->find(key);
+                entry && HistoryStore::isResumeValid(entry->position, entry->duration))
+                seek = entry->position;
+        }
+        emit playRequested(m3uSeriesContext(account, item), seek);
+        return;
+    }
+
+    std::optional<HistoryEntry> historyEntry;
+    if (m_history) {
+        for (const HistoryEntry &entry : m_history->entries()) {
+            if (entry.type != QStringLiteral("series")
+                || entry.seriesId != item.id || entry.contentId.isEmpty())
+                continue;
+            if (!historyEntry || entry.updatedAt > historyEntry->updatedAt)
+                historyEntry = entry;
+        }
+    }
+    m_quickPlayLoading = true;
+    emit stateChanged();
+    fetchQuickSeries(account, item, historyEntry, false, generation);
+}
+
+void DetailController::fetchQuickSeries(
+    const Account &account, const CatalogItem &item,
+    const std::optional<HistoryEntry> &historyEntry, bool isRetry,
+    quint64 generation)
+{
+    const auto playFromHistory = [this, account, item, historyEntry]() {
+        finishQuickPlay();
+        if (!historyEntry) {
+            emit noticeRequested(QStringLiteral(
+                "Episodi non disponibili per questa serie. "
+                "Apri i dettagli e riprova."));
+            return;
+        }
+        PlaybackContext context;
+        context.account = account;
+        context.type = QStringLiteral("series");
+        context.title = historyEntry->title;
+        context.seriesName = historyEntry->seriesName.isEmpty()
+            ? item.name : historyEntry->seriesName;
+        context.subtitle = QStringLiteral("%1 • Stagione %2")
+                               .arg(context.seriesName, historyEntry->seasonNum);
+        context.contentId = historyEntry->contentId;
+        context.seriesId = item.id;
+        context.seasonNum = historyEntry->seasonNum;
+        context.episodeNum = historyEntry->episodeNum;
+        context.containerExtension = historyEntry->containerExtension;
+        context.historyKey = historyEntry->key;
+        const double seek = HistoryStore::isResumeValid(historyEntry->position,
+                                                        historyEntry->duration)
+            ? historyEntry->position : 0.0;
+        emit playRequested(context, seek);
+    };
+
+    QUrl url(account.host + QStringLiteral("/player_api.php"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("username"), account.username);
+    query.addQueryItem(QStringLiteral("password"), account.password);
+    query.addQueryItem(QStringLiteral("action"),
+                       QStringLiteral("get_series_info"));
+    query.addQueryItem(QStringLiteral("series_id"), item.id);
+    url.setQuery(query);
+
+    QNetworkRequest request(url);
+    request.setTransferTimeout(kDetailTimeoutMs);
+    request.setRawHeader("Accept", "application/json");
+    request.setRawHeader("User-Agent", STREAMIX_USER_AGENT);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+
+    QNetworkReply *reply = m_network.get(request);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, account, item, historyEntry, isRetry, generation,
+             playFromHistory]() {
+                reply->deleteLater();
+                if (generation != m_quickGeneration)
+                    return;
+                const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
+                const int httpStatus =
+                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                const bool transientError =
+                    reply->error() == QNetworkReply::TimeoutError
+                    || (httpStatus < 400
+                        && reply->error() != QNetworkReply::NoError);
+                if (transientError && !isRetry) {
+                    fetchQuickSeries(account, item, historyEntry, true, generation);
+                    return;
+                }
+                if (reply->error() != QNetworkReply::NoError || httpStatus >= 400) {
+                    playFromHistory();
+                    return;
+                }
+                const QJsonDocument doc = QJsonDocument::fromJson(body);
+                if (!doc.isObject()) {
+                    playFromHistory();
+                    return;
+                }
+                QVector<SeasonInfo> seasons;
+                QMap<QString, QVector<EpisodeInfo>> episodesBySeason;
+                const DetailInfo info = parseSeriesInfo(
+                    doc.object(), item, &seasons, &episodesBySeason);
+
+                if (historyEntry) {
+                    for (auto it = episodesBySeason.constBegin();
+                         it != episodesBySeason.constEnd(); ++it) {
+                        const QVector<EpisodeInfo> &episodes = it.value();
+                        for (int i = 0; i < episodes.size(); ++i) {
+                            if (episodes.at(i).id != historyEntry->contentId)
+                                continue;
+                            finishQuickPlay();
+                            const double seek = HistoryStore::isResumeValid(
+                                historyEntry->position, historyEntry->duration)
+                                ? historyEntry->position : 0.0;
+                            emit playRequested(
+                                episodeContext(account, item, info.title,
+                                               episodes, i),
+                                seek);
+                            return;
+                        }
+                    }
+                    playFromHistory();
+                    return;
+                }
+
+                QStringList seasonNumbers;
+                for (const SeasonInfo &season : seasons) {
+                    if (!seasonNumbers.contains(season.number))
+                        seasonNumbers.append(season.number);
+                }
+                for (auto it = episodesBySeason.constBegin();
+                     it != episodesBySeason.constEnd(); ++it) {
+                    if (!seasonNumbers.contains(it.key()))
+                        seasonNumbers.append(it.key());
+                }
+                std::sort(seasonNumbers.begin(), seasonNumbers.end(), seasonLess);
+                for (const QString &seasonNumber : seasonNumbers) {
+                    const QVector<EpisodeInfo> episodes =
+                        episodesBySeason.value(seasonNumber);
+                    if (episodes.isEmpty())
+                        continue;
+                    finishQuickPlay();
+                    emit playRequested(
+                        episodeContext(account, item, info.title, episodes, 0),
+                        0.0);
+                    return;
+                }
+                finishQuickPlay();
+                emit noticeRequested(QStringLiteral(
+                    "Episodi non disponibili per questa serie. "
+                    "Apri i dettagli e riprova."));
+            });
 }

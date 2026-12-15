@@ -7,6 +7,7 @@ Item {
     id: root
 
     property bool canClose: false
+    property bool shown: false
 
     signal closed()
 
@@ -14,12 +15,13 @@ Item {
     property string localError: ""
     readonly property string errorText: localError !== "" ? localError : Session.errorMessage
 
-    opacity: visible ? 1 : 0
+    opacity: shown ? 1 : 0
+    visible: opacity > 0
     Behavior on opacity { NumberAnimation { duration: 160 } }
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible && root.canClose
+        enabled: root.shown && root.canClose
         onActivated: root.closed()
     }
 
@@ -129,7 +131,7 @@ Item {
         width: Math.min(460, root.width - 32)
         height: Math.min(contentColumn.implicitHeight + 40, root.height * 0.92)
         radius: Theme.radiusLg
-        color: "#161618"
+        color: Theme.modalCard
         border.width: 1
         border.color: Theme.border
         clip: true

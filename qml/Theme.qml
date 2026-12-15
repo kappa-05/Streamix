@@ -1,43 +1,97 @@
 pragma Singleton
 
 import QtQuick
+import QtCore
 
-QtObject {
-    readonly property color background: "#000000"
-    readonly property color backgroundSecondary: "#0a0a0c"
-    readonly property color card: "#1c1c1e"
-    readonly property color cardHover: "#2c2c2e"
-    readonly property color surface: "#1c1c1e"
-    readonly property color surfaceElevated: "#2c2c2e"
-    readonly property color overlay: Qt.rgba(0, 0, 0, 0.78)
-    readonly property color modalOverlay: Qt.rgba(0, 0, 0, 0.90)
+Item {
+    id: theme
+    visible: false
 
-    readonly property color glass: Qt.rgba(22 / 255, 22 / 255, 24 / 255, 0.72)
-    readonly property color glassButton: Qt.rgba(1, 1, 1, 0.18)
-    readonly property color glassButtonHover: Qt.rgba(1, 1, 1, 0.28)
+    Settings {
+        id: appearance
+        category: "appearance"
+        property string themeMode: "dark"
+        property string accent: "white"
+        property real gridScale: 1.0
+    }
 
-    readonly property color border: Qt.rgba(1, 1, 1, 0.12)
-    readonly property color borderCard: Qt.rgba(1, 1, 1, 0.18)
-    readonly property color borderHighlight: Qt.rgba(1, 1, 1, 0.25)
-    readonly property color borderActive: "#ffffff"
+    property alias themeMode: appearance.themeMode
+    property alias accent: appearance.accent
+    property alias gridScale: appearance.gridScale
 
-    readonly property color primary: "#ffffff"
-    readonly property color textOnPrimary: "#000000"
-    readonly property color primaryHover: "#e5e5e7"
-    readonly property color primaryMuted: Qt.rgba(1, 1, 1, 0.14)
+    readonly property bool systemDark:
+        Qt.styleHints.colorScheme !== Qt.ColorScheme.Light
+    readonly property bool dark: themeMode === "light" ? false
+                                 : themeMode === "system" ? systemDark : true
 
-    readonly property color secondary: "#a1a1a6"
+    readonly property var accentColors: ({
+        "white": dark ? "#ffffff" : "#111114",
+        "blue": "#2f7cf6",
+        "green": "#1faa6b",
+        "violet": "#8b5cf6",
+        "orange": "#f07d1a",
+        "red": "#e5484d"
+    })
+
+    function setGridScale(value) {
+        gridScale = Math.max(0.8, Math.min(1.4, Math.round(value * 10) / 10));
+    }
+    function zoomIn() { setGridScale(gridScale + 0.1); }
+    function zoomOut() { setGridScale(gridScale - 0.1); }
+
+    readonly property color background: dark ? "#000000" : "#f4f4f6"
+    readonly property color backgroundSecondary: dark ? "#0a0a0c" : "#ececf0"
+    readonly property color card: dark ? "#1c1c1e" : "#ffffff"
+    readonly property color cardHover: dark ? "#2c2c2e" : "#f0f0f3"
+    readonly property color surface: dark ? "#1c1c1e" : "#ffffff"
+    readonly property color surfaceElevated: dark ? "#2c2c2e" : "#e4e4ea"
+    readonly property color modalCard: dark ? "#161618" : "#ffffff"
+    readonly property color overlay: Qt.rgba(0, 0, 0, dark ? 0.78 : 0.45)
+    readonly property color modalOverlay: Qt.rgba(0, 0, 0, dark ? 0.90 : 0.55)
+
+    readonly property color glass: dark ? Qt.rgba(22 / 255, 22 / 255, 24 / 255, 0.72)
+                                        : Qt.rgba(1, 1, 1, 0.82)
+    readonly property color glassButton: dark ? Qt.rgba(1, 1, 1, 0.18)
+                                              : Qt.rgba(0, 0, 0, 0.08)
+    readonly property color glassButtonHover: dark ? Qt.rgba(1, 1, 1, 0.28)
+                                                   : Qt.rgba(0, 0, 0, 0.14)
+    readonly property color hoverOverlay: dark ? Qt.rgba(1, 1, 1, 0.06)
+                                               : Qt.rgba(0, 0, 0, 0.05)
+    readonly property color rowAlt: dark ? Qt.rgba(1, 1, 1, 0.03)
+                                         : Qt.rgba(0, 0, 0, 0.03)
+
+    readonly property color border: dark ? Qt.rgba(1, 1, 1, 0.12)
+                                         : Qt.rgba(0, 0, 0, 0.12)
+    readonly property color borderCard: dark ? Qt.rgba(1, 1, 1, 0.18)
+                                             : Qt.rgba(0, 0, 0, 0.16)
+    readonly property color borderHighlight: dark ? Qt.rgba(1, 1, 1, 0.25)
+                                                  : Qt.rgba(0, 0, 0, 0.28)
+    readonly property color borderActive: primary
+
+    readonly property color primary: accentColors[accent] !== undefined
+                                     ? accentColors[accent] : accentColors.white
+    readonly property color textOnPrimary:
+        accent === "white" ? (dark ? "#000000" : "#ffffff") : "#ffffff"
+    readonly property color primaryHover: Qt.lighter(primary, dark ? 1.18 : 1.12)
+    readonly property color primaryMuted: Qt.rgba(primary.r, primary.g, primary.b, 0.16)
+
+    readonly property color secondary: dark ? "#a1a1a6" : "#5c5c66"
 
     readonly property color accentGreen: "#42c98a"
     readonly property color accentAmber: "#e9b85b"
     readonly property color accentRed: "#fa2d48"
     readonly property color liveRed: "#fa2d48"
 
-    readonly property color textPrimary: "#f5f5f7"
-    readonly property color textSecondary: "#a1a1a6"
-    readonly property color textMuted: "#77777d"
-    readonly property color textFaint: "#6e6e73"
-    readonly property color textDisabled: "#505055"
+    readonly property color textPrimary: dark ? "#f5f5f7" : "#17171b"
+    readonly property color textSecondary: dark ? "#a1a1a6" : "#55555f"
+    readonly property color textMuted: dark ? "#77777d" : "#767680"
+    readonly property color textFaint: dark ? "#6e6e73" : "#8a8a94"
+    readonly property color textDisabled: dark ? "#505055" : "#a8a8b2"
+
+    // Sopra video/locandine il testo resta chiaro in entrambi i temi.
+    readonly property color onVideo: "#f5f5f7"
+    readonly property color onVideoSecondary: "#c9c9cf"
+    readonly property color onVideoMuted: "#a1a1a6"
 
     readonly property int radiusSm: 4
     readonly property int radiusMd: 6

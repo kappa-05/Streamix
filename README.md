@@ -12,7 +12,7 @@
 ![Qt](https://img.shields.io/badge/Qt%206-C%2B%2B%20%2F%20QML-41CD52?logo=qt&logoColor=white)
 ![Player](https://img.shields.io/badge/player-libmpv-8A2BE2)
 
-### ⬇️ [Scarica Streamix per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.1.0/Streamix-Setup-1.1.0.exe)
+### ⬇️ [Scarica Streamix per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.2.0/Streamix-Setup-1.2.0.exe)
 
 Installer per-utente, senza permessi amministratore ·
 [Tutte le release](https://github.com/kappa-05/Streamix/releases)
@@ -85,11 +85,18 @@ Installer per-utente, senza permessi amministratore ·
 | 🔍 **Ricerca istantanea** | Ricerca su tutto il catalogo con filtri TV/Film/Serie, tollerante ad accenti ed errori di battitura. |
 | 🏠 **Home personale** | In evidenza, Continua a guardare, Novità degli ultimi 30 giorni e righe Film/Serie. |
 | 🔄 **Aggiornamento in app** | All'avvio Streamix controlla se su GitHub c'è una versione più recente e la propone con un banner: **Aggiorna ora** scarica l'installer, ne verifica l'integrità e aggiorna sopra l'installazione esistente, conservando playlist, preferiti e cronologia. Mai senza la tua conferma; controllo manuale in **Impostazioni → Aggiornamenti**. |
+| 🔎 **Zoom griglia** | Card più grandi o più piccole in Live, Film, Serie, Preferiti e Cerca: **Ctrl+rotella**, pulsanti −/%/+ o slider in **Impostazioni → Aspetto**; la scelta resta salvata. |
+| 🖱️ **Anteprima al passaggio del mouse** | Sostando su film/serie compaiono trama, anno, genere e voto reali dal catalogo, con **▶ riproduci** (film dalla posizione lasciata, serie dall'ultimo episodio/punto lasciato o dal primo episodio se mai vista), **★ preferiti** e **⋮ dettagli**. |
+| 🎨 **Temi e colori accento** | Tema **Scuro, Chiaro o Sistema** e accenti Bianco/Blu/Verde/Viola/Arancio/Rosso in **Impostazioni → Aspetto**, salvati sul PC. |
+| 📡 **Formato stream live** | In **Impostazioni → Riproduzione**: **Automatico** (parte in MPEG-TS e riprova in HLS se il canale non parte), **MPEG-TS (.ts)** o **HLS (.m3u8)**, salvato per playlist Xtream. |
 | 🩺 **Diagnostica player** | Risoluzione, codec, bitrate, buffer e frame persi reali da libmpv, con report copiabile senza URL né credenziali. |
 
 I titoli lunghi delle card vanno a capo su due righe invece di essere
 tagliati, e l'interfaccia ha angoli quasi dritti con un bordino attorno
-alle locandine di film e serie.
+alle locandine di film e serie. Cambi di sezione e apertura dei dettagli
+sono morbidi, durante il caricamento dei cataloghi compaiono scheletri
+animati invece di schermate vuote, e il logo Streamix è anche nella barra
+titolo della finestra Windows.
 
 E ancora: velocità di riproduzione, formato video (Adatta/Riempi/Allunga),
 "Torna alla diretta" se resti indietro sul live, retry automatico e
@@ -130,8 +137,8 @@ recupero anti-stallo, guida scorciatoie integrata (**?**).
 
 **Requisiti:** Windows 10 o 11 a 64 bit. Nessun permesso amministratore.
 
-1. Scarica `Streamix-Setup-1.1.0.exe` dalla
-   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.1.0) e
+1. Scarica `Streamix-Setup-1.2.0.exe` dalla
+   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.2.0) e
    avvialo.
 2. L'installer installa solo per l'utente corrente in
    `%LOCALAPPDATA%\Programs\Streamix`, crea l'icona nel menu Start e, se la
@@ -220,9 +227,10 @@ e vengono mostrati anche dall'installer.
   Sorgenti: <https://download.qt.io/official_releases/qt/6.12/6.12.1/single/>
 - **libmpv / mpv e FFmpeg** — GPL-3.0 (build shinchiro con componenti GPL).
   Il codice sorgente corrispondente è nell'archivio
-  `Streamix-1.1.0-third-party-sources.zip` allegato alla
-  [release v1.1.0](https://github.com/kappa-05/Streamix/releases/tag/v1.1.0)
-  (stessa libmpv della 1.0.0, archivio allegato anche a quella release),
+  `Streamix-1.2.0-third-party-sources.zip` allegato alla
+  [release v1.2.0](https://github.com/kappa-05/Streamix/releases/tag/v1.2.0)
+  (stessa libmpv delle versioni precedenti, archivio allegato anche a
+  quelle release),
   con mpv e FFmpeg ai commit esatti, x264/x265, ricetta di build e testi di
   licenza.
 - **Ionicons** — MIT, © Ionic.

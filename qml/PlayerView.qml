@@ -13,6 +13,7 @@ Item {
     readonly property bool isFullscreen: windowRef !== null
                                          && windowRef.visibility === Window.FullScreen
 
+    property int visibilityBeforeFullscreen: Window.Windowed
     property bool controlsVisible: true
     property bool volumeHudVisible: false
     property bool tracksModalOpen: false
@@ -59,19 +60,24 @@ Item {
     function toggleFullscreen() {
         if (windowRef === null)
             return;
-        windowRef.visibility = isFullscreen ? Window.Windowed : Window.FullScreen;
+        if (isFullscreen) {
+            windowRef.visibility = visibilityBeforeFullscreen;
+        } else {
+            visibilityBeforeFullscreen = windowRef.visibility;
+            windowRef.visibility = Window.FullScreen;
+        }
         showControls();
     }
 
     function closePlayer() {
         if (isFullscreen)
-            windowRef.visibility = Window.Windowed;
+            windowRef.visibility = visibilityBeforeFullscreen;
         Player.close();
     }
 
     function toggleMini() {
         if (!Player.miniPlayer && isFullscreen)
-            windowRef.visibility = Window.Windowed;
+            windowRef.visibility = visibilityBeforeFullscreen;
         Player.toggleMiniPlayer();
         showControls();
     }
@@ -261,16 +267,16 @@ Item {
         Layout.preferredWidth: textLabel !== "" ? btnText.implicitWidth + 24 : 40
         Layout.preferredHeight: 40
         radius: Theme.radiusMd
-        color: btnHover.containsMouse ? Theme.glassButtonHover : Theme.glassButton
+        color: btnHover.containsMouse ? Qt.rgba(1,1,1,0.28) : Qt.rgba(1,1,1,0.18)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
 
         Icon {
             anchors.centerIn: parent
             visible: btn.textLabel === ""
             name: btn.icon
             size: 20
-            color: Theme.textPrimary
+            color: Theme.onVideo
         }
 
         Text {
@@ -278,7 +284,7 @@ Item {
             anchors.centerIn: parent
             visible: btn.textLabel !== ""
             text: btn.textLabel
-            color: Theme.textPrimary
+            color: Theme.onVideo
             font.pixelSize: 13
             font.weight: Font.Bold
         }
@@ -354,9 +360,9 @@ Item {
                 Layout.preferredWidth: backRow.implicitWidth + 24
                 Layout.preferredHeight: 38
                 radius: Theme.radiusMd
-                color: backHover.containsMouse ? Theme.glassButtonHover : Theme.glassButton
+                color: backHover.containsMouse ? Qt.rgba(1,1,1,0.28) : Qt.rgba(1,1,1,0.18)
                 border.width: 1
-                border.color: Theme.border
+                border.color: Qt.rgba(1,1,1,0.12)
 
                 RowLayout {
                     id: backRow
@@ -366,12 +372,12 @@ Item {
                     Icon {
                         name: "chevron-back"
                         size: 20
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                     }
 
                     Text {
                         text: qsTr("Chiudi")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
@@ -397,7 +403,7 @@ Item {
                     anchors.centerIn: parent
                     text: Player.isLive ? qsTr("LIVE")
                           : Player.kind === "series" ? qsTr("SERIE") : qsTr("FILM")
-                    color: Player.isLive ? Theme.textPrimary : Theme.textOnPrimary
+                    color: Player.isLive ? Theme.onVideo : Theme.textOnPrimary
                     font.pixelSize: 10
                     font.weight: Font.ExtraBold
                     font.letterSpacing: 0.5
@@ -411,7 +417,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: Player.title
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                     font.pixelSize: 16
                     font.weight: Font.Bold
                     elide: Text.ElideRight
@@ -421,7 +427,7 @@ Item {
                     Layout.fillWidth: true
                     visible: Player.subtitle !== ""
                     text: Player.subtitle
-                    color: Theme.textSecondary
+                    color: Theme.onVideoSecondary
                     font.pixelSize: 12
                     elide: Text.ElideRight
                 }
@@ -432,10 +438,10 @@ Item {
                 Layout.preferredWidth: guidaRow.implicitWidth + 24
                 Layout.preferredHeight: 38
                 radius: Theme.radiusMd
-                color: guidaHover.containsMouse ? Theme.glassButtonHover
-                                                : Theme.glassButton
+                color: guidaHover.containsMouse ? Qt.rgba(1,1,1,0.28)
+                                                : Qt.rgba(1,1,1,0.18)
                 border.width: 1
-                border.color: Theme.border
+                border.color: Qt.rgba(1,1,1,0.12)
 
                 RowLayout {
                     id: guidaRow
@@ -445,12 +451,12 @@ Item {
                     Icon {
                         name: "calendar-outline"
                         size: 16
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                     }
 
                     Text {
                         text: qsTr("Guida TV")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
@@ -500,9 +506,9 @@ Item {
         width: bufferingRow.implicitWidth + 28
         height: 42
         radius: Theme.radiusMd
-        color: Theme.glass
+        color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
         visible: Player.buffering && Player.errorMessage === ""
 
         RowLayout {
@@ -527,7 +533,7 @@ Item {
 
             Text {
                 text: qsTr("Buffering...")
-                color: Theme.textPrimary
+                color: Theme.onVideo
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
             }
@@ -562,9 +568,9 @@ Item {
         width: volumeHudRow.implicitWidth + 28
         height: 48
         radius: Theme.radiusMd
-        color: Theme.glass
+        color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
         visible: root.volumeHudVisible && Player.errorMessage === "" && !root.mini
 
         RowLayout {
@@ -576,12 +582,12 @@ Item {
                 name: Player.muted || Player.volume === 0 ? "volume-mute"
                       : Player.volume < 0.5 ? "volume-low" : "volume-high"
                 size: 24
-                color: Theme.textPrimary
+                color: Theme.onVideo
             }
 
             Text {
                 text: qsTr("%1%").arg(Player.muted ? 0 : Math.round(Player.volume * 100))
-                color: Theme.textPrimary
+                color: Theme.onVideo
                 font.pixelSize: 15
                 font.weight: Font.Bold
             }
@@ -593,9 +599,9 @@ Item {
         width: Math.min(420, root.width - 48)
         height: errorColumn.implicitHeight + 40
         radius: Theme.radiusLg
-        color: Theme.glass
+        color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
         visible: Player.errorMessage !== ""
 
         ColumnLayout {
@@ -615,7 +621,7 @@ Item {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Errore di Riproduzione")
-                color: Theme.textPrimary
+                color: Theme.onVideo
                 font.pixelSize: 17
                 font.weight: Font.Bold
             }
@@ -624,7 +630,7 @@ Item {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 text: Player.errorMessage
-                color: Theme.textSecondary
+                color: Theme.onVideoSecondary
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
             }
@@ -670,15 +676,15 @@ Item {
                     Layout.preferredWidth: closeErrorText.implicitWidth + 28
                     Layout.preferredHeight: 40
                     radius: Theme.radiusMd
-                    color: Theme.glassButton
+                    color: Qt.rgba(1,1,1,0.18)
                     border.width: 1
-                    border.color: Theme.border
+                    border.color: Qt.rgba(1,1,1,0.12)
 
                     Text {
                         id: closeErrorText
                         anchors.centerIn: parent
                         text: qsTr("Chiudi")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
@@ -737,7 +743,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 height: timelineMouse.containsMouse || timelineMouse.pressed ? 6 : 4
                 radius: height / 2
-                color: Theme.glassButton
+                color: Qt.rgba(1,1,1,0.18)
 
                 Rectangle {
                     width: parent.width * timeline.buffered
@@ -773,9 +779,9 @@ Item {
                 width: timelineTooltipText.implicitWidth + 16
                 height: 26
                 radius: Theme.radiusMd
-                color: Theme.glass
+                color: Qt.rgba(22/255,22/255,24/255,0.72)
                 border.width: 1
-                border.color: Theme.border
+                border.color: Qt.rgba(1,1,1,0.12)
                 anchors.bottom: parent.top
                 anchors.bottomMargin: 4
                 x: Math.max(0, Math.min(parent.width - width,
@@ -786,7 +792,7 @@ Item {
 
                     anchors.centerIn: parent
                     text: root.formatTime(timeline.dragPosition >= 0 ? timeline.dragPosition : timeline.shownPosition)
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                     font.pixelSize: 12
                     font.weight: Font.Bold
                 }
@@ -875,7 +881,7 @@ Item {
                 visible: !Player.isLive
                 text: root.formatTime(Player.position) + " / "
                       + root.formatTime(Player.duration)
-                color: Theme.textPrimary
+                color: Theme.onVideo
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
             }
@@ -885,9 +891,9 @@ Item {
                 Layout.preferredWidth: direttaRow.implicitWidth + 20
                 Layout.preferredHeight: 30
                 radius: Theme.radiusMd
-                color: Theme.glassButton
+                color: Qt.rgba(1,1,1,0.18)
                 border.width: 1
-                border.color: Theme.border
+                border.color: Qt.rgba(1,1,1,0.12)
 
                 RowLayout {
                     id: direttaRow
@@ -911,7 +917,7 @@ Item {
 
                     Text {
                         text: qsTr("DIRETTA")
-                        color: Player.behindLive ? Theme.liveRed : Theme.textPrimary
+                        color: Player.behindLive ? Theme.liveRed : Theme.onVideo
                         font.pixelSize: 11
                         font.weight: Font.ExtraBold
                         font.letterSpacing: 0.5
@@ -986,7 +992,7 @@ Item {
                     width: volumeSlider.availableWidth
                     height: 4
                     radius: 2
-                    color: Theme.glassButton
+                    color: Qt.rgba(1,1,1,0.18)
 
                     Rectangle {
                         width: volumeSlider.visualPosition * parent.width
@@ -1027,9 +1033,9 @@ Item {
         width: fitFeedbackText.implicitWidth + 28
         height: 48
         radius: Theme.radiusMd
-        color: Theme.glass
+        color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
         visible: root.fitFeedback !== ""
 
         Text {
@@ -1037,7 +1043,7 @@ Item {
 
             anchors.centerIn: parent
             text: root.fitFeedback
-            color: Theme.textPrimary
+            color: Theme.onVideo
             font.pixelSize: 15
             font.weight: Font.Bold
         }
@@ -1057,9 +1063,9 @@ Item {
             width: Math.min(360, root.width - 48)
             height: resumeColumn.implicitHeight + 48
             radius: Theme.radiusMd
-            color: Theme.glass
+            color: Qt.rgba(22/255,22/255,24/255,0.72)
             border.width: 1
-            border.color: Theme.border
+            border.color: Qt.rgba(1,1,1,0.12)
 
             ColumnLayout {
                 id: resumeColumn
@@ -1072,14 +1078,14 @@ Item {
                     Layout.alignment: Qt.AlignHCenter
                     name: "play-circle-outline"
                     size: 34
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                 }
 
                 Text {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Vuoi riprendere la visione?")
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                     font.pixelSize: 17
                     font.weight: Font.Bold
                     wrapMode: Text.Wrap
@@ -1090,7 +1096,7 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Hai lasciato questo contenuto a %1.")
                         .arg(root.formatTime(Player.resumePromptTime))
-                    color: Theme.textSecondary
+                    color: Theme.onVideoSecondary
                     font.pixelSize: 13
                     wrapMode: Text.Wrap
                 }
@@ -1120,14 +1126,14 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
                     radius: Theme.radiusMd
-                    color: Theme.glassButton
+                    color: Qt.rgba(1,1,1,0.18)
                     border.width: 1
-                    border.color: Theme.border
+                    border.color: Qt.rgba(1,1,1,0.12)
 
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Dall'inizio")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                     }
@@ -1150,9 +1156,9 @@ Item {
         width: Math.min(360, root.width - 32)
         height: autoNextColumn.implicitHeight + 32
         radius: Theme.radiusMd
-        color: Theme.glass
+        color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
-        border.color: Theme.border
+        border.color: Qt.rgba(1,1,1,0.12)
         visible: Player.autoNextVisible && Player.errorMessage === ""
 
         ColumnLayout {
@@ -1168,13 +1174,13 @@ Item {
                 Icon {
                     name: "play-forward"
                     size: 20
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                 }
 
                 Text {
                     Layout.fillWidth: true
                     text: qsTr("Prossimo episodio tra %1").arg(Player.autoNextRemaining)
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                     font.pixelSize: 15
                     font.weight: Font.Bold
                     elide: Text.ElideRight
@@ -1184,7 +1190,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: Player.autoNextTitle
-                color: Theme.textSecondary
+                color: Theme.onVideoSecondary
                 font.pixelSize: 13
                 elide: Text.ElideRight
             }
@@ -1218,14 +1224,14 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 40
                     radius: Theme.radiusMd
-                    color: Theme.glassButton
+                    color: Qt.rgba(1,1,1,0.18)
                     border.width: 1
-                    border.color: Theme.border
+                    border.color: Qt.rgba(1,1,1,0.12)
 
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Annulla")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                     }
@@ -1267,7 +1273,7 @@ Item {
             radius: Theme.radiusLg
             color: "#161618"
             border.width: 1
-            border.color: Theme.border
+            border.color: Qt.rgba(1,1,1,0.12)
             clip: true
 
             MouseArea {
@@ -1288,13 +1294,13 @@ Item {
                     Icon {
                         name: "options-outline"
                         size: 22
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                     }
 
                     Text {
                         Layout.fillWidth: true
                         text: qsTr("Audio & Sottotitoli")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 17
                         font.weight: Font.Bold
                     }
@@ -1303,13 +1309,13 @@ Item {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
                         radius: Theme.radiusMd
-                        color: Theme.glassButton
+                        color: Qt.rgba(1,1,1,0.18)
 
                         Icon {
                             anchors.centerIn: parent
                             name: "close"
                             size: 16
-                            color: Theme.textPrimary
+                            color: Theme.onVideo
                         }
 
                         MouseArea {
@@ -1344,9 +1350,9 @@ Item {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 38
                             radius: Theme.radiusMd
-                            color: selected ? Theme.primaryMuted : Theme.card
+                            color: selected ? Theme.primaryMuted : "#1c1c1e"
                             border.width: 1
-                            border.color: selected ? Theme.borderActive : Theme.border
+                            border.color: selected ? Theme.borderActive : Qt.rgba(1,1,1,0.12)
 
                             RowLayout {
                                 anchors.centerIn: parent
@@ -1355,14 +1361,14 @@ Item {
                                 Icon {
                                     name: modelData.icon
                                     size: 15
-                                    color: selected ? Theme.textPrimary
-                                                    : Theme.textSecondary
+                                    color: selected ? Theme.onVideo
+                                                    : Theme.onVideoSecondary
                                 }
 
                                 Text {
                                     text: modelData.label
-                                    color: selected ? Theme.textPrimary
-                                                    : Theme.textSecondary
+                                    color: selected ? Theme.onVideo
+                                                    : Theme.onVideoSecondary
                                     font.pixelSize: 13
                                     font.weight: selected ? Font.Bold : Font.Medium
                                 }
@@ -1399,7 +1405,7 @@ Item {
                             color: Player.activeSubtitleTrack < 0
                                 ? Theme.primaryMuted : "transparent"
                             border.width: Player.activeSubtitleTrack < 0 ? 1 : 0
-                            border.color: Theme.borderHighlight
+                            border.color: Qt.rgba(1,1,1,0.25)
 
                             RowLayout {
                                 anchors.fill: parent
@@ -1411,13 +1417,13 @@ Item {
                                     name: Player.activeSubtitleTrack < 0
                                         ? "radio-button-on" : "radio-button-off"
                                     size: 18
-                                    color: Theme.textPrimary
+                                    color: Theme.onVideo
                                 }
 
                                 Text {
                                     Layout.fillWidth: true
                                     text: qsTr("Disattivati (Nessun sottotitolo)")
-                                    color: Theme.textPrimary
+                                    color: Theme.onVideo
                                     font.pixelSize: 14
                                     elide: Text.ElideRight
                                 }
@@ -1448,7 +1454,7 @@ Item {
                                 radius: Theme.radiusMd
                                 color: selected ? Theme.primaryMuted : "transparent"
                                 border.width: selected ? 1 : 0
-                                border.color: Theme.borderHighlight
+                                border.color: Qt.rgba(1,1,1,0.25)
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -1460,13 +1466,13 @@ Item {
                                         name: selected ? "radio-button-on"
                                                        : "radio-button-off"
                                         size: 18
-                                        color: Theme.textPrimary
+                                        color: Theme.onVideo
                                     }
 
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.label
-                                        color: Theme.textPrimary
+                                        color: Theme.onVideo
                                         font.pixelSize: 14
                                         elide: Text.ElideRight
                                     }
@@ -1476,14 +1482,14 @@ Item {
                                         Layout.preferredWidth: langText.implicitWidth + 12
                                         Layout.preferredHeight: 20
                                         radius: Theme.radiusSm
-                                        color: Theme.glassButton
+                                        color: Qt.rgba(1,1,1,0.18)
 
                                         Text {
                                             id: langText
 
                                             anchors.centerIn: parent
                                             text: modelData.language
-                                            color: Theme.textSecondary
+                                            color: Theme.onVideoSecondary
                                             font.pixelSize: 10
                                             font.weight: Font.ExtraBold
                                         }
@@ -1514,7 +1520,7 @@ Item {
                             text: tracksModal.activeTab === 0
                                 ? qsTr("Nessuna traccia audio disponibile.")
                                 : qsTr("Nessun sottotitolo disponibile.")
-                            color: Theme.textMuted
+                            color: Theme.onVideoMuted
                             font.pixelSize: 13
                             topPadding: 8
                             bottomPadding: 8
@@ -1545,7 +1551,7 @@ Item {
             radius: Theme.radiusLg
             color: "#161618"
             border.width: 1
-            border.color: Theme.border
+            border.color: Qt.rgba(1,1,1,0.12)
 
             MouseArea {
                 anchors.fill: parent
@@ -1566,13 +1572,13 @@ Item {
                     Icon {
                         name: "play-forward-outline"
                         size: 22
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                     }
 
                     Text {
                         Layout.fillWidth: true
                         text: qsTr("Velocità di Riproduzione")
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 17
                         font.weight: Font.Bold
                     }
@@ -1581,13 +1587,13 @@ Item {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
                         radius: Theme.radiusMd
-                        color: Theme.glassButton
+                        color: Qt.rgba(1,1,1,0.18)
 
                         Icon {
                             anchors.centerIn: parent
                             name: "close"
                             size: 16
-                            color: Theme.textPrimary
+                            color: Theme.onVideo
                         }
 
                         MouseArea {
@@ -1615,7 +1621,7 @@ Item {
                         radius: Theme.radiusMd
                         color: selected ? Theme.primaryMuted : "transparent"
                         border.width: selected ? 1 : 0
-                        border.color: Theme.borderHighlight
+                        border.color: Qt.rgba(1,1,1,0.25)
 
                         RowLayout {
                             anchors.fill: parent
@@ -1626,14 +1632,14 @@ Item {
                             Icon {
                                 name: selected ? "radio-button-on" : "radio-button-off"
                                 size: 18
-                                color: Theme.textPrimary
+                                color: Theme.onVideo
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData === 1 ? qsTr("Normale (1.0x)")
                                                       : modelData + "x"
-                                color: Theme.textPrimary
+                                color: Theme.onVideo
                                 font.pixelSize: 14
                             }
                         }
@@ -1658,7 +1664,7 @@ Item {
         visible: root.mini
         color: "transparent"
         border.width: 1
-        border.color: Theme.borderHighlight
+        border.color: Qt.rgba(1,1,1,0.25)
         radius: Theme.radiusMd
 
         Rectangle {
@@ -1691,7 +1697,7 @@ Item {
                         anchors.centerIn: parent
                         text: Player.isLive ? qsTr("LIVE")
                               : Player.kind === "series" ? qsTr("SERIE") : qsTr("FILM")
-                        color: Player.isLive ? Theme.textPrimary : Theme.textOnPrimary
+                        color: Player.isLive ? Theme.onVideo : Theme.textOnPrimary
                         font.pixelSize: 9
                         font.weight: Font.ExtraBold
                         font.letterSpacing: 0.5
@@ -1701,7 +1707,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: Player.title
-                    color: Theme.textPrimary
+                    color: Theme.onVideo
                     font.pixelSize: 13
                     font.weight: Font.Bold
                     elide: Text.ElideRight
@@ -1786,7 +1792,7 @@ Item {
                         width: miniVolumeSlider.availableWidth
                         height: 4
                         radius: 2
-                        color: Theme.glassButton
+                        color: Qt.rgba(1,1,1,0.18)
 
                         Rectangle {
                             width: miniVolumeSlider.visualPosition * parent.width

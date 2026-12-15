@@ -74,6 +74,10 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         return card.progressPercent;
     case IsFavoriteRole:
         return card.isFavorite;
+    case GenreRole:
+        return card.genre;
+    case PlotRole:
+        return card.plot;
     default:
         return {};
     }
@@ -90,7 +94,9 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
             {YearRole, "year"},
             {PercentRole, "percent"},
             {ProgressPercentRole, "progressPercent"},
-            {IsFavoriteRole, "isFavorite"}};
+            {IsFavoriteRole, "isFavorite"},
+            {GenreRole, "genre"},
+            {PlotRole, "plot"}};
 }
 
 void LibraryModel::setCards(QVector<LibraryCard> cards)
@@ -283,6 +289,8 @@ LibraryCard LibraryController::cardForItem(const CatalogItem &item,
     card.ratingText = item.ratingText;
     card.badgeText = item.badgeText;
     card.year = item.year;
+    card.genre = item.genre;
+    card.plot = item.plot;
     card.key = favoriteKey(item, type);
     card.isFavorite = m_favorites->contains(card.key);
     card.item = item;
@@ -312,6 +320,8 @@ void LibraryController::rebuildFavorites()
             card.ratingText = item->ratingText;
             card.badgeText = item->badgeText;
             card.year = item->year;
+            card.genre = item->genre;
+            card.plot = item->plot;
         }
         cards.append(card);
     }
@@ -667,6 +677,32 @@ void LibraryController::openCard(const QString &section, int index)
         item.subtitle = card.favorite->subtitle;
         item.containerExtension = card.favorite->containerExtension;
         emit openItemRequested(card.type, item);
+        return;
+    }
+    openResolved(card.type, std::nullopt, card.title);
+}
+
+void LibraryController::playCard(const QString &section, int index)
+{
+    const LibraryModel *model = modelForSection(section);
+    if (!model || index < 0 || index >= model->cards().size())
+        return;
+    const LibraryCard &card = model->cards().at(index);
+    if (card.item) {
+        emit quickPlayItemRequested(card.type, *card.item);
+        return;
+    }
+    if (card.favorite && m_account
+        && m_account->accountType != QStringLiteral("m3u")) {
+        CatalogItem item;
+        item.id = card.favorite->contentId;
+        item.name = card.favorite->title;
+        item.categoryId = card.favorite->categoryId;
+        item.ratingText = card.favorite->ratingText;
+        item.badgeText = card.favorite->badgeText;
+        item.subtitle = card.favorite->subtitle;
+        item.containerExtension = card.favorite->containerExtension;
+        emit quickPlayItemRequested(card.type, item);
         return;
     }
     openResolved(card.type, std::nullopt, card.title);

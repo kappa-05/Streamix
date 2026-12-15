@@ -14,6 +14,7 @@ ApplicationWindow {
     title: qsTr("Streamix")
     color: Theme.background
 
+
     property string activeTab: "home"
     property string searchQuery: ""
 
@@ -85,7 +86,9 @@ ApplicationWindow {
 
             CatalogView {
                 anchors.fill: parent
-                visible: window.catalogTab
+                opacity: window.catalogTab ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
                 catalogType: window.catalogTab ? window.activeTab : "live"
                 onItemClicked: function(type, index) {
                     Catalog.requestPlay(type, index);
@@ -96,11 +99,16 @@ ApplicationWindow {
                 onFavoriteClicked: function(type, index) {
                     Catalog.requestToggleFavorite(type, index);
                 }
+                onQuickPlayClicked: function(type, index) {
+                    Catalog.requestQuickPlay(type, index);
+                }
             }
 
             HomeView {
                 anchors.fill: parent
-                visible: window.activeTab === "home"
+                opacity: window.activeTab === "home" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
                 onNavigate: function(tab) {
                     window.activeTab = tab;
                     window.searchQuery = "";
@@ -111,17 +119,23 @@ ApplicationWindow {
 
             FavoritesView {
                 anchors.fill: parent
-                visible: window.activeTab === "favorites"
+                opacity: window.activeTab === "favorites" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
             }
 
             EpgGuideView {
                 anchors.fill: parent
-                visible: window.activeTab === "epg"
+                opacity: window.activeTab === "epg" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
             }
 
             SearchView {
                 anchors.fill: parent
-                visible: window.activeTab === "search"
+                opacity: window.activeTab === "search" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
                 query: window.searchQuery
                 onQueryEdited: function(query) {
                     window.searchQuery = query;
@@ -131,7 +145,9 @@ ApplicationWindow {
 
             SettingsView {
                 anchors.fill: parent
-                visible: window.activeTab === "settings"
+                opacity: window.activeTab === "settings" ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 170 } }
                 onOpenLogin: window.loginOpen = true
                 onLogout: {
                     Session.logout();
@@ -342,10 +358,49 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Detail
+        function onNoticeRequested(message) {
+            window.showToast(message);
+        }
+    }
+
+    Rectangle {
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: quickPlayRow.implicitWidth + 32
+        height: 40
+        radius: Theme.radiusMd
+        color: Theme.glass
+        border.width: 1
+        border.color: Theme.border
+        visible: Detail.quickPlayLoading && !Player.open
+        z: 20
+
+        RowLayout {
+            id: quickPlayRow
+            anchors.centerIn: parent
+            spacing: 10
+
+            BusyIndicator {
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                running: Detail.quickPlayLoading
+            }
+            Text {
+                text: qsTr("Caricamento serie…")
+                color: Theme.textPrimary
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+        }
+    }
+
     LoginModal {
         anchors.fill: parent
         z: 10
-        visible: window.loginOpen
+        shown: window.loginOpen
         canClose: Session.connected
         onClosed: window.loginOpen = false
     }

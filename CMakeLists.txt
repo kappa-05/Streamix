@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Streamix
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "Streamix - app nativa Windows"
     LANGUAGES CXX
 )
@@ -90,6 +90,9 @@ qt_add_qml_module(Streamix
         qml/SettingsView.qml
         qml/ShortcutsModal.qml
         qml/DiagnosticsModal.qml
+        qml/HoverPreview.qml
+        qml/SkeletonGrid.qml
+        qml/ZoomControls.qml
     RESOURCES
         assets/logo.png
         assets/fonts/Ionicons.ttf

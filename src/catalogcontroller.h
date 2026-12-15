@@ -87,7 +87,10 @@ public:
         EpgTitleRole,
         EpgStartRole,
         EpgProgressRole,
-        IsFavoriteRole
+        IsFavoriteRole,
+        YearRole,
+        GenreRole,
+        PlotRole
     };
 
     explicit CatalogModel(QObject *parent = nullptr);
@@ -182,6 +185,7 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void selectCategory(const QString &type, const QString &categoryId);
     Q_INVOKABLE void requestPlay(const QString &type, int displayedIndex);
+    Q_INVOKABLE void requestQuickPlay(const QString &type, int displayedIndex);
     Q_INVOKABLE void requestEpg(int displayedIndex);
     Q_INVOKABLE void requestToggleFavorite(const QString &type, int displayedIndex);
 
@@ -214,6 +218,7 @@ public:
 signals:
     void stateChanged();
     void playRequested(const QString &type, int displayedIndex);
+    void quickPlayRequested(const QString &type, int displayedIndex);
     void epgRequested(int displayedIndex);
     void favoriteToggleRequested(const QString &type, int displayedIndex);
 

@@ -30,6 +30,7 @@ Text {
         "expand-outline": "\uf2e1",
         "contract-outline": "\uf28a",
         "ellipsis-horizontal": "\uf2ce",
+        "ellipsis-vertical": "\uf2d4",
         "information-circle-outline": "\uf399",
         "warning-outline": "\uf629",
         "checkmark": "\uf21d",

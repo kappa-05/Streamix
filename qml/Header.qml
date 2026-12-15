@@ -74,7 +74,7 @@ Rectangle {
                 }
 
                 Text {
-                    text: "Strea<font color=\"#ffffff\">mix</font>"
+                    text: "Strea<font color=\"" + Theme.primary + "\">mix</font>"
                     textFormat: Text.RichText
                     color: Theme.textPrimary
                     font.pixelSize: 15
@@ -310,7 +310,7 @@ Rectangle {
                     Layout.preferredWidth: tabRow.implicitWidth + 24
                     radius: Theme.radiusMd
                     color: active ? Theme.primaryMuted
-                                  : (tabHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                                  : (tabHover.containsMouse ? Theme.hoverOverlay : "transparent")
 
                     RowLayout {
                         id: tabRow

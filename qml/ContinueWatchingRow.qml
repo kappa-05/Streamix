@@ -84,7 +84,7 @@ ColumnLayout {
             required property int percent
             required property int progressPercent
 
-            width: 220
+            width: 220 * Theme.gridScale
             height: 124 + 52
             radius: Theme.radiusMd
             color: Theme.card

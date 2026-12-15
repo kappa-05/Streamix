@@ -8,7 +8,8 @@ Item {
 
     readonly property int columns: {
         var w = root.width;
-        return w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3));
+        var base = w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3));
+        return Math.max(2, Math.round(base / Theme.gridScale));
     }
 
     ColumnLayout {
@@ -104,6 +105,15 @@ Item {
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 visible: Library.favoritesShownCount > 0
 
+                WheelHandler {
+                    acceptedModifiers: Qt.ControlModifier
+                    onWheel: function(event) {
+                        if (event.angleDelta.y > 0) Theme.zoomIn();
+                        else if (event.angleDelta.y < 0) Theme.zoomOut();
+                        event.accepted = true;
+                    }
+                }
+
                 Flow {
                     id: flow
                     width: scroller.width
@@ -121,6 +131,10 @@ Item {
                             required property string ratingText
                             required property string badgeText
                             required property string year
+                            required property string genre
+                            required property string plot
+                            property bool previewShown: false
+                            z: previewShown ? 5 : 0
 
                             readonly property bool isLive: type === "live"
                             readonly property real cellWidth:
@@ -271,6 +285,9 @@ Item {
                                               ? Theme.borderActive : Theme.borderCard
                                 clip: true
                                 visible: !isLive
+                                scale: previewShown ? 1.03 : 1
+                                transformOrigin: Item.Center
+                                Behavior on scale { NumberAnimation { duration: 160 } }
 
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -400,6 +417,30 @@ Item {
                                     onClicked: Library.openCard("favorites", index)
                                 }
 
+                                Timer {
+                                    interval: 400
+                                    running: posterHover.containsMouse && !previewShown
+                                    onTriggered: previewShown = true
+                                }
+                                Timer {
+                                    interval: 150
+                                    running: previewShown && !posterHover.containsMouse
+                                             && !hoverPreview.hovered
+                                    onTriggered: previewShown = false
+                                }
+                                HoverPreview {
+                                    id: hoverPreview
+                                    anchors.fill: parent
+                                    shown: previewShown
+                                    meta: [year, genre, ratingText !== "" ? "★ " + ratingText : ""]
+                                          .filter(function(v) { return v !== ""; }).join("  ·  ")
+                                    plotText: plot
+                                    favorite: true
+                                    onPlayClicked: Library.playCard("favorites", index)
+                                    onFavoriteClicked: Library.toggleCardFavorite("favorites", index)
+                                    onDetailsClicked: Library.openCard("favorites", index)
+                                }
+
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right
@@ -430,5 +471,11 @@ Item {
                 }
             }
         }
+    }
+    ZoomControls {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 18
+        z: 6
     }
 }

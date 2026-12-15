@@ -98,6 +98,7 @@ class DetailController : public QObject {
     Q_PROPERTY(QString selectedSeason READ selectedSeason NOTIFY stateChanged)
     Q_PROPERTY(int episodeCount READ episodeCount NOTIFY stateChanged)
     Q_PROPERTY(bool isFavorite READ isFavorite NOTIFY stateChanged)
+    Q_PROPERTY(bool quickPlayLoading READ quickPlayLoading NOTIFY stateChanged)
     Q_PROPERTY(QObject *seasonsModel READ seasonsModel CONSTANT)
     Q_PROPERTY(QObject *episodesModel READ episodesModel CONSTANT)
 
@@ -123,6 +124,7 @@ public:
     QString selectedSeason() const { return m_selectedSeason; }
     int episodeCount() const { return m_currentEpisodes.size(); }
     bool isFavorite() const { return m_isFavorite; }
+    bool quickPlayLoading() const { return m_quickPlayLoading; }
     void setFavorite(bool favorite);
     std::optional<Account> account() const { return m_account; }
     CatalogItem item() const { return m_item; }
@@ -132,6 +134,9 @@ public:
 
     void openDetail(const Account &account, const CatalogItem &item,
                     const QString &type);
+    void quickPlay(const Account &account, const CatalogItem &item,
+                   const QString &type);
+    void cancelQuickPlay();
 
     Q_INVOKABLE void close();
     Q_INVOKABLE void refreshResume();
@@ -162,11 +167,16 @@ public:
 signals:
     void stateChanged();
     void favoriteToggleRequested();
+    void noticeRequested(const QString &message);
     void playRequested(const PlaybackContext &context,
                        const std::optional<double> &explicitSeek);
 
 private:
     void fetchDetail(bool isRetry, quint64 generation);
+    void fetchQuickSeries(const Account &account, const CatalogItem &item,
+                          const std::optional<HistoryEntry> &historyEntry,
+                          bool isRetry, quint64 generation);
+    void finishQuickPlay();
     void applySeasons();
 
     HistoryStore *m_history = nullptr;
@@ -187,6 +197,8 @@ private:
     int m_resumePercent = 0;
     bool m_isFavorite = false;
     quint64 m_generation = 0;
+    quint64 m_quickGeneration = 0;
+    bool m_quickPlayLoading = false;
 
     SeasonModel m_seasonModel;
     EpisodeModel m_episodeModel;

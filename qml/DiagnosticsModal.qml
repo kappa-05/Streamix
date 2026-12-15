@@ -39,7 +39,7 @@ Item {
         width: Math.min(520, root.width - 40)
         height: Math.min(root.height - 64, 640)
         radius: Theme.radiusLg
-        color: "#161618"
+        color: Theme.modalCard
         border.width: 1
         border.color: Theme.border
         clip: true
@@ -235,7 +235,7 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 66
-                color: "#161618"
+                color: Theme.modalCard
 
                 RowLayout {
                     anchors.fill: parent

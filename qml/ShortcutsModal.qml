@@ -41,7 +41,7 @@ Item {
         width: Math.min(520, root.width - 40)
         height: Math.min(shortcutsColumn.implicitHeight + 40, root.height - 64)
         radius: Theme.radiusLg
-        color: "#161618"
+        color: Theme.modalCard
         border.width: 1
         border.color: Theme.border
         clip: true
@@ -139,8 +139,8 @@ Item {
                                 width: shortcutsList.width
                                 height: 34
                                 color: index % 2 === 1
-                                       ? Qt.rgba(1, 1, 1, 0.015)
-                                       : Qt.rgba(1, 1, 1, 0.03)
+                                       ? Theme.rowAlt
+                                       : Theme.rowAlt
 
                                 RowLayout {
                                     anchors.fill: parent

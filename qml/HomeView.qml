@@ -42,7 +42,8 @@ Item {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.45) }
                         GradientStop { position: 0.3; color: "transparent" }
-                        GradientStop { position: 0.65; color: Qt.rgba(0, 0, 0, 0.45) }
+                        GradientStop { position: 0.55; color: Qt.rgba(0, 0, 0, 0.55) }
+                        GradientStop { position: 0.85; color: Qt.rgba(0, 0, 0, 0.78) }
                         GradientStop { position: 1; color: Theme.background }
                     }
                 }
@@ -58,7 +59,7 @@ Item {
 
                     Text {
                         text: Library.heroKicker
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 13
                         font.weight: Font.Bold
                         font.letterSpacing: 2
@@ -67,7 +68,7 @@ Item {
                     Text {
                         width: parent.width
                         text: Library.heroTitle
-                        color: Theme.textPrimary
+                        color: Theme.onVideo
                         font.pixelSize: 44
                         font.weight: Font.ExtraBold
                         wrapMode: Text.Wrap
@@ -79,7 +80,7 @@ Item {
                     Text {
                         visible: Library.heroMeta !== ""
                         text: Library.heroMeta
-                        color: Theme.textSecondary
+                        color: Theme.onVideoSecondary
                         font.pixelSize: 13
                     }
 
@@ -87,7 +88,7 @@ Item {
                         width: Math.min(parent.width, 520)
                         visible: Library.heroPlot !== ""
                         text: Library.heroPlot
-                        color: Theme.textSecondary
+                        color: Theme.onVideoSecondary
                         font.pixelSize: 15
                         lineHeight: 1.4
                         wrapMode: Text.Wrap
@@ -140,10 +141,10 @@ Item {
                             width: heroInfoRow.implicitWidth + 40
                             height: 44
                             radius: Theme.radiusMd
-                            color: heroInfoHover.containsMouse ? Theme.glassButtonHover
-                                                                : Theme.glassButton
+                            color: heroInfoHover.containsMouse ? Qt.rgba(1, 1, 1, 0.28)
+                                                                : Qt.rgba(1, 1, 1, 0.18)
                             border.width: 1
-                            border.color: Theme.borderHighlight
+                            border.color: Qt.rgba(1, 1, 1, 0.25)
 
                             Row {
                                 id: heroInfoRow
@@ -153,12 +154,12 @@ Item {
                                 Icon {
                                     name: "information-circle-outline"
                                     size: 18
-                                    color: Theme.textPrimary
+                                    color: Theme.onVideo
                                 }
 
                                 Text {
                                     text: qsTr("Più info")
-                                    color: Theme.textPrimary
+                                    color: Theme.onVideo
                                     font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                 }
@@ -358,7 +359,7 @@ Item {
 
                 ListView {
                     width: parent.width
-                    height: 142 * 1.5 + 58
+                    height: 142 * Theme.gridScale * 1.5 + 58
                     orientation: ListView.Horizontal
                     spacing: 12
                     clip: true
@@ -378,9 +379,16 @@ Item {
                         required property string badgeText
                         required property string year
                         required property bool isFavorite
+                        required property string genre
+                        required property string plot
+                        property bool previewShown: false
+                        z: previewShown ? 5 : 0
+                        scale: previewShown ? 1.03 : 1
+                        transformOrigin: Item.Center
+                        Behavior on scale { NumberAnimation { duration: 160 } }
 
-                        width: 142
-                        height: 142 * 1.5 + 58
+                        width: 142 * Theme.gridScale
+                        height: 142 * Theme.gridScale * 1.5 + 58
 
                         Rectangle {
                             anchors.fill: parent
@@ -399,7 +407,7 @@ Item {
                                 x: 1
                                 y: 1
                                 width: parent.width - 2
-                                height: 142 * 1.5
+                                height: (parent.width - 2) * 1.5
                                 radius: Theme.radiusSm
                                 color: Theme.surface
                                 clip: true
@@ -468,7 +476,7 @@ Item {
 
                                         Text {
                                             text: ratingText
-                                            color: Theme.textPrimary
+                                            color: Theme.onVideo
                                             font.pixelSize: 10
                                             font.weight: Font.Bold
                                         }
@@ -512,6 +520,30 @@ Item {
                             onClicked: Library.openCard(section.sectionKey, index)
                         }
 
+                        Timer {
+                            interval: 400
+                            running: posterHover.containsMouse && !previewShown
+                            onTriggered: previewShown = true
+                        }
+                        Timer {
+                            interval: 150
+                            running: previewShown && !posterHover.containsMouse
+                                     && !hoverPreview.hovered
+                            onTriggered: previewShown = false
+                        }
+                        HoverPreview {
+                            id: hoverPreview
+                            anchors.fill: parent
+                            shown: previewShown
+                            meta: [year, genre, ratingText !== "" ? "★ " + ratingText : ""]
+                                  .filter(function(v) { return v !== ""; }).join("  ·  ")
+                            plotText: plot
+                            favorite: isFavorite
+                            onPlayClicked: Library.playCard(section.sectionKey, index)
+                            onFavoriteClicked: Library.toggleCardFavorite(section.sectionKey, index)
+                            onDetailsClicked: Library.openCard(section.sectionKey, index)
+                        }
+
                         Rectangle {
                             anchors.top: parent.top
                             anchors.right: parent.right
@@ -527,7 +559,7 @@ Item {
                                 name: isFavorite ? "star" : "star-outline"
                                 size: 16
                                 color: isFavorite ? Theme.accentAmber
-                                                  : Theme.textPrimary
+                                                  : Theme.onVideo
                             }
 
                             MouseArea {
@@ -565,34 +597,12 @@ Item {
                 destination: "series"
             }
 
-            Column {
-                width: parent.width
-                topPadding: 48
-                spacing: 12
+            SkeletonGrid {
+                x: 16
+                width: parent.width - 32
+                height: 430
+                columns: Math.max(2, Math.round(6 / Theme.gridScale))
                 visible: Library.homeLoading
-
-                Icon {
-                    id: loadingIcon
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    name: "reload"
-                    size: 28
-                    color: Theme.textSecondary
-
-                    RotationAnimation on rotation {
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                        running: Library.homeLoading
-                    }
-                }
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Caricamento contenuti in corso...")
-                    color: Theme.textSecondary
-                    font.pixelSize: 14
-                }
             }
 
             Column {

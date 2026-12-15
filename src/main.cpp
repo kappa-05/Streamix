@@ -12,6 +12,7 @@
 #include "updatecontroller.h"
 
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -32,6 +33,8 @@ int main(int argc, char *argv[])
     QGuiApplication::setOrganizationName(QStringLiteral("Streamix"));
     QGuiApplication::setApplicationName(QStringLiteral("Streamix"));
     QGuiApplication::setApplicationVersion(QStringLiteral(STREAMIX_VERSION));
+    QGuiApplication::setWindowIcon(
+        QIcon(QStringLiteral(":/Streamix/assets/logo.png")));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -85,6 +88,7 @@ int main(int argc, char *argv[])
     // Dichiarato prima del motore QML: alla chiusura il motore (e il
     // renderer video) muore per primo, poi l'handle libmpv.
     PlayerController player(&history);
+    player.setLiveFormatAccount(session.currentAccount());
     const auto openItem = [&catalog, &detail, &epg, &library, &player](
                               const QString &type, const CatalogItem &item) {
         const auto account = catalog.account();
@@ -107,6 +111,35 @@ int main(int argc, char *argv[])
                      [&catalog, openItem](const QString &type, int displayedIndex) {
                          if (const auto item = catalog.itemAt(type, displayedIndex))
                              openItem(type, *item);
+                     });
+    const auto quickPlayItem = [&catalog, &detail, &epg, &player](
+                                   const QString &type, const CatalogItem &item) {
+        const auto account = catalog.account();
+        if (!account)
+            return;
+        if (type == QStringLiteral("live")) {
+            epg.setPlayingItem(item);
+            player.openLive(*account, item, epg.currentSubtitleFor(item),
+                            catalog.liveItems());
+        } else {
+            detail.quickPlay(*account, item, type);
+        }
+    };
+    QObject::connect(&catalog, &CatalogController::quickPlayRequested, &player,
+                     [&catalog, quickPlayItem](const QString &type, int displayedIndex) {
+                         if (const auto item = catalog.itemAt(type, displayedIndex))
+                             quickPlayItem(type, *item);
+                     });
+    QObject::connect(&library, &LibraryController::quickPlayItemRequested, &player,
+                     quickPlayItem);
+    QObject::connect(&search, &SearchController::quickPlayItemRequested, &player,
+                     quickPlayItem);
+    QObject::connect(&search, &SearchController::detailsItemRequested, &player,
+                     [&epg, openItem](const QString &type, const CatalogItem &item) {
+                         if (type == QStringLiteral("live"))
+                             epg.openModal(item, false);
+                         else
+                             openItem(type, item);
                      });
     QObject::connect(&catalog, &CatalogController::favoriteToggleRequested, &library,
                      [&catalog, &library](const QString &type, int displayedIndex) {
@@ -167,6 +200,8 @@ int main(int argc, char *argv[])
     QObject::connect(&session, &SessionController::accountChanged, &player,
                      [&session, &detail, &epg, &library, &player]() {
                          player.close();
+                         player.setLiveFormatAccount(session.currentAccount());
+                         detail.cancelQuickPlay();
                          detail.close();
                          epg.setPlayingItem(std::nullopt);
                          library.setAccount(session.currentAccount());
@@ -196,6 +231,7 @@ int main(int argc, char *argv[])
 
     if (engine.rootObjects().isEmpty())
         return -1;
+
 
     return app.exec();
 }

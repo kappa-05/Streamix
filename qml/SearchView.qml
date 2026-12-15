@@ -9,9 +9,10 @@ Item {
     property string query: ""
     signal queryEdited(string query)
 
-    readonly property int columns: width >= 1400 ? 6
-                                   : width >= 1000 ? 5
-                                   : width >= 650 ? 4 : 2
+    readonly property int columns: {
+        var base = width >= 1400 ? 6 : width >= 1000 ? 5 : width >= 650 ? 4 : 2;
+        return Math.max(2, Math.round(base / Theme.gridScale));
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -232,33 +233,12 @@ Item {
                 }
             }
 
-            ColumnLayout {
-                anchors.centerIn: parent
-                spacing: 12
+            SkeletonGrid {
+                anchors.fill: parent
+                anchors.topMargin: 90
+                columns: root.columns
                 visible: Search.hasQuery && Search.resultCount === 0
                          && Search.loading
-
-                Icon {
-                    Layout.alignment: Qt.AlignHCenter
-                    name: "reload"
-                    size: 28
-                    color: Theme.textSecondary
-
-                    RotationAnimation on rotation {
-                        from: 0
-                        to: 360
-                        duration: 900
-                        loops: Animation.Infinite
-                        running: Search.loading
-                    }
-                }
-
-                Text {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: qsTr("Caricamento contenuti in corso...")
-                    color: Theme.textSecondary
-                    font.pixelSize: 14
-                }
             }
 
             ColumnLayout {
@@ -350,6 +330,15 @@ Item {
                     cacheBuffer: 800
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+                    WheelHandler {
+                        acceptedModifiers: Qt.ControlModifier
+                        onWheel: function(event) {
+                            if (event.angleDelta.y > 0) Theme.zoomIn();
+                            else if (event.angleDelta.y < 0) Theme.zoomOut();
+                            event.accepted = true;
+                        }
+                    }
+
                     cellWidth: Math.floor(width / root.columns)
                     cellHeight: Math.floor((cellWidth - 10) * 1.25) + 90
 
@@ -362,6 +351,13 @@ Item {
                         required property string year
                         required property string typeBadge
                         required property bool isFavorite
+                        required property string genre
+                        required property string plot
+                        property bool previewShown: false
+                        z: previewShown ? 5 : 0
+                        scale: previewShown ? 1.03 : 1
+                        transformOrigin: Item.Center
+                        Behavior on scale { NumberAnimation { duration: 160 } }
 
                         width: grid.cellWidth
                         height: grid.cellHeight
@@ -429,7 +425,7 @@ Item {
                                         id: typeBadgeLabel
                                         anchors.centerIn: parent
                                         text: typeBadge
-                                        color: Theme.textPrimary
+                                        color: Theme.onVideo
                                         font.pixelSize: 9
                                         font.weight: Font.ExtraBold
                                     }
@@ -537,9 +533,42 @@ Item {
                             z: -1
                             onClicked: Search.openResult(index)
                         }
+
+                        Timer {
+                            interval: 400
+                            running: cardHover.containsMouse && !previewShown
+                            onTriggered: previewShown = true
+                        }
+                        Timer {
+                            interval: 150
+                            running: previewShown && !cardHover.containsMouse
+                                     && !hoverPreview.hovered
+                            onTriggered: previewShown = false
+                        }
+                        HoverPreview {
+                            id: hoverPreview
+                            anchors.fill: parent
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.bottomMargin: 20
+                            shown: previewShown
+                            meta: [year, genre, ratingText !== "" ? "★ " + ratingText : ""]
+                                  .filter(function(v) { return v !== ""; }).join("  ·  ")
+                            plotText: plot
+                            favorite: isFavorite
+                            onPlayClicked: Search.playResult(index)
+                            onFavoriteClicked: Search.toggleFavorite(index)
+                            onDetailsClicked: Search.detailsResult(index)
+                        }
                     }
                 }
             }
         }
+    }
+    ZoomControls {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 18
+        z: 6
     }
 }

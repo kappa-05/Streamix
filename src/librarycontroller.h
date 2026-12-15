@@ -21,6 +21,8 @@ struct LibraryCard {
     QString ratingText;
     QString badgeText;
     QString year;
+    QString genre;
+    QString plot;
     int percent = 0;
     int progressPercent = 0;
     bool isFavorite = false;
@@ -44,7 +46,9 @@ public:
         YearRole,
         PercentRole,
         ProgressPercentRole,
-        IsFavoriteRole
+        IsFavoriteRole,
+        GenreRole,
+        PlotRole
     };
     explicit LibraryModel(QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -127,6 +131,7 @@ public:
 
     Q_INVOKABLE void setFavoriteSearch(const QString &query);
     Q_INVOKABLE void openCard(const QString &section, int index);
+    Q_INVOKABLE void playCard(const QString &section, int index);
     Q_INVOKABLE void heroPrimary();
     Q_INVOKABLE void heroMoreInfo();
     Q_INVOKABLE void toggleCardFavorite(const QString &section, int index);
@@ -146,6 +151,7 @@ public:
 signals:
     void stateChanged();
     void openItemRequested(const QString &type, const CatalogItem &item);
+    void quickPlayItemRequested(const QString &type, const CatalogItem &item);
     void playContextRequested(const PlaybackContext &context);
     void noticeRequested(const QString &message);
 

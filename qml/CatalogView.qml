@@ -12,6 +12,7 @@ Item {
     signal itemClicked(string type, int index)
     signal epgClicked(int index)
     signal favoriteClicked(string type, int index)
+    signal quickPlayClicked(string type, int index)
 
     readonly property var itemModel: catalogType === "live" ? Catalog.liveModel
                                      : catalogType === "vod" ? Catalog.vodModel
@@ -34,9 +35,9 @@ Item {
 
     readonly property int columns: {
         var w = root.width + 250;
-        if (isLive)
-            return w >= 1600 ? 4 : (w >= 1200 ? 3 : 2);
-        return w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3));
+        var base = isLive ? (w >= 1600 ? 4 : (w >= 1200 ? 3 : 2))
+                          : (w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3)));
+        return Math.max(2, Math.round(base / Theme.gridScale));
     }
 
     property string categoryFilter: ""
@@ -139,7 +140,7 @@ Item {
                     Layout.bottomMargin: 2
                     radius: Theme.radiusMd
                     color: root.selectedCategory === "all" ? Theme.primaryMuted
-                           : (allHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                           : (allHover.containsMouse ? Theme.hoverOverlay : "transparent")
 
                     RowLayout {
                         anchors.fill: parent
@@ -214,7 +215,7 @@ Item {
                         visible: matchesFilter
                         radius: Theme.radiusMd
                         color: selected ? Theme.primaryMuted
-                               : (catHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06)
+                               : (catHover.containsMouse ? Theme.hoverOverlay
                                                          : "transparent")
 
                         RowLayout {
@@ -325,33 +326,12 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 12
+                    SkeletonGrid {
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        columns: root.columns
+                        live: root.isLive
                         visible: Catalog.loading && root.displayedCount === 0
-
-                        Icon {
-                            id: loadingIcon
-                            Layout.alignment: Qt.AlignHCenter
-                            name: "reload"
-                            size: 28
-                            color: Theme.textSecondary
-
-                            RotationAnimation on rotation {
-                                from: 0
-                                to: 360
-                                duration: 900
-                                loops: Animation.Infinite
-                                running: Catalog.loading
-                            }
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: qsTr("Caricamento contenuti in corso...")
-                            color: Theme.textSecondary
-                            font.pixelSize: 14
-                        }
                     }
 
                     ColumnLayout {
@@ -427,6 +407,17 @@ Item {
                         cacheBuffer: 800
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+                        WheelHandler {
+                            acceptedModifiers: Qt.ControlModifier
+                            onWheel: function(event) {
+                                if (event.angleDelta.y > 0)
+                                    Theme.zoomIn();
+                                else if (event.angleDelta.y < 0)
+                                    Theme.zoomOut();
+                                event.accepted = true;
+                            }
+                        }
+
                         cellWidth: Math.floor(width / root.columns)
                         cellHeight: root.isLive ? 100
                                                 : Math.floor((cellWidth - 12) * 1.5) + 92
@@ -442,6 +433,12 @@ Item {
                             required property string epgStart
                             required property int epgProgress
                             required property bool isFavorite
+                            required property string year
+                            required property string genre
+                            required property string plot
+
+                            property bool previewShown: false
+                            z: previewShown ? 5 : 0
 
                             width: grid.cellWidth
                             height: grid.cellHeight
@@ -570,12 +567,12 @@ Item {
                                                     Layout.preferredWidth: 5
                                                     Layout.preferredHeight: 5
                                                     radius: 3
-                                                    color: Theme.textPrimary
+                                                    color: Theme.onVideo
                                                 }
 
                                                 Text {
                                                     text: qsTr("LIVE")
-                                                    color: Theme.textPrimary
+                                                    color: Theme.onVideo
                                                     font.pixelSize: 10
                                                     font.weight: Font.ExtraBold
                                                     font.letterSpacing: 0.5
@@ -669,6 +666,9 @@ Item {
                                                                         : Theme.borderCard
                                 clip: true
                                 visible: !root.isLive
+                                scale: previewShown ? 1.03 : 1
+                                transformOrigin: Item.Center
+                                Behavior on scale { NumberAnimation { duration: 160 } }
 
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -798,6 +798,32 @@ Item {
                                     onClicked: root.itemClicked(root.catalogType, index)
                                 }
 
+                                Timer {
+                                    interval: 400
+                                    running: posterHover.containsMouse && !previewShown
+                                    onTriggered: previewShown = true
+                                }
+
+                                Timer {
+                                    interval: 150
+                                    running: previewShown && !posterHover.containsMouse
+                                             && !hoverPreview.hovered
+                                    onTriggered: previewShown = false
+                                }
+
+                                HoverPreview {
+                                    id: hoverPreview
+                                    anchors.fill: parent
+                                    shown: previewShown
+                                    meta: [year, genre, ratingText !== "" ? "★ " + ratingText : ""]
+                                          .filter(function(v) { return v !== ""; }).join("  ·  ")
+                                    plotText: plot
+                                    favorite: isFavorite
+                                    onPlayClicked: root.quickPlayClicked(root.catalogType, index)
+                                    onFavoriteClicked: root.favoriteClicked(root.catalogType, index)
+                                    onDetailsClicked: root.itemClicked(root.catalogType, index)
+                                }
+
                                 Rectangle {
                                     anchors.top: parent.top
                                     anchors.right: parent.right
@@ -829,5 +855,11 @@ Item {
                 }
             }
         }
+    }
+    ZoomControls {
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 18
+        z: 6
     }
 }

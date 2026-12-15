@@ -54,6 +54,319 @@ Item {
                     font.pixelSize: 13
                 }
 
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: appearanceSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: appearanceSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 14
+                            spacing: 9
+
+                            Icon {
+                                name: "options-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Aspetto")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("Tema")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 8
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { id: "dark", label: qsTr("Scuro") },
+                                    { id: "light", label: qsTr("Chiaro") },
+                                    { id: "system", label: qsTr("Sistema") }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool selected:
+                                        Theme.themeMode === modelData.id
+                                    Layout.preferredWidth: themeLabel.implicitWidth + 28
+                                    Layout.preferredHeight: 36
+                                    radius: Theme.radiusMd
+                                    color: selected ? Theme.primary : Theme.glassButton
+                                    border.width: 1
+                                    border.color: selected ? Theme.primary : Theme.border
+
+                                    Text {
+                                        id: themeLabel
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: selected ? Theme.textOnPrimary
+                                                        : Theme.textPrimary
+                                        font.pixelSize: 12
+                                        font.weight: Font.Bold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.themeMode = modelData.id
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 18
+                            text: qsTr("Colore accento")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 8
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { id: "white", label: qsTr("Bianco") },
+                                    { id: "blue", label: qsTr("Blu") },
+                                    { id: "green", label: qsTr("Verde") },
+                                    { id: "violet", label: qsTr("Viola") },
+                                    { id: "orange", label: qsTr("Arancio") },
+                                    { id: "red", label: qsTr("Rosso") }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool selected:
+                                        Theme.accent === modelData.id
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    radius: Theme.radiusMd
+                                    color: Theme.accentColors[modelData.id]
+                                    border.width: selected ? 2 : 1
+                                    border.color: selected ? Theme.textPrimary
+                                                           : Theme.border
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: "checkmark"
+                                        size: 16
+                                        color: modelData.id === "white"
+                                               ? Theme.textOnPrimary : "#ffffff"
+                                        visible: selected
+                                    }
+                                    MouseArea {
+                                        id: accentHover
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Theme.accent = modelData.id
+                                        ToolTip.visible: containsMouse
+                                        ToolTip.text: modelData.label
+                                        ToolTip.delay: 500
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 18
+                            spacing: 10
+
+                            Text {
+                                text: qsTr("Dimensione card")
+                                color: Theme.textSecondary
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                            }
+                            Item { Layout.fillWidth: true }
+                            Text {
+                                text: Theme.gridScale <= 0.85 ? qsTr("Compatta")
+                                      : Theme.gridScale < 1.15 ? qsTr("Normale")
+                                      : Theme.gridScale < 1.35 ? qsTr("Grande")
+                                      : qsTr("Molto grande")
+                                color: Theme.textPrimary
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
+                            Text {
+                                text: Math.round(Theme.gridScale * 100) + "%"
+                                color: Theme.textMuted
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        Slider {
+                            id: zoomSlider
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            from: 0.8
+                            to: 1.4
+                            stepSize: 0.1
+                            snapMode: Slider.SnapAlways
+                            value: Theme.gridScale
+                            onMoved: Theme.setGridScale(value)
+
+                            background: Rectangle {
+                                x: zoomSlider.leftPadding
+                                y: zoomSlider.topPadding + zoomSlider.availableHeight / 2 - height / 2
+                                width: zoomSlider.availableWidth
+                                height: 4
+                                radius: 2
+                                color: Theme.surfaceElevated
+
+                                Rectangle {
+                                    width: zoomSlider.visualPosition * parent.width
+                                    height: parent.height
+                                    radius: 2
+                                    color: Theme.primary
+                                }
+                            }
+
+                            handle: Rectangle {
+                                x: zoomSlider.leftPadding
+                                   + zoomSlider.visualPosition
+                                     * (zoomSlider.availableWidth - width)
+                                y: zoomSlider.topPadding + zoomSlider.availableHeight / 2
+                                   - height / 2
+                                width: 18
+                                height: 18
+                                radius: Theme.radiusSm
+                                color: Theme.primary
+                                border.width: 1
+                                border.color: Theme.borderHighlight
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 4
+                            text: qsTr("Vale per Canali Live, Film, Serie, Preferiti, Cerca e Home. Nelle griglie puoi usare anche Ctrl+rotella.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                            Layout.fillWidth: true
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: playbackSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: playbackSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 14
+                            spacing: 9
+
+                            Icon {
+                                name: "play-circle-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Riproduzione")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("Formato stream live")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 8
+                            spacing: 6
+                            visible: Session.connected
+                                     && Session.accountType !== "m3u"
+
+                            Repeater {
+                                model: [
+                                    { id: "auto", label: qsTr("Automatico") },
+                                    { id: "ts", label: qsTr("MPEG-TS (.ts)") },
+                                    { id: "hls", label: qsTr("HLS (.m3u8)") }
+                                ]
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool selected:
+                                        Player.liveStreamFormat === modelData.id
+                                    Layout.preferredWidth: formatLabel.implicitWidth + 28
+                                    Layout.preferredHeight: 36
+                                    radius: Theme.radiusMd
+                                    color: selected ? Theme.primary : Theme.glassButton
+                                    border.width: 1
+                                    border.color: selected ? Theme.primary : Theme.border
+
+                                    Text {
+                                        id: formatLabel
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: selected ? Theme.textOnPrimary
+                                                        : Theme.textPrimary
+                                        font.pixelSize: 12
+                                        font.weight: Font.Bold
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: Player.setLiveStreamFormat(modelData.id)
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            text: !Session.connected
+                                  ? qsTr("Collega un account Xtream per scegliere il formato dei canali live.")
+                                  : Session.accountType === "m3u"
+                                    ? qsTr("Con le playlist M3U il formato è quello indicato nella playlist: questa impostazione non si applica.")
+                                    : qsTr("Automatico (consigliato) parte in MPEG-TS e, se il canale non parte, riprova una volta in HLS. La scelta è salvata per questo account e vale dal prossimo canale; film e serie non cambiano.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 16

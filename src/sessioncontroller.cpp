@@ -70,9 +70,9 @@ QString SessionController::accountMeta() const
     const QString active = m_current->activeCons.toString().trimmed();
     const QString max = m_current->maxCons.toString().trimmed();
     if (!active.isEmpty() && !max.isEmpty())
-        parts.append(QStringLiteral("Connessioni %1/%2").arg(active, max));
+        parts.append(QStringLiteral("Connessioni attive: %1 di %2").arg(active, max));
     else if (!max.isEmpty())
-        parts.append(QStringLiteral("Connessioni max %1").arg(max));
+        parts.append(QStringLiteral("Connessioni massime: %1").arg(max));
     const QVariant trial = m_current->isTrial;
     if (trial.toBool() || trial.toString() == QStringLiteral("1"))
         parts.append(QStringLiteral("Account di prova"));

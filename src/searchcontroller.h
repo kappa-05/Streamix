@@ -33,7 +33,9 @@ public:
         SubtitleRole,
         YearRole,
         TypeBadgeRole,
-        IsFavoriteRole
+        IsFavoriteRole,
+        GenreRole,
+        PlotRole
     };
     explicit SearchModel(QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -79,6 +81,8 @@ public:
     Q_INVOKABLE void setQuery(const QString &query);
     Q_INVOKABLE void setFilter(const QString &filter);
     Q_INVOKABLE void openResult(int index);
+    Q_INVOKABLE void playResult(int index);
+    Q_INVOKABLE void detailsResult(int index);
     Q_INVOKABLE void toggleFavorite(int index);
 
     static QString normalize(const QString &value);
@@ -87,6 +91,8 @@ public:
 signals:
     void stateChanged();
     void openItemRequested(const QString &type, const CatalogItem &item);
+    void quickPlayItemRequested(const QString &type, const CatalogItem &item);
+    void detailsItemRequested(const QString &type, const CatalogItem &item);
     void favoriteToggleRequested(const QString &type, const CatalogItem &item);
 
 private:

@@ -51,6 +51,7 @@ class PlayerController : public QObject {
     Q_PROPERTY(QString videoFit READ videoFit NOTIFY stateChanged)
     Q_PROPERTY(bool canZap READ canZap NOTIFY stateChanged)
     Q_PROPERTY(bool miniPlayer READ miniPlayer NOTIFY stateChanged)
+    Q_PROPERTY(QString liveStreamFormat READ liveStreamFormat NOTIFY stateChanged)
     // Diagnostica (Blocco 8b): righe {label, value} con valori reali
     // libmpv, aggiornate con refreshDiagnostics(). Mai URL/credenziali.
     Q_PROPERTY(QVariantList diagnosticsRows READ diagnosticsRows NOTIFY diagnosticsChanged)
@@ -93,6 +94,8 @@ public:
     QString videoFit() const { return m_videoFit; }
     bool canZap() const { return isLive() && m_zapList.size() >= 2; }
     bool miniPlayer() const { return m_miniPlayer; }
+    QString liveStreamFormat() const { return m_liveStreamFormat; }
+    void setLiveFormatAccount(const std::optional<Account> &account);
     QVariantList diagnosticsRows() const { return m_diagnosticsRows; }
     QStringList diagnosticsErrors() const { return m_diagnosticsErrors; }
 
@@ -109,6 +112,13 @@ public:
     // i dati. Statici per i test: i risultati non vanno mai mostrati
     // o loggati.
     static QString buildLiveUrl(const Account &account, const CatalogItem &item);
+    static QString buildLiveUrl(const Account &account, const CatalogItem &item,
+                                const QString &format, bool useFallback);
+    static QString normalizeLiveStreamFormat(const QString &format);
+    static bool shouldUseLiveFallback(const QString &format,
+                                      const QString &accountType,
+                                      const QString &streamUrl, bool started,
+                                      bool fallbackUsed);
     static QString buildPlaybackUrl(const PlaybackContext &context);
     static QString buildMovieUrl(const Account &account, const CatalogItem &item);
     static QString buildEpisodeUrl(const Account &account, const EpisodeInfo &episode);
@@ -159,6 +169,7 @@ public:
     Q_INVOKABLE void zapNext();
     Q_INVOKABLE void setMiniPlayer(bool mini);
     Q_INVOKABLE void toggleMiniPlayer();
+    Q_INVOKABLE void setLiveStreamFormat(const QString &format);
     Q_INVOKABLE void refreshDiagnostics();
     Q_INVOKABLE bool copyDiagnosticsReport();
     Q_INVOKABLE void retry();
@@ -195,6 +206,8 @@ private:
     void applyVolumeToMpv();
     void zap(int direction);
     bool scheduleAutoRetry();
+    bool scheduleLiveFallback();
+    QString liveFormatSettingsKey() const;
     void handleTerminalError(const QString &message);
     void checkWatchdog(double position, bool havePosition);
     void setBuffering(bool buffering);
@@ -248,6 +261,13 @@ private:
     quint64 m_retryGeneration = 0;
     bool m_autoRetryUsed = false;
     bool m_pendingAutoRetry = false;
+    QString m_liveStreamFormat = QStringLiteral("auto");
+    QString m_liveFormatAccountId;
+    QString m_liveFormatUsed;
+    bool m_liveFallbackUsed = false;
+    bool m_pendingLiveFallback = false;
+    QTimer m_startupTimer;
+    quint64 m_startupGeneration = 0;
     WatchdogState m_watchdog;
     int m_autoRetries = 0;
     int m_bufferingEvents = 0;

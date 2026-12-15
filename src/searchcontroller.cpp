@@ -71,6 +71,10 @@ QVariant SearchModel::data(const QModelIndex &index, int role) const
                                                       : QStringLiteral("SERIE");
     case IsFavoriteRole:
         return index.row() < m_favorites.size() && m_favorites.at(index.row());
+    case GenreRole:
+        return result.item.genre;
+    case PlotRole:
+        return result.item.plot;
     default:
         return {};
     }
@@ -86,7 +90,9 @@ QHash<int, QByteArray> SearchModel::roleNames() const
             {SubtitleRole, "subtitle"},
             {YearRole, "year"},
             {TypeBadgeRole, "typeBadge"},
-            {IsFavoriteRole, "isFavorite"}};
+            {IsFavoriteRole, "isFavorite"},
+            {GenreRole, "genre"},
+            {PlotRole, "plot"}};
 }
 
 void SearchModel::setResults(QVector<SearchResult> results,
@@ -204,6 +210,22 @@ void SearchController::openResult(int index)
         return;
     const SearchResult &result = m_model.results().at(index);
     emit openItemRequested(result.type, result.item);
+}
+
+void SearchController::playResult(int index)
+{
+    if (index < 0 || index >= m_model.results().size())
+        return;
+    const SearchResult &result = m_model.results().at(index);
+    emit quickPlayItemRequested(result.type, result.item);
+}
+
+void SearchController::detailsResult(int index)
+{
+    if (index < 0 || index >= m_model.results().size())
+        return;
+    const SearchResult &result = m_model.results().at(index);
+    emit detailsItemRequested(result.type, result.item);
 }
 
 void SearchController::toggleFavorite(int index)

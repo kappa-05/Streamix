@@ -4,6 +4,7 @@
 #include "xtreamclient.h"
 
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QSettings>
@@ -18,6 +19,7 @@ namespace {
 constexpr int kPollIntervalMs = 500;
 constexpr int kAutoRetryDelayMs = 2000;
 constexpr qint64 kStallThresholdMs = 15000;
+constexpr int kStartupTimeoutMs = 20000;
 
 QString formatBitrate(double bitsPerSecond)
 {
@@ -72,9 +74,31 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
         if (!m_open || m_retryGeneration != m_loadGeneration)
             return;
         m_pendingAutoRetry = false;
+        if (m_pendingLiveFallback) {
+            m_pendingLiveFallback = false;
+            CatalogItem item;
+            item.id = m_context.contentId;
+            item.name = m_context.title;
+            item.streamUrl = m_context.streamUrl;
+            m_currentUrl = buildLiveUrl(m_context.account, item,
+                                        m_liveStreamFormat, true);
+            m_liveFormatUsed = QStringLiteral("m3u8");
+        }
         if (!isLive() && m_position > 0)
             m_pendingSeek = m_position;
         startPlayback();
+        emit stateChanged();
+    });
+    m_startupTimer.setSingleShot(true);
+    m_startupTimer.setInterval(kStartupTimeoutMs);
+    connect(&m_startupTimer, &QTimer::timeout, this, [this]() {
+        if (!m_open || m_startupGeneration != m_loadGeneration || m_started
+            || !m_errorMessage.isEmpty())
+            return;
+        setBuffering(false);
+        handleTerminalError(QStringLiteral(
+            "Timeout di avvio dello stream.\n"
+            "Verifica la connessione e riprova."));
         emit stateChanged();
     });
 }
@@ -83,6 +107,7 @@ PlayerController::~PlayerController()
 {
     m_pollTimer.stop();
     m_retryTimer.stop();
+    m_startupTimer.stop();
     if (m_mpv) {
         m_api.setWakeupCallback(m_mpv, nullptr, nullptr);
         m_api.terminateDestroy(m_mpv);
@@ -90,7 +115,33 @@ PlayerController::~PlayerController()
     }
 }
 
-QString PlayerController::buildLiveUrl(const Account &account, const CatalogItem &item)
+QString PlayerController::normalizeLiveStreamFormat(const QString &format)
+{
+    const QString clean = format.trimmed().toLower();
+    if (clean == QStringLiteral("ts") || clean == QStringLiteral("hls"))
+        return clean;
+    return QStringLiteral("auto");
+}
+
+bool PlayerController::shouldUseLiveFallback(const QString &format,
+                                             const QString &accountType,
+                                             const QString &streamUrl,
+                                             bool started, bool fallbackUsed)
+{
+    return normalizeLiveStreamFormat(format) == QStringLiteral("auto")
+        && accountType != QStringLiteral("m3u")
+        && streamUrl.trimmed().isEmpty() && !started && !fallbackUsed;
+}
+
+QString PlayerController::buildLiveUrl(const Account &account,
+                                       const CatalogItem &item)
+{
+    return buildLiveUrl(account, item, QStringLiteral("auto"), false);
+}
+
+QString PlayerController::buildLiveUrl(const Account &account,
+                                       const CatalogItem &item,
+                                       const QString &format, bool useFallback)
 {
     if (!item.streamUrl.trimmed().isEmpty())
         return item.streamUrl.trimmed();
@@ -98,9 +149,49 @@ QString PlayerController::buildLiveUrl(const Account &account, const CatalogItem
         return {};
     if (account.host.isEmpty() || account.username.isEmpty() || item.id.isEmpty())
         return {};
+    const bool hls = useFallback
+        || normalizeLiveStreamFormat(format) == QStringLiteral("hls");
     return account.host + QStringLiteral("/live/") + account.username
         + QLatin1Char('/') + account.password + QLatin1Char('/') + item.id
-        + QStringLiteral(".ts");
+        + (hls ? QStringLiteral(".m3u8") : QStringLiteral(".ts"));
+}
+
+QString PlayerController::liveFormatSettingsKey() const
+{
+    if (m_liveFormatAccountId.isEmpty())
+        return {};
+    const QString hash = QString::fromLatin1(
+        QCryptographicHash::hash(m_liveFormatAccountId.toUtf8(),
+                                 QCryptographicHash::Sha256).toHex());
+    return QStringLiteral("player/liveFormat/") + hash;
+}
+
+void PlayerController::setLiveFormatAccount(
+    const std::optional<Account> &account)
+{
+    m_liveFormatAccountId = account
+        ? (account->id.isEmpty()
+               ? account->host + QLatin1Char('|') + account->username
+               : account->id)
+        : QString();
+    const QString key = liveFormatSettingsKey();
+    m_liveStreamFormat = key.isEmpty()
+        ? QStringLiteral("auto")
+        : normalizeLiveStreamFormat(
+              QSettings().value(key, QStringLiteral("auto")).toString());
+    emit stateChanged();
+}
+
+void PlayerController::setLiveStreamFormat(const QString &format)
+{
+    const QString clean = normalizeLiveStreamFormat(format);
+    if (m_liveStreamFormat == clean)
+        return;
+    m_liveStreamFormat = clean;
+    const QString key = liveFormatSettingsKey();
+    if (!key.isEmpty())
+        QSettings().setValue(key, clean);
+    emit stateChanged();
 }
 
 QString PlayerController::buildMovieUrl(const Account &account, const CatalogItem &item)
@@ -293,6 +384,8 @@ void PlayerController::resetPlaybackState()
     m_pollTicks = 0;
     m_autoRetryUsed = false;
     m_pendingAutoRetry = false;
+    m_liveFallbackUsed = false;
+    m_pendingLiveFallback = false;
     m_watchdog = WatchdogState{};
     m_autoRetries = 0;
     m_bufferingEvents = 0;
@@ -317,13 +410,24 @@ void PlayerController::openContext(const PlaybackContext &context,
         m_currentCategoryId.clear();
     }
     m_context = context;
-    m_currentUrl = isLive() ? buildLiveUrl(context.account,
-                                           CatalogItem{.id = context.contentId,
-                                                       .name = context.title,
-                                                       .streamUrl = context.streamUrl})
-                            : buildPlaybackUrl(context);
     m_open = true;
     resetPlaybackState();
+    if (isLive()) {
+        CatalogItem item;
+        item.id = context.contentId;
+        item.name = context.title;
+        item.streamUrl = context.streamUrl;
+        m_currentUrl = buildLiveUrl(context.account, item,
+                                    m_liveStreamFormat, false);
+        m_liveFormatUsed = context.account.accountType == QStringLiteral("m3u")
+                || !context.streamUrl.trimmed().isEmpty()
+            ? QString()
+            : (m_liveStreamFormat == QStringLiteral("hls")
+                   ? QStringLiteral("m3u8") : QStringLiteral("ts"));
+    } else {
+        m_currentUrl = buildPlaybackUrl(context);
+        m_liveFormatUsed.clear();
+    }
 
     if (!isLive()) {
         if (explicitSeek && *explicitSeek > 0)
@@ -471,6 +575,8 @@ void PlayerController::setRenderContextFailed()
 void PlayerController::loadNow()
 {
     setBuffering(true);
+    m_startupGeneration = m_loadGeneration;
+    m_startupTimer.start();
     m_loadTimer.start();
     m_startupMs = -1;
     int pauseFlag = 0;
@@ -521,6 +627,7 @@ void PlayerController::processEvents()
         case MPV_EVENT_FILE_LOADED: {
             if (!m_open)
                 break;
+            m_startupTimer.stop();
             m_started = true;
             if (m_startupMs < 0 && m_loadTimer.isValid())
                 m_startupMs = m_loadTimer.elapsed();
@@ -543,6 +650,7 @@ void PlayerController::processEvents()
         }
         case MPV_EVENT_PLAYBACK_RESTART:
             if (m_open) {
+                m_startupTimer.stop();
                 m_started = true;
                 if (!m_paused)
                     setBuffering(false);
@@ -1117,6 +1225,18 @@ void PlayerController::retry()
     m_retryTimer.stop();
     m_pendingAutoRetry = false;
     m_autoRetryUsed = false;
+    m_liveFallbackUsed = false;
+    m_pendingLiveFallback = false;
+    if (isLive() && m_context.account.accountType != QStringLiteral("m3u")
+        && m_context.streamUrl.trimmed().isEmpty()) {
+        CatalogItem item;
+        item.id = m_context.contentId;
+        item.name = m_context.title;
+        m_currentUrl = buildLiveUrl(m_context.account, item,
+                                    m_liveStreamFormat, false);
+        m_liveFormatUsed = m_liveStreamFormat == QStringLiteral("hls")
+            ? QStringLiteral("m3u8") : QStringLiteral("ts");
+    }
     if (!isLive() && m_position > 0)
         m_pendingSeek = m_position;
     m_resumePromptTime.reset();
@@ -1130,6 +1250,7 @@ void PlayerController::close()
         saveProgress();
     m_pollTimer.stop();
     m_retryTimer.stop();
+    m_startupTimer.stop();
     ++m_loadGeneration;
     m_open = false;
     m_miniPlayer = false;
@@ -1150,6 +1271,7 @@ void PlayerController::close()
 void PlayerController::setError(const QString &message)
 {
     m_errorMessage = message;
+    m_startupTimer.stop();
     m_pollTimer.stop();
     m_miniPlayer = false;
     // Registro diagnostica: solo messaggi già sanificati, mai URL.
@@ -1179,6 +1301,27 @@ bool PlayerController::scheduleAutoRetry()
     return true;
 }
 
+bool PlayerController::scheduleLiveFallback()
+{
+    if (!isLive() || m_currentUrl.isEmpty() || !m_open
+        || !shouldUseLiveFallback(m_liveStreamFormat,
+                                  m_context.account.accountType,
+                                  m_context.streamUrl, m_started,
+                                  m_liveFallbackUsed))
+        return false;
+    m_liveFallbackUsed = true;
+    m_pendingLiveFallback = true;
+    m_autoRetryUsed = true;
+    m_pendingAutoRetry = true;
+    ++m_autoRetries;
+    m_retryGeneration = m_loadGeneration;
+    m_startupTimer.stop();
+    setBuffering(true);
+    m_retryTimer.start();
+    m_pollTimer.start();
+    return true;
+}
+
 void PlayerController::handleTerminalError(const QString &message)
 {
     QString clean = message;
@@ -1191,6 +1334,8 @@ void PlayerController::handleTerminalError(const QString &message)
         while (m_diagnosticsErrors.size() > 10)
             m_diagnosticsErrors.removeFirst();
     }
+    if (scheduleLiveFallback())
+        return;
     if (scheduleAutoRetry())
         return;
     setError(message);
@@ -1354,6 +1499,23 @@ void PlayerController::refreshDiagnostics()
                ? QStringLiteral("Serie TV")
                : QStringLiteral("Film"));
     addRow(QStringLiteral("Titolo"), m_context.title);
+    if (isLive()) {
+        QString formatText;
+        if (m_liveFormatUsed == QStringLiteral("m3u8"))
+            formatText = QStringLiteral("HLS (.m3u8)");
+        else if (m_liveFormatUsed == QStringLiteral("ts"))
+            formatText = QStringLiteral("MPEG-TS (.ts)");
+        else
+            formatText = QStringLiteral("Da playlist M3U");
+        if (m_liveFormatUsed == QStringLiteral("m3u8")
+            && m_liveStreamFormat == QStringLiteral("auto"))
+            formatText += QStringLiteral(" · fallback Automatico");
+        else if (!m_liveFormatUsed.isEmpty())
+            formatText += m_liveStreamFormat == QStringLiteral("auto")
+                ? QStringLiteral(" · Automatico")
+                : QStringLiteral(" · impostazione manuale");
+        addRow(QStringLiteral("Formato stream"), formatText);
+    }
 
     long long width = 0;
     long long height = 0;

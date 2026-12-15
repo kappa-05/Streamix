@@ -5,8 +5,10 @@ import QtQuick.Layouts
 
 Item {
     id: root
-    visible: Epg.modalOpen
-    focus: visible
+    opacity: Epg.modalOpen ? 1 : 0
+    visible: opacity > 0
+    focus: Epg.modalOpen
+    Behavior on opacity { NumberAnimation { duration: 160 } }
 
     Keys.onPressed: function(event) {
         if (event.key === Qt.Key_Escape) {
@@ -34,7 +36,7 @@ Item {
         height: Math.min(root.height * 0.9,
                          82 + Math.max(180, Math.min(560, Epg.scheduleProgramCount * 88 + 32)))
         radius: Theme.radiusLg
-        color: "#161618"
+        color: Theme.modalCard
         border.width: 1
         border.color: Theme.borderHighlight
         clip: true
