@@ -362,15 +362,26 @@ Item {
                         width: grid.cellWidth
                         height: grid.cellHeight
 
+                        Item {
+                            anchors.fill: parent
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.bottomMargin: 20
+
+                            HoverHandler {
+                                id: cardHoverHandler
+                            }
+                        }
+
                         Rectangle {
                             anchors.fill: parent
                             anchors.leftMargin: 5
                             anchors.rightMargin: 5
                             anchors.bottomMargin: 20
                             radius: Theme.radiusMd
-                            color: cardHover.containsMouse ? Theme.cardHover : Theme.card
+                            color: cardHoverHandler.hovered ? Theme.cardHover : Theme.card
                             border.width: 1
-                            border.color: cardHover.containsMouse
+                            border.color: cardHoverHandler.hovered
                                           ? Theme.borderActive : Theme.borderCard
                         }
 
@@ -525,10 +536,8 @@ Item {
                         }
 
                         MouseArea {
-                            id: cardHover
                             anchors.fill: parent
                             anchors.bottomMargin: 20
-                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             z: -1
                             onClicked: Search.openResult(index)
@@ -536,13 +545,12 @@ Item {
 
                         Timer {
                             interval: 400
-                            running: cardHover.containsMouse && !previewShown
+                            running: cardHoverHandler.hovered && !previewShown
                             onTriggered: previewShown = true
                         }
                         Timer {
-                            interval: 150
-                            running: previewShown && !cardHover.containsMouse
-                                     && !hoverPreview.hovered
+                            interval: 300
+                            running: previewShown && !cardHoverHandler.hovered
                             onTriggered: previewShown = false
                         }
                         HoverPreview {

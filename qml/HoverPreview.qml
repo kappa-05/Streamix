@@ -11,6 +11,9 @@ Item {
     property string plotText: ""
     property bool favorite: false
     readonly property bool hovered: overlayMouse.containsMouse
+                                    || playMouse.containsMouse
+                                    || favoriteMouse.containsMouse
+                                    || detailsMouse.containsMouse
 
     signal playClicked()
     signal favoriteClicked()

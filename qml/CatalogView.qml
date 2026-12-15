@@ -660,15 +660,19 @@ Item {
                                 anchors.rightMargin: 6
                                 anchors.bottomMargin: 14
                                 radius: Theme.radiusMd
-                                color: posterHover.containsMouse ? Theme.cardHover : Theme.card
+                                color: posterHoverHandler.hovered ? Theme.cardHover : Theme.card
                                 border.width: 1
-                                border.color: posterHover.containsMouse ? Theme.borderActive
+                                border.color: posterHoverHandler.hovered ? Theme.borderActive
                                                                         : Theme.borderCard
                                 clip: true
                                 visible: !root.isLive
                                 scale: previewShown ? 1.03 : 1
                                 transformOrigin: Item.Center
                                 Behavior on scale { NumberAnimation { duration: 160 } }
+
+                                HoverHandler {
+                                    id: posterHoverHandler
+                                }
 
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -791,23 +795,20 @@ Item {
                                 }
 
                                 MouseArea {
-                                    id: posterHover
                                     anchors.fill: parent
-                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: root.itemClicked(root.catalogType, index)
                                 }
 
                                 Timer {
                                     interval: 400
-                                    running: posterHover.containsMouse && !previewShown
+                                    running: posterHoverHandler.hovered && !previewShown
                                     onTriggered: previewShown = true
                                 }
 
                                 Timer {
-                                    interval: 150
-                                    running: previewShown && !posterHover.containsMouse
-                                             && !hoverPreview.hovered
+                                    interval: 300
+                                    running: previewShown && !posterHoverHandler.hovered
                                     onTriggered: previewShown = false
                                 }
 

@@ -390,12 +390,16 @@ Item {
                         width: 142 * Theme.gridScale
                         height: 142 * Theme.gridScale * 1.5 + 58
 
+                        HoverHandler {
+                            id: posterHoverHandler
+                        }
+
                         Rectangle {
                             anchors.fill: parent
                             radius: Theme.radiusMd
-                            color: posterHover.containsMouse ? Theme.cardHover : Theme.card
+                            color: posterHoverHandler.hovered ? Theme.cardHover : Theme.card
                             border.width: 1
-                            border.color: posterHover.containsMouse
+                            border.color: posterHoverHandler.hovered
                                           ? Theme.borderActive : Theme.borderCard
                         }
 
@@ -513,22 +517,19 @@ Item {
                         }
 
                         MouseArea {
-                            id: posterHover
                             anchors.fill: parent
-                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: Library.openCard(section.sectionKey, index)
                         }
 
                         Timer {
                             interval: 400
-                            running: posterHover.containsMouse && !previewShown
+                            running: posterHoverHandler.hovered && !previewShown
                             onTriggered: previewShown = true
                         }
                         Timer {
-                            interval: 150
-                            running: previewShown && !posterHover.containsMouse
-                                     && !hoverPreview.hovered
+                            interval: 300
+                            running: previewShown && !posterHoverHandler.hovered
                             onTriggered: previewShown = false
                         }
                         HoverPreview {
