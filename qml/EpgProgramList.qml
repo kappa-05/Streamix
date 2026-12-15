@@ -29,7 +29,7 @@ Item {
 
             width: programList.width
             height: programRow.implicitHeight + 24
-            radius: root.modalStyle ? 6 : Theme.radiusMd
+            radius: Theme.radiusMd
             color: nowPlaying ? Theme.primaryMuted
                               : (root.modalStyle ? "transparent" : Theme.card)
             border.width: root.modalStyle && !nowPlaying ? 0 : 1

@@ -17,6 +17,7 @@ QtObject {
     readonly property color glassButtonHover: Qt.rgba(1, 1, 1, 0.28)
 
     readonly property color border: Qt.rgba(1, 1, 1, 0.12)
+    readonly property color borderCard: Qt.rgba(1, 1, 1, 0.18)
     readonly property color borderHighlight: Qt.rgba(1, 1, 1, 0.25)
     readonly property color borderActive: "#ffffff"
 
@@ -38,8 +39,7 @@ QtObject {
     readonly property color textFaint: "#6e6e73"
     readonly property color textDisabled: "#505055"
 
-    readonly property int radiusSm: 8
-    readonly property int radiusMd: 14
-    readonly property int radiusLg: 22
-    readonly property int radiusPill: 999
+    readonly property int radiusSm: 4
+    readonly property int radiusMd: 6
+    readonly property int radiusLg: 8
 }

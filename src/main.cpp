@@ -9,12 +9,14 @@
 #include "playercontroller.h"
 #include "searchcontroller.h"
 #include "sessioncontroller.h"
+#include "updatecontroller.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QSGRendererInterface>
 
 int main(int argc, char *argv[])
@@ -170,6 +172,9 @@ int main(int argc, char *argv[])
                          library.setAccount(session.currentAccount());
                      });
 
+    UpdateController updates;
+    QTimer::singleShot(4000, &updates, [&updates]() { updates.checkForUpdates(false); });
+
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Session"), &session);
     engine.rootContext()->setContextProperty(QStringLiteral("Catalog"), &catalog);
@@ -178,6 +183,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Epg"), &epg);
     engine.rootContext()->setContextProperty(QStringLiteral("Library"), &library);
     engine.rootContext()->setContextProperty(QStringLiteral("Search"), &search);
+    engine.rootContext()->setContextProperty(QStringLiteral("Updates"), &updates);
 
     QObject::connect(
         &engine,

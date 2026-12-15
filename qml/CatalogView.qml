@@ -86,7 +86,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: categoryCountText.implicitWidth + 12
                         Layout.preferredHeight: categoryCountText.implicitHeight + 4
-                        radius: 8
+                        radius: Theme.radiusMd
                         color: Theme.surface
 
                         Text {
@@ -103,7 +103,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
                     Layout.bottomMargin: 10
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.card
                     border.width: 1
                     border.color: categorySearchField.activeFocus ? Theme.borderHighlight
@@ -137,7 +137,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 34
                     Layout.bottomMargin: 2
-                    radius: 6
+                    radius: Theme.radiusMd
                     color: root.selectedCategory === "all" ? Theme.primaryMuted
                            : (allHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
 
@@ -168,7 +168,7 @@ Item {
                         Rectangle {
                             Layout.preferredWidth: totalCountText.implicitWidth + 12
                             Layout.preferredHeight: totalCountText.implicitHeight + 2
-                            radius: 8
+                            radius: Theme.radiusMd
                             color: root.selectedCategory === "all" ? Theme.primaryMuted
                                                                     : Theme.surface
 
@@ -212,7 +212,7 @@ Item {
                         width: categoryList.width
                         height: matchesFilter ? 34 : 0
                         visible: matchesFilter
-                        radius: 6
+                        radius: Theme.radiusMd
                         color: selected ? Theme.primaryMuted
                                : (catHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06)
                                                          : "transparent")
@@ -293,7 +293,7 @@ Item {
                         Rectangle {
                             Layout.preferredWidth: retryBannerText.implicitWidth + 24
                             Layout.preferredHeight: 30
-                            radius: Theme.radiusPill
+                            radius: Theme.radiusMd
                             color: Theme.primary
 
                             Text {
@@ -395,8 +395,8 @@ Item {
                             Layout.alignment: Qt.AlignHCenter
                             Layout.topMargin: 16
                             Layout.preferredWidth: retryText.implicitWidth + 32
-                            Layout.preferredHeight: 38
-                            radius: Theme.radiusPill
+                            Layout.preferredHeight: 44
+                            radius: Theme.radiusMd
                             color: Theme.primary
                             visible: root.errorText !== ""
 
@@ -428,8 +428,8 @@ Item {
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                         cellWidth: Math.floor(width / root.columns)
-                        cellHeight: root.isLive ? 78
-                                                : Math.floor((cellWidth - 12) * 1.5) + 66
+                        cellHeight: root.isLive ? 100
+                                                : Math.floor((cellWidth - 12) * 1.5) + 92
 
                         delegate: Item {
                             required property int index
@@ -469,7 +469,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 48
                                         Layout.preferredHeight: 48
-                                        radius: 8
+                                        radius: Theme.radiusMd
                                         color: Theme.surface
                                         clip: true
 
@@ -501,11 +501,15 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.preferredHeight: 44
                                             text: name
                                             color: Theme.textPrimary
                                             font.pixelSize: 15
                                             font.weight: Font.DemiBold
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
+                                            verticalAlignment: Text.AlignVCenter
                                         }
 
                                         ColumnLayout {
@@ -554,7 +558,7 @@ Item {
                                             visible: epgTitle === ""
                                             Layout.preferredWidth: liveBadgeRow.implicitWidth + 12
                                             Layout.preferredHeight: 16
-                                            radius: 4
+                                            radius: Theme.radiusSm
                                             color: Theme.liveRed
 
                                             RowLayout {
@@ -583,7 +587,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 32
                                         Layout.preferredHeight: 32
-                                        radius: 16
+                                        radius: Theme.radiusMd
                                         color: epgBtnHover.containsMouse
                                                ? Theme.glassButton : "transparent"
 
@@ -614,7 +618,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 32
                                     height: 32
-                                    radius: 16
+                                    radius: Theme.radiusMd
                                     color: favBtnHover.containsMouse
                                            ? Theme.glassButton : "transparent"
                                     z: 2
@@ -662,7 +666,7 @@ Item {
                                 color: posterHover.containsMouse ? Theme.cardHover : Theme.card
                                 border.width: 1
                                 border.color: posterHover.containsMouse ? Theme.borderActive
-                                                                        : Theme.border
+                                                                        : Theme.borderCard
                                 clip: true
                                 visible: !root.isLive
 
@@ -672,6 +676,9 @@ Item {
 
                                     Rectangle {
                                         Layout.fillWidth: true
+                                        Layout.leftMargin: 1
+                                        Layout.rightMargin: 1
+                                        Layout.topMargin: 1
                                         Layout.preferredHeight: width * 1.5
                                         Layout.maximumHeight: width * 1.5
                                         color: Theme.surface
@@ -706,7 +713,7 @@ Item {
                                             Rectangle {
                                                 Layout.preferredWidth: badgeLabel.implicitWidth + 12
                                                 Layout.preferredHeight: 16
-                                                radius: 5
+                                                radius: Theme.radiusSm
                                                 color: Theme.glass
                                                 border.width: 1
                                                 border.color: Theme.border
@@ -725,7 +732,7 @@ Item {
                                             Rectangle {
                                                 Layout.preferredWidth: ratingRow.implicitWidth + 12
                                                 Layout.preferredHeight: 16
-                                                radius: 5
+                                                radius: Theme.radiusSm
                                                 color: Theme.glass
                                                 border.width: 1
                                                 border.color: Theme.border
@@ -760,10 +767,13 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.preferredHeight: 44
                                             text: name
                                             color: Theme.textPrimary
                                             font.pixelSize: 15
                                             font.weight: Font.DemiBold
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
                                         }
 
@@ -794,7 +804,7 @@ Item {
                                     anchors.margins: 6
                                     width: 28
                                     height: 28
-                                    radius: 14
+                                    radius: Theme.radiusMd
                                     color: Qt.rgba(0, 0, 0, 0.72)
                                     z: 2
 

@@ -147,7 +147,7 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: toastLabel.implicitWidth + 32
         height: 40
-        radius: Theme.radiusPill
+        radius: Theme.radiusMd
         color: Theme.glass
         border.width: 1
         border.color: Theme.border
@@ -161,6 +161,131 @@ ApplicationWindow {
             color: Theme.textPrimary
             font.pixelSize: 13
             font.weight: Font.DemiBold
+        }
+    }
+
+    Rectangle {
+        id: updateBanner
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 24
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(560, parent.width - 32)
+        height: updateColumn.implicitHeight + 28
+        radius: Theme.radiusLg
+        color: Theme.card
+        border.width: 1
+        border.color: Theme.borderHighlight
+        visible: Updates.bannerVisible && !Player.open
+        z: 19
+
+        ColumnLayout {
+            id: updateColumn
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Icon {
+                    name: "refresh-circle-outline"
+                    size: 22
+                    color: Theme.primary
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Updates.downloading
+                          ? qsTr("Download di Streamix %1… %2%")
+                                .arg(Updates.latestVersion)
+                                .arg(Updates.downloadPercent)
+                          : qsTr("È disponibile Streamix %1")
+                                .arg(Updates.latestVersion)
+                    color: Theme.textPrimary
+                    font.pixelSize: 14
+                    font.weight: Font.Bold
+                    elide: Text.ElideRight
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: Updates.errorText !== "" ? Updates.errorText
+                      : qsTr("L'aggiornamento conserva playlist, preferiti e cronologia.")
+                color: Updates.errorText !== "" ? Theme.accentRed
+                                                 : Theme.textSecondary
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 4
+                radius: 2
+                color: Theme.surfaceElevated
+                visible: Updates.downloading
+
+                Rectangle {
+                    width: parent.width * Updates.downloadPercent / 100
+                    height: parent.height
+                    radius: 2
+                    color: Theme.primary
+                }
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                visible: !Updates.downloading
+
+                Rectangle {
+                    Layout.preferredWidth: laterLabel.implicitWidth + 24
+                    Layout.preferredHeight: 34
+                    radius: Theme.radiusMd
+                    color: laterHover.containsMouse ? Theme.glassButtonHover
+                                                    : Theme.glassButton
+
+                    Text {
+                        id: laterLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Più tardi")
+                        color: Theme.textPrimary
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        id: laterHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Updates.dismissBanner()
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: updateLabel.implicitWidth + 24
+                    Layout.preferredHeight: 34
+                    radius: Theme.radiusMd
+                    color: Theme.primary
+
+                    Text {
+                        id: updateLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Aggiorna ora")
+                        color: Theme.textOnPrimary
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Updates.startUpdate()
+                    }
+                }
+            }
         }
     }
 

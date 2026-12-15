@@ -20,7 +20,7 @@ Item {
             Layout.margins: 12
             Layout.bottomMargin: 0
             Layout.preferredHeight: 36
-            radius: Theme.radiusPill
+            radius: Theme.radiusMd
             color: Theme.card
             border.width: 1
             border.color: searchField.activeFocus ? Theme.borderHighlight
@@ -127,8 +127,8 @@ Item {
                                 Math.floor(scroller.width / root.columns)
 
                             width: cellWidth
-                            height: isLive ? 78
-                                           : Math.floor((cellWidth - 12) * 1.5) + 82
+                            height: isLive ? 100
+                                           : Math.floor((cellWidth - 12) * 1.5) + 108
 
                             Rectangle {
                                 anchors.fill: parent
@@ -151,7 +151,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 48
                                         Layout.preferredHeight: 48
-                                        radius: 8
+                                        radius: Theme.radiusMd
                                         color: Theme.surface
                                         clip: true
 
@@ -183,17 +183,21 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.preferredHeight: 44
                                             text: title
                                             color: Theme.textPrimary
                                             font.pixelSize: 15
                                             font.weight: Font.DemiBold
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
+                                            verticalAlignment: Text.AlignVCenter
                                         }
 
                                         Rectangle {
                                             Layout.preferredWidth: liveBadgeRow.implicitWidth + 12
                                             Layout.preferredHeight: 16
-                                            radius: 4
+                                            radius: Theme.radiusSm
                                             color: Theme.liveRed
 
                                             RowLayout {
@@ -222,7 +226,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 32
                                         Layout.preferredHeight: 32
-                                        radius: 16
+                                        radius: Theme.radiusMd
                                         color: starHover.containsMouse
                                                ? Theme.glassButton : "transparent"
 
@@ -264,7 +268,7 @@ Item {
                                                                  : Theme.card
                                 border.width: 1
                                 border.color: posterHover.containsMouse
-                                              ? Theme.borderActive : Theme.border
+                                              ? Theme.borderActive : Theme.borderCard
                                 clip: true
                                 visible: !isLive
 
@@ -274,6 +278,9 @@ Item {
 
                                     Rectangle {
                                         Layout.fillWidth: true
+                                        Layout.leftMargin: 1
+                                        Layout.rightMargin: 1
+                                        Layout.topMargin: 1
                                         Layout.preferredHeight: width * 1.5
                                         Layout.maximumHeight: width * 1.5
                                         color: Theme.surface
@@ -308,7 +315,7 @@ Item {
                                             Rectangle {
                                                 Layout.preferredWidth: badgeLabel.implicitWidth + 12
                                                 Layout.preferredHeight: 16
-                                                radius: 5
+                                                radius: Theme.radiusSm
                                                 color: Theme.glass
                                                 border.width: 1
                                                 border.color: Theme.border
@@ -327,7 +334,7 @@ Item {
                                             Rectangle {
                                                 Layout.preferredWidth: ratingRow.implicitWidth + 12
                                                 Layout.preferredHeight: 16
-                                                radius: 5
+                                                radius: Theme.radiusSm
                                                 color: Theme.glass
                                                 border.width: 1
                                                 border.color: Theme.border
@@ -362,10 +369,13 @@ Item {
 
                                         Text {
                                             Layout.fillWidth: true
+                                            Layout.preferredHeight: 44
                                             text: title
                                             color: Theme.textPrimary
                                             font.pixelSize: 15
                                             font.weight: Font.DemiBold
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
                                         }
 
@@ -396,7 +406,7 @@ Item {
                                     anchors.margins: 6
                                     width: 28
                                     height: 28
-                                    radius: 14
+                                    radius: Theme.radiusMd
                                     color: Qt.rgba(0, 0, 0, 0.72)
                                     z: 2
 

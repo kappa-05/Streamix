@@ -78,7 +78,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
-                    radius: 16
+                    radius: Theme.radiusMd
                     color: Theme.glassButton
 
                     Icon {
@@ -118,7 +118,7 @@ Item {
 
                     width: parent.width
                     implicitHeight: shortcutsList.implicitHeight
-                    radius: 12
+                    radius: Theme.radiusMd
                     color: "transparent"
                     border.width: 1
                     border.color: Theme.border
@@ -151,7 +151,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 110
                                         Layout.preferredHeight: 24
-                                        radius: 6
+                                        radius: Theme.radiusMd
                                         color: Theme.primaryMuted
                                         border.width: 1
                                         border.color: Theme.borderHighlight

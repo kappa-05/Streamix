@@ -152,7 +152,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: watchRow.implicitWidth + 24
                         Layout.preferredHeight: 32
-                        radius: Theme.radiusPill
+                        radius: Theme.radiusMd
                         color: watchHover.containsMouse ? Theme.primaryHover
                                                         : Theme.primary
 
@@ -200,7 +200,7 @@ Item {
             anchors.rightMargin: 14
             width: 34
             height: 34
-            radius: 17
+            radius: Theme.radiusMd
             color: closeHover.containsMouse ? Theme.glassButtonHover
                                             : Theme.glassButton
             border.width: 1

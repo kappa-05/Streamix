@@ -260,7 +260,7 @@ Item {
 
         Layout.preferredWidth: textLabel !== "" ? btnText.implicitWidth + 24 : 40
         Layout.preferredHeight: 40
-        radius: Theme.radiusPill
+        radius: Theme.radiusMd
         color: btnHover.containsMouse ? Theme.glassButtonHover : Theme.glassButton
         border.width: 1
         border.color: Theme.border
@@ -353,7 +353,7 @@ Item {
             Rectangle {
                 Layout.preferredWidth: backRow.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: Theme.radiusPill
+                radius: Theme.radiusMd
                 color: backHover.containsMouse ? Theme.glassButtonHover : Theme.glassButton
                 border.width: 1
                 border.color: Theme.border
@@ -389,7 +389,7 @@ Item {
             Rectangle {
                 Layout.preferredWidth: liveBadgeText.implicitWidth + 16
                 Layout.preferredHeight: 20
-                radius: 5
+                radius: Theme.radiusSm
                 color: Player.isLive ? Theme.liveRed : Theme.primary
 
                 Text {
@@ -431,7 +431,7 @@ Item {
                 visible: Player.isLive
                 Layout.preferredWidth: guidaRow.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: Theme.radiusPill
+                radius: Theme.radiusMd
                 color: guidaHover.containsMouse ? Theme.glassButtonHover
                                                 : Theme.glassButton
                 border.width: 1
@@ -499,7 +499,7 @@ Item {
         anchors.centerIn: parent
         width: bufferingRow.implicitWidth + 28
         height: 42
-        radius: Theme.radiusPill
+        radius: Theme.radiusMd
         color: Theme.glass
         border.width: 1
         border.color: Theme.border
@@ -538,7 +538,7 @@ Item {
         anchors.centerIn: parent
         width: 76
         height: 76
-        radius: Theme.radiusPill
+        radius: Theme.radiusMd
         color: Theme.primary
         visible: Player.paused && !Player.buffering && Player.errorMessage === "" && !root.mini
 
@@ -637,7 +637,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: retryRow.implicitWidth + 28
                     Layout.preferredHeight: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
 
                     RowLayout {
@@ -669,7 +669,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: closeErrorText.implicitWidth + 28
                     Layout.preferredHeight: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.glassButton
                     border.width: 1
                     border.color: Theme.border
@@ -772,7 +772,7 @@ Item {
                          && Player.duration > 0
                 width: timelineTooltipText.implicitWidth + 16
                 height: 26
-                radius: 6
+                radius: Theme.radiusMd
                 color: Theme.glass
                 border.width: 1
                 border.color: Theme.border
@@ -884,7 +884,7 @@ Item {
                 visible: Player.isLive
                 Layout.preferredWidth: direttaRow.implicitWidth + 20
                 Layout.preferredHeight: 30
-                radius: Theme.radiusPill
+                radius: Theme.radiusMd
                 color: Theme.glassButton
                 border.width: 1
                 border.color: Theme.border
@@ -897,7 +897,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: 7
                         Layout.preferredHeight: 7
-                        radius: 4
+                        radius: Theme.radiusSm
                         color: Theme.liveRed
                         visible: !Player.behindLive
                     }
@@ -1098,7 +1098,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
 
                     Text {
@@ -1119,7 +1119,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.glassButton
                     border.width: 1
                     border.color: Theme.border
@@ -1196,7 +1196,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
 
                     Text {
@@ -1217,7 +1217,7 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.glassButton
                     border.width: 1
                     border.color: Theme.border
@@ -1302,7 +1302,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
-                        radius: 16
+                        radius: Theme.radiusMd
                         color: Theme.glassButton
 
                         Icon {
@@ -1343,7 +1343,7 @@ Item {
 
                             Layout.fillWidth: true
                             Layout.preferredHeight: 38
-                            radius: Theme.radiusPill
+                            radius: Theme.radiusMd
                             color: selected ? Theme.primaryMuted : Theme.card
                             border.width: 1
                             border.color: selected ? Theme.borderActive : Theme.border
@@ -1475,7 +1475,7 @@ Item {
                                         visible: modelData.language !== ""
                                         Layout.preferredWidth: langText.implicitWidth + 12
                                         Layout.preferredHeight: 20
-                                        radius: 5
+                                        radius: Theme.radiusSm
                                         color: Theme.glassButton
 
                                         Text {
@@ -1580,7 +1580,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
-                        radius: 16
+                        radius: Theme.radiusMd
                         color: Theme.glassButton
 
                         Icon {
@@ -1682,7 +1682,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: miniBadgeText.implicitWidth + 12
                     Layout.preferredHeight: 18
-                    radius: 5
+                    radius: Theme.radiusSm
                     color: Player.isLive ? Theme.liveRed : Theme.primary
 
                     Text {

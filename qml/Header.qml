@@ -88,7 +88,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(420, root.width * 0.4)
                 height: 40
-                radius: Theme.radiusPill
+                radius: Theme.radiusMd
                 color: Theme.card
                 border.width: 1
                 border.color: Theme.border
@@ -144,7 +144,7 @@ Rectangle {
                 Rectangle {
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 36
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: refreshHover.containsMouse ? Theme.glassButtonHover : Theme.glassButton
                     border.width: 1
                     border.color: Theme.border
@@ -185,7 +185,7 @@ Rectangle {
                 Rectangle {
                     Layout.preferredHeight: 34
                     Layout.preferredWidth: accountRow.implicitWidth + 20
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.card
                     border.width: 1
                     border.color: Theme.border
@@ -260,7 +260,7 @@ Rectangle {
                 Rectangle {
                     Layout.preferredHeight: 34
                     Layout.preferredWidth: loginRow.implicitWidth + 28
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: loginHover.containsMouse ? Theme.primaryHover : Theme.primary
                     visible: !root.accountConnected
 
@@ -308,7 +308,7 @@ Rectangle {
 
                     Layout.preferredHeight: 36
                     Layout.preferredWidth: tabRow.implicitWidth + 24
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: active ? Theme.primaryMuted
                                   : (tabHover.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
 
@@ -339,7 +339,7 @@ Rectangle {
 
                             Layout.preferredWidth: tabBadgeText.implicitWidth + 12
                             Layout.preferredHeight: tabBadgeText.implicitHeight + 2
-                            radius: 10
+                            radius: Theme.radiusSm
                             color: active ? Theme.primaryMuted : Theme.surface
                             visible: modelData.id === "favorites"
                                      ? count > 0

@@ -47,7 +47,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 52
-            radius: Theme.radiusPill
+            radius: Theme.radiusMd
             color: Theme.surface
             border.width: 1
             border.color: searchField.activeFocus ? Theme.borderHighlight
@@ -115,7 +115,7 @@ Item {
 
                     Layout.preferredHeight: 34
                     Layout.preferredWidth: filterLabel.implicitWidth + 34
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: active ? Theme.primary : Theme.surface
                     border.width: 1
                     border.color: active ? Theme.primary : Theme.border
@@ -173,7 +173,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: retryBannerText.implicitWidth + 24
                     Layout.preferredHeight: 30
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
 
                     Text {
@@ -303,8 +303,8 @@ Item {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 16
                     Layout.preferredWidth: retryText.implicitWidth + 32
-                    Layout.preferredHeight: 38
-                    radius: Theme.radiusPill
+                    Layout.preferredHeight: 44
+                    radius: Theme.radiusMd
                     color: Theme.primary
                     visible: Search.errorText !== ""
 
@@ -351,7 +351,7 @@ Item {
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
                     cellWidth: Math.floor(width / root.columns)
-                    cellHeight: Math.floor((cellWidth - 10) * 1.25) + 64
+                    cellHeight: Math.floor((cellWidth - 10) * 1.25) + 90
 
                     delegate: Item {
                         required property int index
@@ -366,6 +366,18 @@ Item {
                         width: grid.cellWidth
                         height: grid.cellHeight
 
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.bottomMargin: 20
+                            radius: Theme.radiusMd
+                            color: cardHover.containsMouse ? Theme.cardHover : Theme.card
+                            border.width: 1
+                            border.color: cardHover.containsMouse
+                                          ? Theme.borderActive : Theme.borderCard
+                        }
+
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 5
@@ -375,13 +387,13 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
+                                Layout.leftMargin: 1
+                                Layout.rightMargin: 1
+                                Layout.topMargin: 1
                                 Layout.preferredHeight: width * 1.25
                                 Layout.maximumHeight: width * 1.25
-                                radius: Theme.radiusMd
+                                radius: Theme.radiusSm
                                 color: Theme.surface
-                                border.width: 1
-                                border.color: cardHover.containsMouse
-                                              ? Theme.borderActive : Theme.border
                                 clip: true
 
                                 Image {
@@ -410,7 +422,7 @@ Item {
                                     anchors.margins: 7
                                     width: typeBadgeLabel.implicitWidth + 14
                                     height: 18
-                                    radius: 4
+                                    radius: Theme.radiusSm
                                     color: Qt.rgba(0, 0, 0, 0.8)
 
                                     Text {
@@ -429,7 +441,7 @@ Item {
                                     anchors.margins: 6
                                     width: 28
                                     height: 28
-                                    radius: 14
+                                    radius: Theme.radiusMd
                                     color: Qt.rgba(0, 0, 0, 0.72)
                                     z: 2
 
@@ -461,7 +473,7 @@ Item {
                                     anchors.rightMargin: 6
                                     width: ratingRow.implicitWidth + 12
                                     height: 16
-                                    radius: 5
+                                    radius: Theme.radiusSm
                                     color: Theme.glass
                                     border.width: 1
                                     border.color: Theme.border
@@ -490,6 +502,9 @@ Item {
 
                             Text {
                                 Layout.fillWidth: true
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
+                                Layout.preferredHeight: 44
                                 Layout.topMargin: 7
                                 text: title
                                 color: Theme.textPrimary
@@ -501,6 +516,8 @@ Item {
                             }
 
                             Text {
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
                                 Layout.topMargin: 3
                                 text: year
                                 color: Theme.textMuted

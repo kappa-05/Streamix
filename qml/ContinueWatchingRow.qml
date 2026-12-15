@@ -25,7 +25,7 @@ ColumnLayout {
         Rectangle {
             Layout.preferredWidth: 28
             Layout.preferredHeight: 28
-            radius: 8
+            radius: Theme.radiusMd
             color: Theme.primaryMuted
 
             Icon {
@@ -46,7 +46,7 @@ ColumnLayout {
         Rectangle {
             Layout.preferredWidth: countText.implicitWidth + 16
             Layout.preferredHeight: countText.implicitHeight + 4
-            radius: 12
+            radius: Theme.radiusMd
             color: Theme.primaryMuted
 
             Text {
@@ -89,7 +89,7 @@ ColumnLayout {
             radius: Theme.radiusMd
             color: Theme.card
             border.width: 1
-            border.color: cardHover.containsMouse ? Theme.borderActive : Theme.border
+            border.color: cardHover.containsMouse ? Theme.borderActive : Theme.borderCard
             clip: true
 
             ColumnLayout {
@@ -98,6 +98,9 @@ ColumnLayout {
 
                 Rectangle {
                     Layout.fillWidth: true
+                    Layout.leftMargin: 1
+                    Layout.rightMargin: 1
+                    Layout.topMargin: 1
                     Layout.preferredHeight: 124
                     color: Theme.surface
                     clip: true
@@ -131,7 +134,7 @@ ColumnLayout {
                         anchors.margins: 8
                         width: badgeLabel.implicitWidth + 12
                         height: 18
-                        radius: 6
+                        radius: Theme.radiusMd
                         color: Qt.rgba(0, 0, 0, 0.75)
                         border.width: 1
                         border.color: Theme.border
@@ -151,7 +154,7 @@ ColumnLayout {
                         anchors.centerIn: parent
                         width: 36
                         height: 36
-                        radius: 18
+                        radius: Theme.radiusMd
                         color: Theme.primary
 
                         Icon {
@@ -228,7 +231,7 @@ ColumnLayout {
                 anchors.margins: 8
                 width: 24
                 height: 24
-                radius: 12
+                radius: Theme.radiusMd
                 color: Qt.rgba(0, 0, 0, 0.75)
                 border.width: 1
                 border.color: Theme.borderHighlight

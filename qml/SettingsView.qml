@@ -105,7 +105,7 @@ Item {
                                 Rectangle {
                                     Layout.preferredWidth: 38
                                     Layout.preferredHeight: 38
-                                    radius: 10
+                                    radius: Theme.radiusSm
                                     color: Theme.surface
 
                                     Icon {
@@ -160,7 +160,7 @@ Item {
                                 Rectangle {
                                     Layout.preferredWidth: 8
                                     Layout.preferredHeight: 8
-                                    radius: 4
+                                    radius: Theme.radiusSm
                                     color: Session.connected ? Theme.accentGreen
                                                              : Theme.textMuted
                                 }
@@ -349,6 +349,140 @@ Item {
                                              ? Qt.PointingHandCursor
                                              : Qt.ArrowCursor
                                 onClicked: Catalog.refresh()
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: updateSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: updateSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 12
+                            spacing: 9
+
+                            Icon {
+                                name: "refresh-circle-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+
+                            Text {
+                                text: qsTr("Aggiornamenti")
+                                color: Theme.textPrimary
+                                font.pixelSize: 15
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("Versione installata: %1")
+                                  .arg(Updates.currentVersion)
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            text: Updates.statusText
+                            color: Updates.errorText !== ""
+                                   ? Theme.accentRed : Theme.textMuted
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                            visible: Updates.statusText !== ""
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 12
+                            Layout.preferredHeight: 4
+                            radius: 2
+                            color: Theme.surfaceElevated
+                            visible: Updates.downloading
+
+                            Rectangle {
+                                width: parent.width
+                                       * Updates.downloadPercent / 100
+                                height: parent.height
+                                radius: 2
+                                color: Theme.primary
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 12
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.preferredWidth: checkLabel.implicitWidth + 24
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusMd
+                                color: checkHover.containsMouse
+                                       && !Updates.checking
+                                       && !Updates.downloading
+                                       ? Theme.glassButtonHover
+                                       : Theme.glassButton
+                                opacity: Updates.checking
+                                         || Updates.downloading ? 0.5 : 1
+
+                                Text {
+                                    id: checkLabel
+                                    anchors.centerIn: parent
+                                    text: Updates.checking
+                                          ? qsTr("Controllo in corso…")
+                                          : qsTr("Controlla aggiornamenti")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                }
+
+                                MouseArea {
+                                    id: checkHover
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !Updates.checking
+                                             && !Updates.downloading
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Updates.checkForUpdates(true)
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: nowLabel.implicitWidth + 24
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusMd
+                                color: Theme.primary
+                                visible: Updates.updateAvailable
+                                         && !Updates.downloading
+
+                                Text {
+                                    id: nowLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Aggiorna ora")
+                                    color: Theme.textOnPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Updates.startUpdate()
+                                }
                             }
                         }
                     }

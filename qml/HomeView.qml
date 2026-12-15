@@ -102,7 +102,7 @@ Item {
                         Rectangle {
                             width: heroPrimaryRow.implicitWidth + 40
                             height: 44
-                            radius: Theme.radiusPill
+                            radius: Theme.radiusMd
                             color: heroPrimaryHover.containsMouse ? Theme.primaryHover
                                                                    : Theme.primary
 
@@ -139,7 +139,7 @@ Item {
                             visible: Library.heroShowMoreInfo
                             width: heroInfoRow.implicitWidth + 40
                             height: 44
-                            radius: Theme.radiusPill
+                            radius: Theme.radiusMd
                             color: heroInfoHover.containsMouse ? Theme.glassButtonHover
                                                                 : Theme.glassButton
                             border.width: 1
@@ -246,7 +246,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: bannerRetryText.implicitWidth + 32
                         Layout.preferredHeight: 38
-                        radius: Theme.radiusPill
+                        radius: Theme.radiusMd
                         color: Theme.primary
 
                         Text {
@@ -358,7 +358,7 @@ Item {
 
                 ListView {
                     width: parent.width
-                    height: 142 * 1.5 + 44
+                    height: 142 * 1.5 + 58
                     orientation: ListView.Horizontal
                     spacing: 12
                     clip: true
@@ -380,20 +380,28 @@ Item {
                         required property bool isFavorite
 
                         width: 142
-                        height: 142 * 1.5 + 44
+                        height: 142 * 1.5 + 58
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusMd
+                            color: posterHover.containsMouse ? Theme.cardHover : Theme.card
+                            border.width: 1
+                            border.color: posterHover.containsMouse
+                                          ? Theme.borderActive : Theme.borderCard
+                        }
 
                         Column {
                             width: parent.width
                             spacing: 0
 
                             Rectangle {
-                                width: parent.width
+                                x: 1
+                                y: 1
+                                width: parent.width - 2
                                 height: 142 * 1.5
-                                radius: Theme.radiusMd
+                                radius: Theme.radiusSm
                                 color: Theme.surface
-                                border.width: 1
-                                border.color: posterHover.containsMouse
-                                              ? Theme.borderActive : Theme.border
                                 clip: true
 
                                 Image {
@@ -421,7 +429,7 @@ Item {
                                     anchors.margins: 7
                                     width: newBadgeText.implicitWidth + 14
                                     height: 18
-                                    radius: 5
+                                    radius: Theme.radiusSm
                                     color: Theme.primary
                                     visible: badgeText === "NUOVO"
 
@@ -443,7 +451,7 @@ Item {
                                     anchors.rightMargin: 7
                                     width: ratingRow.implicitWidth + 12
                                     height: 18
-                                    radius: 5
+                                    radius: Theme.radiusSm
                                     color: Qt.rgba(0, 0, 0, 0.8)
                                     visible: ratingText !== ""
 
@@ -470,6 +478,8 @@ Item {
 
                             Text {
                                 width: parent.width
+                                leftPadding: 8
+                                rightPadding: 8
                                 topPadding: 8
                                 text: title
                                 color: Theme.textPrimary
@@ -482,6 +492,8 @@ Item {
 
                             Text {
                                 width: parent.width
+                                leftPadding: 8
+                                rightPadding: 8
                                 topPadding: 2
                                 visible: section.sectionKey === "new"
                                          ? subtitle !== "" : year !== ""
@@ -506,7 +518,7 @@ Item {
                             anchors.margins: 6
                             width: 28
                             height: 28
-                            radius: 14
+                            radius: Theme.radiusMd
                             color: Qt.rgba(0, 0, 0, 0.72)
                             z: 2
 
@@ -625,7 +637,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: emptyPrimaryText.implicitWidth + 32
                     height: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
                     visible: Library.homeError !== ""
 
@@ -651,7 +663,7 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: emptyLiveText.implicitWidth + 32
                     height: 40
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Library.homeError !== "" ? Theme.glassButton : Theme.primary
                     border.width: Library.homeError !== "" ? 1 : 0
                     border.color: Theme.borderHighlight

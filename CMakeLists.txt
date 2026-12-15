@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Streamix
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Streamix - app nativa Windows"
     LANGUAGES CXX
 )
@@ -54,6 +54,8 @@ qt_add_executable(Streamix
     src/librarycontroller.cpp
     src/searchcontroller.h
     src/searchcontroller.cpp
+    src/updatecontroller.h
+    src/updatecontroller.cpp
     src/mpvapi.h
     src/mpvapi.cpp
     src/playercontroller.h

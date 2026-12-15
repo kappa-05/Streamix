@@ -41,7 +41,7 @@ Item {
                     Rectangle {
                         Layout.preferredWidth: allCatText.implicitWidth + 20
                         Layout.preferredHeight: 26
-                        radius: Theme.radiusPill
+                        radius: Theme.radiusMd
                         color: Epg.selectedCategory === "all" ? Theme.primaryMuted
                                                               : Theme.surface
                         border.width: 1
@@ -76,7 +76,7 @@ Item {
 
                             Layout.preferredWidth: catText.implicitWidth + 20
                             Layout.preferredHeight: 26
-                            radius: Theme.radiusPill
+                            radius: Theme.radiusMd
                             color: selected ? Theme.primaryMuted : Theme.surface
                             border.width: 1
                             border.color: selected ? Theme.borderHighlight
@@ -411,7 +411,7 @@ Item {
                             Rectangle {
                                 Layout.preferredWidth: playNowRow.implicitWidth + 28
                                 Layout.preferredHeight: 34
-                                radius: Theme.radiusPill
+                                radius: Theme.radiusMd
                                 color: playNowHover.containsMouse ? Theme.primaryHover
                                                                   : Theme.primary
 

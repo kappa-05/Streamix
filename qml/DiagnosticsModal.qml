@@ -77,7 +77,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
-                    radius: 16
+                    radius: Theme.radiusMd
                     color: Theme.glassButton
 
                     Icon {
@@ -248,7 +248,7 @@ Item {
                 Rectangle {
                     Layout.preferredWidth: copyRow.implicitWidth + 28
                     Layout.preferredHeight: 38
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
 
                     RowLayout {

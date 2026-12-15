@@ -85,7 +85,7 @@ Item {
 
                             width: 34
                             height: 34
-                            radius: 17
+                            radius: Theme.radiusMd
                             anchors.left: parent.left
                             anchors.leftMargin: 28
                             anchors.verticalCenter: parent.verticalCenter
@@ -141,6 +141,7 @@ Item {
 
                             Image {
                                 anchors.fill: parent
+                                anchors.margins: 1
                                 source: Detail.coverUrl
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
@@ -270,7 +271,7 @@ Item {
 
                                     width: 220
                                     height: 52
-                                    radius: Theme.radiusPill
+                                    radius: Theme.radiusMd
                                     color: playMouse.containsMouse ? Theme.primaryHover
                                                                    : Theme.primary
                                     clip: true
@@ -325,7 +326,7 @@ Item {
                                     visible: Detail.hasResume
                                     height: 52
                                     width: restartRow.implicitWidth + 36
-                                    radius: Theme.radiusPill
+                                    radius: Theme.radiusMd
                                     color: restartMouse.containsMouse
                                         ? Theme.glassButtonHover : Theme.glassButton
 
@@ -364,7 +365,7 @@ Item {
                                 Rectangle {
                                     height: 52
                                     width: favRow.implicitWidth + 36
-                                    radius: Theme.radiusPill
+                                    radius: Theme.radiusMd
                                     color: favMouse.containsMouse
                                         ? Theme.glassButtonHover : Theme.glassButton
                                     border.width: 1
@@ -411,7 +412,7 @@ Item {
                                 visible: Detail.isSeries
                                 height: 52
                                 width: seriesFavRow.implicitWidth + 36
-                                radius: Theme.radiusPill
+                                radius: Theme.radiusMd
                                 color: seriesFavMouse.containsMouse
                                     ? Theme.glassButtonHover : Theme.glassButton
                                 border.width: 1
@@ -592,7 +593,7 @@ Item {
 
                                     height: 36
                                     width: seasonLabel.implicitWidth + 28
-                                    radius: Theme.radiusPill
+                                    radius: Theme.radiusMd
                                     color: selected ? Theme.primaryMuted : Theme.card
                                     border.color: selected ? Theme.borderActive
                                                            : Theme.border

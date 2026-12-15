@@ -191,7 +191,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 38
                     Layout.bottomMargin: 14
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.card
                     border.width: 1
                     border.color: Theme.border
@@ -213,7 +213,7 @@ Item {
 
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                radius: Theme.radiusPill
+                                radius: Theme.radiusMd
                                 color: active ? Theme.primary : "transparent"
 
                                 RowLayout {
@@ -351,7 +351,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
                     Layout.topMargin: 14
-                    radius: Theme.radiusPill
+                    radius: Theme.radiusMd
                     color: Theme.primary
                     opacity: Session.busy ? 0.6 : 1
 
@@ -477,7 +477,7 @@ Item {
                                 Rectangle {
                                     Layout.preferredWidth: openText.implicitWidth + 20
                                     Layout.preferredHeight: 26
-                                    radius: Theme.radiusPill
+                                    radius: Theme.radiusMd
                                     color: Theme.surfaceElevated
                                     opacity: Session.busy ? 0.6 : 1
 
@@ -528,7 +528,7 @@ Item {
             anchors.rightMargin: 14
             width: 32
             height: 32
-            radius: Theme.radiusPill
+            radius: Theme.radiusMd
             color: Theme.glassButton
             visible: root.canClose
             z: 2
