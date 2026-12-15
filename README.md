@@ -12,7 +12,7 @@
 ![Qt](https://img.shields.io/badge/Qt%206-C%2B%2B%20%2F%20QML-41CD52?logo=qt&logoColor=white)
 ![Player](https://img.shields.io/badge/player-libmpv-8A2BE2)
 
-### ⬇️ [Scarica Streamix 1.0.0 per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.0.0/Streamix-Setup-1.0.0.exe)
+### ⬇️ [Scarica Streamix 1.1.0 per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.0.0/Streamix-Setup-1.0.0.exe)
 
 Installer per-utente, senza permessi amministratore ·
 [Tutte le release](https://github.com/kappa-05/Streamix/releases)
