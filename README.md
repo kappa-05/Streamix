@@ -12,7 +12,7 @@
 ![Qt](https://img.shields.io/badge/Qt%206-C%2B%2B%20%2F%20QML-41CD52?logo=qt&logoColor=white)
 ![Player](https://img.shields.io/badge/player-libmpv-8A2BE2)
 
-### ⬇️ [Scarica Streamix 1.1.0 per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.0.0/Streamix-Setup-1.0.0.exe)
+### ⬇️ [Scarica Streamix per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.1.0/Streamix-Setup-1.1.0.exe)
 
 Installer per-utente, senza permessi amministratore ·
 [Tutte le release](https://github.com/kappa-05/Streamix/releases)
@@ -84,7 +84,12 @@ Installer per-utente, senza permessi amministratore ·
 | ⭐ **Preferiti** | Stella su canali, film e serie, con sezione dedicata e ricerca. |
 | 🔍 **Ricerca istantanea** | Ricerca su tutto il catalogo con filtri TV/Film/Serie, tollerante ad accenti ed errori di battitura. |
 | 🏠 **Home personale** | In evidenza, Continua a guardare, Novità degli ultimi 30 giorni e righe Film/Serie. |
+| 🔄 **Aggiornamento in app** | All'avvio Streamix controlla se su GitHub c'è una versione più recente e la propone con un banner: **Aggiorna ora** scarica l'installer, ne verifica l'integrità e aggiorna sopra l'installazione esistente, conservando playlist, preferiti e cronologia. Mai senza la tua conferma; controllo manuale in **Impostazioni → Aggiornamenti**. |
 | 🩺 **Diagnostica player** | Risoluzione, codec, bitrate, buffer e frame persi reali da libmpv, con report copiabile senza URL né credenziali. |
+
+I titoli lunghi delle card vanno a capo su due righe invece di essere
+tagliati, e l'interfaccia ha angoli quasi dritti con un bordino attorno
+alle locandine di film e serie.
 
 E ancora: velocità di riproduzione, formato video (Adatta/Riempi/Allunga),
 "Torna alla diretta" se resti indietro sul live, retry automatico e
@@ -125,8 +130,8 @@ recupero anti-stallo, guida scorciatoie integrata (**?**).
 
 **Requisiti:** Windows 10 o 11 a 64 bit. Nessun permesso amministratore.
 
-1. Scarica `Streamix-Setup-1.0.0.exe` dalla
-   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.0.0) e
+1. Scarica `Streamix-Setup-1.1.0.exe` dalla
+   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.1.0) e
    avvialo.
 2. L'installer installa solo per l'utente corrente in
    `%LOCALAPPDATA%\Programs\Streamix`, crea l'icona nel menu Start e, se la
@@ -134,9 +139,14 @@ recupero anti-stallo, guida scorciatoie integrata (**?**).
 3. Al primo avvio inserisci la tua playlist IPTV (Xtream o M3U). Ai riavvii
    successivi Streamix entra direttamente.
 
-**Aggiornamento:** lancia il nuovo installer sopra l'installazione
+**Aggiornamento:** dalla 1.1 Streamix si aggiorna da sola su tua conferma:
+se su GitHub c'è una versione più recente compare un banner, **Aggiorna
+ora** scarica l'installer, ne verifica dimensione e impronta SHA-256 e lo
+installa sopra la versione precedente, poi riapre l'app. In alternativa
+puoi sempre scaricare il nuovo installer e lanciarlo sopra l'installazione
 esistente: stessa cartella, icone aggiornate, dati conservati. Se Streamix
-è aperta, l'installer chiede di chiuderla.
+è aperta, l'installer chiede di chiuderla. Finché l'installer non è
+firmato, durante l'aggiornamento può comparire l'avviso SmartScreen.
 
 **Disinstallazione:** da **Impostazioni → App → Streamix** oppure dal menu
 Start. Vengono rimossi programma e icone, ma **non i dati utente**, che
@@ -210,8 +220,9 @@ e vengono mostrati anche dall'installer.
   Sorgenti: <https://download.qt.io/official_releases/qt/6.12/6.12.1/single/>
 - **libmpv / mpv e FFmpeg** — GPL-3.0 (build shinchiro con componenti GPL).
   Il codice sorgente corrispondente è nell'archivio
-  `Streamix-1.0.0-third-party-sources.zip` allegato alla
-  [release v1.0.0](https://github.com/kappa-05/Streamix/releases/tag/v1.0.0),
+  `Streamix-1.1.0-third-party-sources.zip` allegato alla
+  [release v1.1.0](https://github.com/kappa-05/Streamix/releases/tag/v1.1.0)
+  (stessa libmpv della 1.0.0, archivio allegato anche a quella release),
   con mpv e FFmpeg ai commit esatti, x264/x265, ricetta di build e testi di
   licenza.
 - **Ionicons** — MIT, © Ionic.
