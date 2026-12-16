@@ -3,7 +3,9 @@
 #include "account.h"
 #include "catalogcontroller.h"
 #include "favoritesstore.h"
+#include "epgcontroller.h"
 #include "historystore.h"
+#include "recentlivestore.h"
 #include "playbacktypes.h"
 
 #include <QAbstractListModel>
@@ -23,6 +25,7 @@ struct LibraryCard {
     QString year;
     QString genre;
     QString plot;
+    QString detailText;
     int percent = 0;
     int progressPercent = 0;
     bool isFavorite = false;
@@ -48,7 +51,8 @@ public:
         ProgressPercentRole,
         IsFavoriteRole,
         GenreRole,
-        PlotRole
+        PlotRole,
+        DetailTextRole
     };
     explicit LibraryModel(QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -85,6 +89,8 @@ class LibraryController : public QObject {
     Q_PROPERTY(int newCount READ newCount NOTIFY stateChanged)
     Q_PROPERTY(int homeFilmCount READ homeFilmCount NOTIFY stateChanged)
     Q_PROPERTY(int homeSeriesCount READ homeSeriesCount NOTIFY stateChanged)
+    Q_PROPERTY(int favoriteLiveCount READ favoriteLiveCount NOTIFY stateChanged)
+    Q_PROPERTY(int recentLiveCount READ recentLiveCount NOTIFY stateChanged)
 
     Q_PROPERTY(QObject *favoritesModel READ favoritesModel CONSTANT)
     Q_PROPERTY(QObject *historyModel READ historyModel CONSTANT)
@@ -93,6 +99,8 @@ class LibraryController : public QObject {
     Q_PROPERTY(QObject *newModel READ newModel CONSTANT)
     Q_PROPERTY(QObject *filmModel READ filmModel CONSTANT)
     Q_PROPERTY(QObject *seriesModel READ seriesModel CONSTANT)
+    Q_PROPERTY(QObject *favoriteLiveModel READ favoriteLiveModel CONSTANT)
+    Q_PROPERTY(QObject *recentLiveModel READ recentLiveModel CONSTANT)
 
 public:
     LibraryController(CatalogController *catalog, HistoryStore *history,
@@ -100,7 +108,9 @@ public:
                       QObject *parent = nullptr);
 
     void setAccount(const std::optional<Account> &account);
+    void setEpgController(EpgController *epg) { m_epg = epg; }
     void refresh();
+    void recordRecentLive(const CatalogItem &item);
 
     int favoritesCount() const { return m_favorites->entries().size(); }
     int favoritesShownCount() const { return m_favoritesModel.cards().size(); }
@@ -120,6 +130,8 @@ public:
     int newCount() const { return m_newModel.cards().size(); }
     int homeFilmCount() const { return m_filmModel.cards().size(); }
     int homeSeriesCount() const { return m_seriesModel.cards().size(); }
+    int favoriteLiveCount() const { return m_favoriteLiveModel.cards().size(); }
+    int recentLiveCount() const { return m_recentLiveModel.cards().size(); }
 
     QObject *favoritesModel() { return &m_favoritesModel; }
     QObject *historyModel() { return &m_historyModel; }
@@ -128,6 +140,8 @@ public:
     QObject *newModel() { return &m_newModel; }
     QObject *filmModel() { return &m_filmModel; }
     QObject *seriesModel() { return &m_seriesModel; }
+    QObject *favoriteLiveModel() { return &m_favoriteLiveModel; }
+    QObject *recentLiveModel() { return &m_recentLiveModel; }
 
     Q_INVOKABLE void setFavoriteSearch(const QString &query);
     Q_INVOKABLE void openCard(const QString &section, int index);
@@ -137,6 +151,7 @@ public:
     Q_INVOKABLE void toggleCardFavorite(const QString &section, int index);
     Q_INVOKABLE void openHistory(const QString &filter, int index);
     Q_INVOKABLE void removeHistory(const QString &filter, int index);
+    Q_INVOKABLE void removeRecentLive(int index);
 
     bool toggleFavorite(const CatalogItem &item, const QString &type);
     bool isFavorite(const CatalogItem &item, const QString &type) const;
@@ -171,6 +186,8 @@ private:
     void rebuildFavorites();
     void rebuildHistory();
     void rebuildHome();
+    void rebuildLiveRows();
+    QString liveCategoryName(const QString &categoryId) const;
     void updateNewContent();
     QString newContentPath() const;
     void openResolved(const QString &type, const std::optional<CatalogItem> &item,
@@ -181,6 +198,8 @@ private:
     CatalogController *m_catalog = nullptr;
     HistoryStore *m_history = nullptr;
     FavoritesStore *m_favorites = nullptr;
+    EpgController *m_epg = nullptr;
+    RecentLiveStore m_recentLive;
     QString m_dataDir;
     std::optional<Account> m_account;
     QString m_favoriteSearch;
@@ -192,6 +211,8 @@ private:
     LibraryModel m_newModel;
     LibraryModel m_filmModel;
     LibraryModel m_seriesModel;
+    LibraryModel m_favoriteLiveModel;
+    LibraryModel m_recentLiveModel;
 
     std::optional<LibraryCard> m_hero;
     QString m_heroKind;

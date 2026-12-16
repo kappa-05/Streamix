@@ -61,9 +61,13 @@ Item {
         if (windowRef === null)
             return;
         if (isFullscreen) {
-            windowRef.visibility = visibilityBeforeFullscreen;
+            windowRef.visibility = windowRef.visibilityBeforeFullscreen !== undefined
+                ? windowRef.visibilityBeforeFullscreen
+                : visibilityBeforeFullscreen;
         } else {
             visibilityBeforeFullscreen = windowRef.visibility;
+            if (windowRef.visibilityBeforeFullscreen !== undefined)
+                windowRef.visibilityBeforeFullscreen = windowRef.visibility;
             windowRef.visibility = Window.FullScreen;
         }
         showControls();
@@ -71,13 +75,17 @@ Item {
 
     function closePlayer() {
         if (isFullscreen)
-            windowRef.visibility = visibilityBeforeFullscreen;
+            windowRef.visibility = windowRef.visibilityBeforeFullscreen !== undefined
+                ? windowRef.visibilityBeforeFullscreen
+                : visibilityBeforeFullscreen;
         Player.close();
     }
 
     function toggleMini() {
         if (!Player.miniPlayer && isFullscreen)
-            windowRef.visibility = visibilityBeforeFullscreen;
+            windowRef.visibility = windowRef.visibilityBeforeFullscreen !== undefined
+                ? windowRef.visibilityBeforeFullscreen
+                : visibilityBeforeFullscreen;
         Player.toggleMiniPlayer();
         showControls();
     }
@@ -509,7 +517,7 @@ Item {
         color: Qt.rgba(22/255,22/255,24/255,0.72)
         border.width: 1
         border.color: Qt.rgba(1,1,1,0.12)
-        visible: Player.buffering && Player.errorMessage === ""
+        visible: Player.buffering && !Player.reconnecting && Player.errorMessage === ""
 
         RowLayout {
             id: bufferingRow
@@ -536,6 +544,115 @@ Item {
                 color: Theme.onVideo
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 48)
+        height: reconnectColumn.implicitHeight + 40
+        radius: Theme.radiusLg
+        color: Qt.rgba(22/255,22/255,24/255,0.82)
+        border.width: 1
+        border.color: Qt.rgba(1,1,1,0.12)
+        visible: Player.reconnecting
+        z: 6
+
+        ColumnLayout {
+            id: reconnectColumn
+            anchors.centerIn: parent
+            width: parent.width - 40
+            spacing: 10
+
+            Icon {
+                Layout.alignment: Qt.AlignHCenter
+                name: "reload"
+                size: 34
+                color: Theme.primary
+
+                RotationAnimation on rotation {
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                    running: Player.reconnecting
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: qsTr("Riconnessione… tentativo %1 di %2")
+                          .arg(Player.reconnectAttempt)
+                          .arg(Player.reconnectMaxAttempts)
+                color: Theme.onVideo
+                font.pixelSize: 16
+                font.weight: Font.Bold
+                wrapMode: Text.Wrap
+            }
+
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: Player.isLive
+                      ? qsTr("Lo stream si è interrotto: Streamix riprova da sola.")
+                      : qsTr("Lo stream si è interrotto: la riproduzione riprenderà dalla posizione raggiunta.")
+                color: Theme.onVideoSecondary
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 4
+                spacing: 10
+
+                Rectangle {
+                    Layout.preferredWidth: cancelReconnectText.implicitWidth + 28
+                    Layout.preferredHeight: 40
+                    radius: Theme.radiusMd
+                    color: Qt.rgba(1,1,1,0.18)
+                    border.width: 1
+                    border.color: Qt.rgba(1,1,1,0.12)
+
+                    Text {
+                        id: cancelReconnectText
+                        anchors.centerIn: parent
+                        text: qsTr("Annulla")
+                        color: Theme.onVideo
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Player.cancelReconnect()
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: closeReconnectText.implicitWidth + 28
+                    Layout.preferredHeight: 40
+                    radius: Theme.radiusMd
+                    color: Theme.primary
+
+                    Text {
+                        id: closeReconnectText
+                        anchors.centerIn: parent
+                        text: qsTr("Chiudi")
+                        color: Theme.textOnPrimary
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.closePlayer()
+                    }
+                }
             }
         }
     }

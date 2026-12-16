@@ -2,6 +2,7 @@ import QtQuick
 import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 
 ApplicationWindow {
     id: window
@@ -15,7 +16,56 @@ ApplicationWindow {
     color: Theme.background
 
 
-    property string activeTab: "home"
+    property string activeTab: AppSettings.initialTab()
+    property int visibilityBeforeFullscreen: Window.Windowed
+    property bool startupApplied: false
+
+    function toggleWindowFullscreen() {
+        if (visibility === Window.FullScreen) {
+            visibility = visibilityBeforeFullscreen;
+        } else {
+            visibilityBeforeFullscreen = visibility;
+            visibility = Window.FullScreen;
+        }
+    }
+
+    onActiveTabChanged: AppSettings.setLastTab(activeTab)
+    onXChanged: geometryTimer.restart()
+    onYChanged: geometryTimer.restart()
+    onWidthChanged: geometryTimer.restart()
+    onHeightChanged: geometryTimer.restart()
+    onClosing: {
+        if (visibility === Window.Windowed)
+            AppSettings.saveGeometry(x, y, width, height);
+        AppSettings.setLastTab(activeTab);
+    }
+
+    Timer {
+        id: geometryTimer
+        interval: 400
+        onTriggered: {
+            if (window.startupApplied
+                    && window.visibility === Window.Windowed)
+                AppSettings.saveGeometry(window.x, window.y,
+                                         window.width, window.height);
+        }
+    }
+
+    Component.onCompleted: {
+        const geometry = AppSettings.restoredGeometry();
+        x = geometry.x;
+        y = geometry.y;
+        width = geometry.width;
+        height = geometry.height;
+        if (AppSettings.windowMode === "maximized") {
+            visibility = Window.Maximized;
+        } else if (AppSettings.windowMode === "fullscreen") {
+            visibilityBeforeFullscreen = Window.Windowed;
+            visibility = Window.FullScreen;
+        }
+        Epg.setGuideActive(activeTab === "epg");
+        startupApplied = true;
+    }
     property string searchQuery: ""
 
     readonly property bool textFieldFocused: activeFocusItem !== null
@@ -336,6 +386,19 @@ ApplicationWindow {
         sequence: "Escape"
         enabled: Player.open && !window.loginOpen && !window.textFieldFocused
         onActivated: playerView.handleEscape()
+    }
+
+    Shortcut {
+        sequence: "F11"
+        enabled: !window.textFieldFocused
+        onActivated: window.toggleWindowFullscreen()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: !Player.open && !window.textFieldFocused
+                 && window.visibility === Window.FullScreen
+        onActivated: window.toggleWindowFullscreen()
     }
 
     EpgModal {

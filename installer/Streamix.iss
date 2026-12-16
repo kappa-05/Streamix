@@ -2,7 +2,7 @@
 ; disinstallazione: qui sotto non c'e' nessuna regola che li cancelli.
 
 #ifndef AppVersion
-  #define AppVersion "1.2.1"
+  #define AppVersion "1.3.0"
 #endif
 #ifndef StagingDir
   #define StagingDir "..\dist\staging"

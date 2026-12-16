@@ -52,6 +52,11 @@ class PlayerController : public QObject {
     Q_PROPERTY(bool canZap READ canZap NOTIFY stateChanged)
     Q_PROPERTY(bool miniPlayer READ miniPlayer NOTIFY stateChanged)
     Q_PROPERTY(QString liveStreamFormat READ liveStreamFormat NOTIFY stateChanged)
+    Q_PROPERTY(bool subtitlesOnByDefault READ subtitlesOnByDefault NOTIFY stateChanged)
+    Q_PROPERTY(QString subtitleLanguage READ subtitleLanguage NOTIFY stateChanged)
+    Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY stateChanged)
+    Q_PROPERTY(int reconnectAttempt READ reconnectAttempt NOTIFY stateChanged)
+    Q_PROPERTY(int reconnectMaxAttempts READ reconnectMaxAttempts CONSTANT)
     // Diagnostica (Blocco 8b): righe {label, value} con valori reali
     // libmpv, aggiornate con refreshDiagnostics(). Mai URL/credenziali.
     Q_PROPERTY(QVariantList diagnosticsRows READ diagnosticsRows NOTIFY diagnosticsChanged)
@@ -95,6 +100,11 @@ public:
     bool canZap() const { return isLive() && m_zapList.size() >= 2; }
     bool miniPlayer() const { return m_miniPlayer; }
     QString liveStreamFormat() const { return m_liveStreamFormat; }
+    bool subtitlesOnByDefault() const { return m_subtitlesOnByDefault; }
+    QString subtitleLanguage() const { return m_subtitleLanguage; }
+    bool reconnecting() const { return m_pendingAutoRetry; }
+    int reconnectAttempt() const { return m_reconnectAttempt; }
+    int reconnectMaxAttempts() const { return 5; }
     void setLiveFormatAccount(const std::optional<Account> &account);
     QVariantList diagnosticsRows() const { return m_diagnosticsRows; }
     QStringList diagnosticsErrors() const { return m_diagnosticsErrors; }
@@ -126,6 +136,11 @@ public:
     static void parseTrackList(const mpv_node &node, QVariantList *audioTracks,
                                QVariantList *subtitleTracks, int *activeAudio,
                                int *activeSubtitle);
+    static QString normalizeSubtitleLanguage(const QString &language);
+    static int chooseSubtitleTrack(const QVariantList &tracks, bool enabled,
+                                   const QString &language);
+    static int reconnectDelayMs(int attempt);
+    static bool shouldResetReconnect(int attempt, qint64 stableMs);
     static QString trackLabel(const QString &type, int id, const QString &title,
                               const QString &language, const QString &codec);
 
@@ -170,6 +185,9 @@ public:
     Q_INVOKABLE void setMiniPlayer(bool mini);
     Q_INVOKABLE void toggleMiniPlayer();
     Q_INVOKABLE void setLiveStreamFormat(const QString &format);
+    Q_INVOKABLE void setSubtitlesOnByDefault(bool enabled);
+    Q_INVOKABLE void setSubtitleLanguage(const QString &language);
+    Q_INVOKABLE void cancelReconnect();
     Q_INVOKABLE void refreshDiagnostics();
     Q_INVOKABLE bool copyDiagnosticsReport();
     Q_INVOKABLE void retry();
@@ -189,6 +207,7 @@ signals:
     void tracksChanged();
     void diagnosticsChanged();
     void channelZapped(const CatalogItem &item);
+    void liveOpened(const CatalogItem &item);
 
 private:
     bool ensureMpv();
@@ -205,8 +224,10 @@ private:
     void setError(const QString &message);
     void applyVolumeToMpv();
     void zap(int direction);
-    bool scheduleAutoRetry();
+    bool scheduleReconnect(bool liveFallback = false);
     bool scheduleLiveFallback();
+    void applySubtitleDefault();
+    void setSubtitleTrackInternal(int id, bool manual);
     QString liveFormatSettingsKey() const;
     void handleTerminalError(const QString &message);
     void checkWatchdog(double position, bool havePosition);
@@ -254,13 +275,20 @@ private:
     int m_pollTicks = 0;
 
     QVector<CatalogItem> m_zapList;
+    std::optional<CatalogItem> m_currentLiveItem;
+    bool m_liveOpenedEmitted = false;
     QString m_currentCategoryId;
     bool m_miniPlayer = false;
     QTimer m_retryTimer;
     quint64 m_loadGeneration = 0;
     quint64 m_retryGeneration = 0;
-    bool m_autoRetryUsed = false;
+    int m_reconnectAttempt = 0;
     bool m_pendingAutoRetry = false;
+    bool m_subtitlesOnByDefault = false;
+    QString m_subtitleLanguage = QStringLiteral("auto");
+    bool m_subtitleDefaultApplied = false;
+    std::optional<int> m_manualSubtitleTrack;
+    qint64 m_stableSinceMs = -1;
     QString m_liveStreamFormat = QStringLiteral("auto");
     QString m_liveFormatAccountId;
     QString m_liveFormatUsed;

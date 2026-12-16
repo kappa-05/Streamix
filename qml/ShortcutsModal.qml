@@ -16,13 +16,13 @@ Item {
         { key: "↑ / ↓", desc: "Aumenta / Diminuisci volume (±5%)" },
         { key: "Rotella Mouse", desc: "Regola volume rapidamente" },
         { key: "Clic Video", desc: "Riproduci / Pausa" },
-        { key: "Doppio Clic / F", desc: "Schermo intero" },
+        { key: "Doppio Clic / F / F11", desc: "Schermo intero (F11 ovunque)" },
         { key: "A", desc: "Formato video (Adatta / Riempi / Allunga)" },
         { key: "M", desc: "Attiva / Disattiva muto" },
         { key: "P", desc: "Mini-player (finestra mobile nella stessa finestra)" },
         { key: "C", desc: "Cicla le tracce dei sottotitoli" },
         { key: "0 - 9", desc: "Salta rapidamente dal 0% al 90%" },
-        { key: "Esc", desc: "Chiudi modale, esci da mini-player o chiudi player" },
+        { key: "Esc", desc: "Esci da schermo intero, chiudi modale/mini-player o player" },
         { key: "? / H", desc: "Mostra / Nascondi questa guida scorciatoie" }
     ]
 

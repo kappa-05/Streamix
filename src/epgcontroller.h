@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
+#include <QSet>
 #include <QObject>
 #include <QString>
 #include <QTimeZone>
@@ -31,6 +32,14 @@ struct EpgProgram {
     QString startText;
     QString endText;
     bool nowPlaying = false;
+    int progressPercent = -1;
+};
+
+struct EpgCurrentProgram {
+    bool available = false;
+    QString title;
+    QString startText;
+    QString endText;
     int progressPercent = -1;
 };
 
@@ -118,6 +127,8 @@ public:
     void setPlayingItem(const std::optional<CatalogItem> &item);
 
     QString currentSubtitleFor(const CatalogItem &item) const;
+    EpgCurrentProgram currentProgramFor(const CatalogItem &item) const;
+    void ensureCurrentPrograms(const QVector<CatalogItem> &items);
 
     bool loading() const { return m_loading; }
     bool modalOpen() const { return m_modalOpen; }
@@ -218,6 +229,7 @@ private:
     std::optional<CatalogItem> m_playingItem;
 
     QHash<QString, CacheEntry> m_cache;
+    QSet<QString> m_fetchingKeys;
     EpgChannelModel m_channelModel;
     EpgProgramModel m_programModel;
 

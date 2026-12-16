@@ -7,6 +7,7 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QHash>
 #include <QSettings>
 #include <QUrl>
 #include <QVariantMap>
@@ -17,7 +18,8 @@
 namespace {
 
 constexpr int kPollIntervalMs = 500;
-constexpr int kAutoRetryDelayMs = 2000;
+constexpr int kMaxReconnectAttempts = 5;
+constexpr qint64 kStablePlaybackResetMs = 30000;
 constexpr qint64 kStallThresholdMs = 15000;
 constexpr int kStartupTimeoutMs = 20000;
 
@@ -64,12 +66,19 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
     m_volume = std::clamp(settings.value(QStringLiteral("player/volume"), 1.0).toDouble(),
                           0.0, 1.0);
     m_muted = settings.value(QStringLiteral("player/muted"), false).toBool();
+    m_subtitlesOnByDefault =
+        settings.value(QStringLiteral("player/subtitlesOnByDefault"), false)
+            .toBool();
+    m_subtitleLanguage = normalizeSubtitleLanguage(
+        settings.value(QStringLiteral("player/subtitleLanguage"),
+                       QStringLiteral("auto"))
+            .toString());
     m_context.type = QStringLiteral("live");
 
     m_pollTimer.setInterval(kPollIntervalMs);
     connect(&m_pollTimer, &QTimer::timeout, this, &PlayerController::pollPlayback);
     m_retryTimer.setSingleShot(true);
-    m_retryTimer.setInterval(kAutoRetryDelayMs);
+    m_retryTimer.setInterval(reconnectDelayMs(1));
     connect(&m_retryTimer, &QTimer::timeout, this, [this]() {
         if (!m_open || m_retryGeneration != m_loadGeneration)
             return;
@@ -194,6 +203,111 @@ void PlayerController::setLiveStreamFormat(const QString &format)
     emit stateChanged();
 }
 
+
+QString PlayerController::normalizeSubtitleLanguage(const QString &language)
+{
+    const QString clean = language.trimmed().toLower();
+    static const QStringList supported = {
+        QStringLiteral("it"), QStringLiteral("en"), QStringLiteral("fr"),
+        QStringLiteral("de"), QStringLiteral("es"), QStringLiteral("pt")};
+    return supported.contains(clean) ? clean : QStringLiteral("auto");
+}
+
+int PlayerController::chooseSubtitleTrack(const QVariantList &tracks,
+                                          bool enabled,
+                                          const QString &language)
+{
+    if (!enabled || tracks.isEmpty())
+        return -1;
+    const QString wanted = normalizeSubtitleLanguage(language);
+    if (wanted == QStringLiteral("auto"))
+        return tracks.first().toMap().value(QStringLiteral("id")).toInt();
+
+    static const QHash<QString, QStringList> aliases = {
+        {QStringLiteral("it"),
+         {QStringLiteral("it"), QStringLiteral("ita"),
+          QStringLiteral("italian"), QStringLiteral("italiano")}},
+        {QStringLiteral("en"),
+         {QStringLiteral("en"), QStringLiteral("eng"),
+          QStringLiteral("english"), QStringLiteral("inglese")}},
+        {QStringLiteral("fr"),
+         {QStringLiteral("fr"), QStringLiteral("fra"),
+          QStringLiteral("fre"), QStringLiteral("french"),
+          QStringLiteral("francais"), QStringLiteral("français"),
+          QStringLiteral("francese")}},
+        {QStringLiteral("de"),
+         {QStringLiteral("de"), QStringLiteral("deu"),
+          QStringLiteral("ger"), QStringLiteral("german"),
+          QStringLiteral("deutsch"), QStringLiteral("tedesco")}},
+        {QStringLiteral("es"),
+         {QStringLiteral("es"), QStringLiteral("spa"),
+          QStringLiteral("spanish"), QStringLiteral("espanol"),
+          QStringLiteral("español"), QStringLiteral("spagnolo")}},
+        {QStringLiteral("pt"),
+         {QStringLiteral("pt"), QStringLiteral("por"),
+          QStringLiteral("portuguese"), QStringLiteral("portugues"),
+          QStringLiteral("português"), QStringLiteral("portoghese")}}};
+    const QStringList wantedAliases = aliases.value(wanted);
+    for (const QVariant &track : tracks) {
+        const QVariantMap map = track.toMap();
+        QString code = map.value(QStringLiteral("language"))
+                           .toString()
+                           .trimmed()
+                           .toLower();
+        code = code.split(QLatin1Char('-')).first()
+                   .split(QLatin1Char('_'))
+                   .first();
+        if (wantedAliases.contains(code))
+            return map.value(QStringLiteral("id")).toInt();
+    }
+    for (const QVariant &track : tracks) {
+        const QVariantMap map = track.toMap();
+        const QString label = map.value(QStringLiteral("label"))
+                                  .toString()
+                                  .toLower();
+        for (const QString &alias : wantedAliases) {
+            if (alias.size() > 3 && label.contains(alias))
+                return map.value(QStringLiteral("id")).toInt();
+        }
+    }
+    return tracks.first().toMap().value(QStringLiteral("id")).toInt();
+}
+
+void PlayerController::setSubtitlesOnByDefault(bool enabled)
+{
+    if (m_subtitlesOnByDefault == enabled)
+        return;
+    m_subtitlesOnByDefault = enabled;
+    QSettings().setValue(QStringLiteral("player/subtitlesOnByDefault"),
+                         enabled);
+    emit stateChanged();
+}
+
+void PlayerController::setSubtitleLanguage(const QString &language)
+{
+    const QString clean = normalizeSubtitleLanguage(language);
+    if (m_subtitleLanguage == clean)
+        return;
+    m_subtitleLanguage = clean;
+    QSettings().setValue(QStringLiteral("player/subtitleLanguage"), clean);
+    emit stateChanged();
+}
+
+int PlayerController::reconnectDelayMs(int attempt)
+{
+    static const int delays[] = {2000, 4000, 8000, 15000, 30000};
+    if (attempt < 1)
+        return delays[0];
+    if (attempt > kMaxReconnectAttempts)
+        return delays[kMaxReconnectAttempts - 1];
+    return delays[attempt - 1];
+}
+
+bool PlayerController::shouldResetReconnect(int attempt, qint64 stableMs)
+{
+    return attempt > 0 && stableMs >= kStablePlaybackResetMs;
+}
+
 QString PlayerController::buildMovieUrl(const Account &account, const CatalogItem &item)
 {
     if (!item.streamUrl.trimmed().isEmpty())
@@ -248,6 +362,8 @@ void PlayerController::openLive(const Account &account, const CatalogItem &item,
     context.subtitle = subtitle;
     context.contentId = item.id;
     context.streamUrl = item.streamUrl;
+    m_currentLiveItem = item;
+    m_liveOpenedEmitted = false;
     openContext(context, std::nullopt);
 }
 
@@ -382,8 +498,11 @@ void PlayerController::resetPlaybackState()
     m_activeAudioTrack = -1;
     m_activeSubtitleTrack = -1;
     m_pollTicks = 0;
-    m_autoRetryUsed = false;
+    m_reconnectAttempt = 0;
     m_pendingAutoRetry = false;
+    m_subtitleDefaultApplied = false;
+    m_manualSubtitleTrack.reset();
+    m_stableSinceMs = -1;
     m_liveFallbackUsed = false;
     m_pendingLiveFallback = false;
     m_watchdog = WatchdogState{};
@@ -406,6 +525,8 @@ void PlayerController::openContext(const PlaybackContext &context,
     ++m_loadGeneration;
     m_retryTimer.stop();
     if (context.type != QStringLiteral("live")) {
+        m_currentLiveItem.reset();
+        m_liveOpenedEmitted = false;
         m_zapList.clear();
         m_currentCategoryId.clear();
     }
@@ -574,6 +695,8 @@ void PlayerController::setRenderContextFailed()
 
 void PlayerController::loadNow()
 {
+    m_subtitleDefaultApplied = false;
+    m_stableSinceMs = -1;
     setBuffering(true);
     m_startupGeneration = m_loadGeneration;
     m_startupTimer.start();
@@ -629,6 +752,10 @@ void PlayerController::processEvents()
                 break;
             m_startupTimer.stop();
             m_started = true;
+            if (isLive() && m_currentLiveItem && !m_liveOpenedEmitted) {
+                m_liveOpenedEmitted = true;
+                emit liveOpened(*m_currentLiveItem);
+            }
             if (m_startupMs < 0 && m_loadTimer.isValid())
                 m_startupMs = m_loadTimer.elapsed();
             if (!m_paused)
@@ -652,6 +779,10 @@ void PlayerController::processEvents()
             if (m_open) {
                 m_startupTimer.stop();
                 m_started = true;
+                if (isLive() && m_currentLiveItem && !m_liveOpenedEmitted) {
+                    m_liveOpenedEmitted = true;
+                    emit liveOpened(*m_currentLiveItem);
+                }
                 if (!m_paused)
                     setBuffering(false);
             }
@@ -686,6 +817,11 @@ void PlayerController::processEvents()
                 if (isLive()) {
                     handleTerminalError(
                         QStringLiteral("Lo stream si è interrotto."));
+                } else if (m_duration > 0
+                           && m_position < m_duration * 0.90) {
+                    saveProgress();
+                    handleTerminalError(
+                        QStringLiteral("Lo stream si è interrotto."));
                 } else {
                     if (m_duration > 0)
                         m_position = m_duration;
@@ -716,6 +852,7 @@ void PlayerController::processEvents()
                 parseTrackList(*static_cast<const mpv_node *>(prop->data),
                                &m_audioTracks, &m_subtitleTracks,
                                &m_activeAudioTrack, &m_activeSubtitleTrack);
+                applySubtitleDefault();
                 emit tracksChanged();
                 break;
             }
@@ -766,6 +903,21 @@ void PlayerController::pollPlayback()
     const bool havePos =
         m_api.getProperty(m_mpv, "time-pos", MPV_FORMAT_DOUBLE, &timePos) >= 0;
 
+    if (m_started && !m_paused && !m_buffering && !m_pendingAutoRetry
+        && m_errorMessage.isEmpty()) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (m_stableSinceMs < 0) {
+            m_stableSinceMs = now;
+        } else if (shouldResetReconnect(m_reconnectAttempt,
+                                        now - m_stableSinceMs)) {
+            m_reconnectAttempt = 0;
+            m_stableSinceMs = -1;
+            emit stateChanged();
+        }
+    } else {
+        m_stableSinceMs = -1;
+    }
+
     if (isLive()) {
         double cacheTime = 0;
         const bool haveCache =
@@ -806,6 +958,9 @@ void PlayerController::pollPlayback()
     if (changed)
         emit positionChanged();
 
+    checkWatchdog(timePos, havePos);
+    if (m_pendingAutoRetry)
+        return;
     updateAutoNext();
 
     if (++m_pollTicks >= 10) {
@@ -890,6 +1045,7 @@ void PlayerController::refreshTracks()
     parseTrackList(node, &m_audioTracks, &m_subtitleTracks, &m_activeAudioTrack,
                    &m_activeSubtitleTrack);
     m_api.freeNodeContents(&node);
+    applySubtitleDefault();
     emit tracksChanged();
 }
 
@@ -984,7 +1140,7 @@ void PlayerController::parseTrackList(const mpv_node &node,
 
 void PlayerController::togglePlayPause()
 {
-    if (!m_mpv || !m_open || !m_errorMessage.isEmpty())
+    if (!m_mpv || !m_open || !m_errorMessage.isEmpty() || m_pendingAutoRetry)
         return;
     int pauseFlag = m_paused ? 0 : 1;
     m_api.setProperty(m_mpv, "pause", MPV_FORMAT_FLAG, &pauseFlag);
@@ -992,7 +1148,8 @@ void PlayerController::togglePlayPause()
 
 void PlayerController::seekTo(double seconds)
 {
-    if (!m_mpv || !m_open || isLive() || !std::isfinite(seconds))
+    if (!m_mpv || !m_open || isLive() || m_pendingAutoRetry
+        || !std::isfinite(seconds))
         return;
     double target = std::max(0.0, seconds);
     if (m_duration > 0)
@@ -1085,8 +1242,41 @@ void PlayerController::setAudioTrack(int id)
 
 void PlayerController::setSubtitleTrack(int id)
 {
+    setSubtitleTrackInternal(id, true);
+}
+
+void PlayerController::applySubtitleDefault()
+{
+    if (!m_open || m_subtitleDefaultApplied || m_subtitleTracks.isEmpty())
+        return;
+    m_subtitleDefaultApplied = true;
+    if (m_manualSubtitleTrack) {
+        const int manual = *m_manualSubtitleTrack;
+        if (manual < 0) {
+            setSubtitleTrackInternal(-1, false);
+            return;
+        }
+        for (const QVariant &track : m_subtitleTracks) {
+            if (track.toMap().value(QStringLiteral("id")).toInt() == manual) {
+                setSubtitleTrackInternal(manual, false);
+                return;
+            }
+        }
+    }
+    setSubtitleTrackInternal(
+        chooseSubtitleTrack(m_subtitleTracks, m_subtitlesOnByDefault,
+                            m_subtitleLanguage),
+        false);
+}
+
+void PlayerController::setSubtitleTrackInternal(int id, bool manual)
+{
     if (!m_mpv || !m_open)
         return;
+    if (manual) {
+        m_manualSubtitleTrack = id;
+        m_subtitleDefaultApplied = true;
+    }
     m_api.setPropertyString(m_mpv, "sid",
                             id < 0 ? "no" : QByteArray::number(id).constData());
     m_activeSubtitleTrack = id;
@@ -1224,7 +1414,7 @@ void PlayerController::retry()
         return;
     m_retryTimer.stop();
     m_pendingAutoRetry = false;
-    m_autoRetryUsed = false;
+    m_reconnectAttempt = 0;
     m_liveFallbackUsed = false;
     m_pendingLiveFallback = false;
     if (isLive() && m_context.account.accountType != QStringLiteral("m3u")
@@ -1253,6 +1443,8 @@ void PlayerController::close()
     m_startupTimer.stop();
     ++m_loadGeneration;
     m_open = false;
+    m_currentLiveItem.reset();
+    m_liveOpenedEmitted = false;
     m_miniPlayer = false;
     m_zapList.clear();
     m_currentCategoryId.clear();
@@ -1287,17 +1479,26 @@ void PlayerController::setError(const QString &message)
     }
 }
 
-bool PlayerController::scheduleAutoRetry()
+bool PlayerController::scheduleReconnect(bool liveFallback)
 {
-    if (m_autoRetryUsed || m_currentUrl.isEmpty() || !m_open)
+    if (m_reconnectAttempt >= kMaxReconnectAttempts
+        || m_currentUrl.isEmpty() || !m_open || m_pendingAutoRetry)
         return false;
-    m_autoRetryUsed = true;
-    m_pendingAutoRetry = true;
+    ++m_reconnectAttempt;
     ++m_autoRetries;
+    m_pendingAutoRetry = true;
+    m_pendingLiveFallback = liveFallback;
+    if (liveFallback)
+        m_liveFallbackUsed = true;
     m_retryGeneration = m_loadGeneration;
+    m_started = false;
+    m_stableSinceMs = -1;
+    m_startupTimer.stop();
     setBuffering(true);
+    m_retryTimer.setInterval(reconnectDelayMs(m_reconnectAttempt));
     m_retryTimer.start();
     m_pollTimer.start();
+    emit stateChanged();
     return true;
 }
 
@@ -1309,21 +1510,26 @@ bool PlayerController::scheduleLiveFallback()
                                   m_context.streamUrl, m_started,
                                   m_liveFallbackUsed))
         return false;
-    m_liveFallbackUsed = true;
-    m_pendingLiveFallback = true;
-    m_autoRetryUsed = true;
-    m_pendingAutoRetry = true;
-    ++m_autoRetries;
-    m_retryGeneration = m_loadGeneration;
-    m_startupTimer.stop();
-    setBuffering(true);
-    m_retryTimer.start();
-    m_pollTimer.start();
-    return true;
+    return scheduleReconnect(true);
+}
+
+void PlayerController::cancelReconnect()
+{
+    if (!m_pendingAutoRetry)
+        return;
+    m_retryTimer.stop();
+    m_pendingAutoRetry = false;
+    m_pendingLiveFallback = false;
+    setBuffering(false);
+    setError(QStringLiteral("Riconnessione annullata.\n"
+                            "Premi Riprova per tentare di nuovo."));
+    emit stateChanged();
 }
 
 void PlayerController::handleTerminalError(const QString &message)
 {
+    if (m_pendingAutoRetry)
+        return;
     QString clean = message;
     clean.remove(m_currentUrl);
     clean = XtreamClient::sanitizeDetail(clean.simplified());
@@ -1336,8 +1542,15 @@ void PlayerController::handleTerminalError(const QString &message)
     }
     if (scheduleLiveFallback())
         return;
-    if (scheduleAutoRetry())
+    if (scheduleReconnect())
         return;
+    if (m_reconnectAttempt >= kMaxReconnectAttempts) {
+        setError(message
+                 + QStringLiteral("\nRiconnessione non riuscita dopo %1 "
+                                  "tentativi.")
+                       .arg(kMaxReconnectAttempts));
+        return;
+    }
     setError(message);
 }
 
@@ -1388,7 +1601,7 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
     }
     if (state->recoveries == 0)
         return 1;
-    if (state->recoveries == 1 && state->lastRecoveryAt >= 0
+    if (state->recoveries >= 1 && state->lastRecoveryAt >= 0
         && nowMs - state->lastRecoveryAt >= kStallThresholdMs)
         return 2;
     return 0;
@@ -1405,7 +1618,9 @@ void PlayerController::watchdogOnRecovery(WatchdogState *state, qint64 nowMs)
 
 void PlayerController::checkWatchdog(double position, bool havePosition)
 {
-    if (!isLive() || !m_open)
+    if (!m_open || m_pendingAutoRetry)
+        return;
+    if (!isLive() && m_duration > 0 && position >= m_duration - 2.0)
         return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const bool switching = !m_started || m_pendingLoad || m_pendingAutoRetry;
@@ -1415,8 +1630,13 @@ void PlayerController::checkWatchdog(double position, bool havePosition)
     if (action == 0)
         return;
     watchdogOnRecovery(&m_watchdog, now);
-    startPlayback();
-    emit stateChanged();
+    if (!scheduleReconnect()) {
+        setBuffering(false);
+        setError(QStringLiteral("Lo stream si è interrotto.\n"
+                                "Riconnessione non riuscita dopo %1 tentativi.")
+                     .arg(kMaxReconnectAttempts));
+        emit stateChanged();
+    }
 }
 
 // Valori reali libmpv, mai inventati: ciò che mpv non espone è
@@ -1481,7 +1701,9 @@ void PlayerController::refreshDiagnostics()
     else if (!m_errorMessage.isEmpty())
         state = QStringLiteral("Errore");
     else if (m_pendingAutoRetry)
-        state = QStringLiteral("Retry automatico in attesa");
+        state = QStringLiteral("Riconnessione in attesa (tentativo %1 di %2)")
+                    .arg(m_reconnectAttempt)
+                    .arg(kMaxReconnectAttempts);
     else if (m_paused)
         state = QStringLiteral("In pausa");
     else if (m_buffering)
@@ -1595,7 +1817,7 @@ void PlayerController::refreshDiagnostics()
            QStringLiteral("%1 eventi").arg(m_bufferingEvents));
     addRow(QStringLiteral("Tempo buffering"),
            QStringLiteral("%1 sec").arg(bufferingMs / 1000.0, 0, 'f', 1));
-    addRow(QStringLiteral("Retry automatici"), QString::number(m_autoRetries));
+    addRow(QStringLiteral("Tentativi di riconnessione"), QString::number(m_autoRetries));
     addRow(QStringLiteral("Stalli rilevati"),
            QString::number(m_watchdog.stallsDetected));
     addRow(QStringLiteral("Recuperi watchdog"),

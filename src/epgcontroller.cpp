@@ -205,6 +205,7 @@ void EpgController::setSource(const std::optional<Account> &account,
     if (!sameAccount) {
         ++m_generation;
         m_cache.clear();
+        m_fetchingKeys.clear();
         m_selectedCategory = QStringLiteral("all");
         m_search.clear();
         m_selectedItemIndex = -1;
@@ -248,6 +249,47 @@ QString EpgController::currentSubtitleFor(const CatalogItem &item) const
     const EpgProgram &current = schedule.listings.at(schedule.currentIndex);
     return QStringLiteral("%1 (%2 - %3)")
         .arg(current.title, current.startText, current.endText);
+}
+
+EpgCurrentProgram EpgController::currentProgramFor(
+    const CatalogItem &item) const
+{
+    EpgCurrentProgram result;
+    const auto it = m_cache.constFind(cacheKey(item));
+    if (it == m_cache.constEnd())
+        return result;
+    EpgSchedule schedule = it->schedule;
+    refreshProgress(schedule, nowSec());
+    if (schedule.currentIndex < 0)
+        return result;
+    const EpgProgram &current = schedule.listings.at(schedule.currentIndex);
+    result.available = true;
+    result.title = current.title;
+    result.startText = current.startText;
+    result.endText = current.endText;
+    result.progressPercent = current.progressPercent;
+    return result;
+}
+
+void EpgController::ensureCurrentPrograms(const QVector<CatalogItem> &items)
+{
+    if (!m_account || m_account->accountType == QStringLiteral("m3u"))
+        return;
+    const qint64 nowMs = m_nowSecOverride >= 0
+        ? m_nowSecOverride * 1000
+        : QDateTime::currentMSecsSinceEpoch();
+    for (const CatalogItem &item : items) {
+        if (item.id.isEmpty())
+            continue;
+        const QString key = cacheKey(item);
+        const auto it = m_cache.constFind(key);
+        if (it != m_cache.constEnd()
+            && nowMs - it->timestampMs < kCacheTtlMs)
+            continue;
+        if (m_fetchingKeys.contains(key))
+            continue;
+        fetchSchedule(item, false, m_generation);
+    }
 }
 
 QVariantList EpgController::categories() const
@@ -394,6 +436,7 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
 {
     if (!m_account)
         return;
+    m_fetchingKeys.insert(cacheKey(item));
     QUrl url(m_account->host + QStringLiteral("/player_api.php"));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("username"), m_account->username);
@@ -470,6 +513,7 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                     return;
                 }
 
+                m_fetchingKeys.remove(cacheKey(item));
                 m_cache.insert(cacheKey(item),
                                {schedule, m_nowSecOverride >= 0
                                               ? m_nowSecOverride * 1000

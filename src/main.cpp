@@ -1,3 +1,4 @@
+#include "appsettings.h"
 #include "appversion.h"
 #include "catalogcontroller.h"
 #include "detailcontroller.h"
@@ -74,6 +75,10 @@ int main(int argc, char *argv[])
 
     FavoritesStore favorites;
     LibraryController library(&catalog, &history, &favorites);
+    library.setEpgController(&epg);
+    QObject::connect(&epg, &EpgController::previewChanged, &library,
+                     [&library](const QString &, const QString &,
+                                const QString &, int) { library.refresh(); });
     library.setAccount(session.currentAccount());
     QObject::connect(&catalog, &CatalogController::stateChanged, &library,
                      [&library]() { library.refresh(); });
@@ -88,6 +93,10 @@ int main(int argc, char *argv[])
     // Dichiarato prima del motore QML: alla chiusura il motore (e il
     // renderer video) muore per primo, poi l'handle libmpv.
     PlayerController player(&history);
+    QObject::connect(&player, &PlayerController::liveOpened, &library,
+                     [&library](const CatalogItem &item) {
+                         library.recordRecentLive(item);
+                     });
     player.setLiveFormatAccount(session.currentAccount());
     const auto openItem = [&catalog, &detail, &epg, &library, &player](
                               const QString &type, const CatalogItem &item) {
@@ -207,6 +216,7 @@ int main(int argc, char *argv[])
                          library.setAccount(session.currentAccount());
                      });
 
+    AppSettings appSettings;
     UpdateController updates;
     QTimer::singleShot(4000, &updates, [&updates]() { updates.checkForUpdates(false); });
 
@@ -219,6 +229,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Library"), &library);
     engine.rootContext()->setContextProperty(QStringLiteral("Search"), &search);
     engine.rootContext()->setContextProperty(QStringLiteral("Updates"), &updates);
+    engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"),
+                                             &appSettings);
 
     QObject::connect(
         &engine,

@@ -9,6 +9,86 @@ Item {
     signal openLogin()
     signal logout()
 
+    component ChoiceChips: Flow {
+        id: chips
+        property var options: []
+        property string selected: ""
+        signal chosen(string value)
+        spacing: 6
+
+        Repeater {
+            model: chips.options
+            delegate: Rectangle {
+                required property var modelData
+                readonly property bool isSelected: chips.selected === modelData.id
+                width: chipLabel.implicitWidth + 28
+                height: 36
+                radius: Theme.radiusMd
+                color: isSelected ? Theme.primary : Theme.glassButton
+                border.width: 1
+                border.color: isSelected ? Theme.primary : Theme.border
+
+                Text {
+                    id: chipLabel
+                    anchors.centerIn: parent
+                    text: modelData.label
+                    color: isSelected ? Theme.textOnPrimary : Theme.textPrimary
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: chips.chosen(modelData.id)
+                }
+            }
+        }
+    }
+
+    component ToggleRow: RowLayout {
+        id: toggleRow
+        property string label: ""
+        property bool checked: false
+        signal toggled(bool value)
+        spacing: 10
+
+        Text {
+            Layout.fillWidth: true
+            text: toggleRow.label
+            color: Theme.textPrimary
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            wrapMode: Text.Wrap
+        }
+
+        Rectangle {
+            Layout.preferredWidth: 48
+            Layout.preferredHeight: 28
+            radius: Theme.radiusMd
+            color: toggleRow.checked ? Theme.primary : Theme.surfaceElevated
+            border.width: 1
+            border.color: toggleRow.checked ? Theme.primary : Theme.border
+
+            Rectangle {
+                width: 20
+                height: 20
+                radius: Theme.radiusSm
+                x: toggleRow.checked ? parent.width - width - 4 : 4
+                anchors.verticalCenter: parent.verticalCenter
+                color: toggleRow.checked ? Theme.textOnPrimary
+                                         : Theme.textSecondary
+                Behavior on x { NumberAnimation { duration: 140 } }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: toggleRow.toggled(!toggleRow.checked)
+            }
+        }
+    }
+
+
     Flickable {
         id: scroller
         anchors.fill: parent
@@ -274,6 +354,196 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.bottomMargin: 16
+                    implicitHeight: startupSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: startupSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 14
+                            spacing: 9
+
+                            Icon {
+                                name: "home-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Avvio")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            text: qsTr("Sezione iniziale")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        ChoiceChips {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            selected: AppSettings.startupSection
+                            options: [
+                                { id: "home", label: qsTr("Home") },
+                                { id: "last", label: qsTr("Ultima sezione usata") },
+                                { id: "live", label: qsTr("Canali Live") },
+                                { id: "vod", label: qsTr("Film VOD") },
+                                { id: "series", label: qsTr("Serie TV") },
+                                { id: "search", label: qsTr("Cerca") },
+                                { id: "favorites", label: qsTr("Preferiti") },
+                                { id: "epg", label: qsTr("Guida TV") },
+                                { id: "settings", label: qsTr("Impostazioni") }
+                            ]
+                            onChosen: function(value) {
+                                AppSettings.startupSection = value;
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 18
+                            text: qsTr("Finestra all'avvio")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        ChoiceChips {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            selected: AppSettings.windowMode
+                            options: [
+                                { id: "last", label: qsTr("Ultima dimensione e posizione") },
+                                { id: "maximized", label: qsTr("Massimizzata") },
+                                { id: "fullscreen", label: qsTr("Schermo intero") }
+                            ]
+                            onChosen: function(value) {
+                                AppSettings.windowMode = value;
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            text: qsTr("Dimensione e posizione vengono ricordate. Con F11 passi a schermo intero in qualsiasi sezione, con Esc ne esci.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: homeSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: homeSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 8
+                            spacing: 9
+
+                            Icon {
+                                name: "grid-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Home")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.bottomMargin: 8
+                            text: qsTr("Scegli quali righe mostrare in Home. Le righe vuote restano nascoste.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Continua a guardare")
+                            checked: AppSettings.showContinueRow
+                            onToggled: function(value) {
+                                AppSettings.showContinueRow = value;
+                            }
+                        }
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Preferiti live ora in onda")
+                            checked: AppSettings.showFavoriteLiveRow
+                            onToggled: function(value) {
+                                AppSettings.showFavoriteLiveRow = value;
+                            }
+                        }
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Canali visti di recente")
+                            checked: AppSettings.showRecentLiveRow
+                            onToggled: function(value) {
+                                AppSettings.showRecentLiveRow = value;
+                            }
+                        }
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Novità")
+                            checked: AppSettings.showNewRow
+                            onToggled: function(value) {
+                                AppSettings.showNewRow = value;
+                            }
+                        }
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Film")
+                            checked: AppSettings.showFilmRow
+                            onToggled: function(value) {
+                                AppSettings.showFilmRow = value;
+                            }
+                        }
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Serie TV")
+                            checked: AppSettings.showSeriesRow
+                            onToggled: function(value) {
+                                AppSettings.showSeriesRow = value;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
                     implicitHeight: playbackSection.implicitHeight + 36
                     radius: Theme.radiusMd
                     color: Theme.card
@@ -360,6 +630,52 @@ Item {
                                   : Session.accountType === "m3u"
                                     ? qsTr("Con le playlist M3U il formato è quello indicato nella playlist: questa impostazione non si applica.")
                                     : qsTr("Automatico (consigliato) parte in MPEG-TS e, se il canale non parte, riprova una volta in HLS. La scelta è salvata per questo account e vale dal prossimo canale; film e serie non cambiano.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 18
+                            Layout.preferredHeight: 40
+                            label: qsTr("Sottotitoli accesi all'avvio")
+                            checked: Player.subtitlesOnByDefault
+                            onToggled: function(value) {
+                                Player.setSubtitlesOnByDefault(value);
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 12
+                            text: qsTr("Lingua sottotitoli preferita")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        ChoiceChips {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            selected: Player.subtitleLanguage
+                            options: [
+                                { id: "auto", label: qsTr("Automatica") },
+                                { id: "it", label: qsTr("Italiano") },
+                                { id: "en", label: qsTr("Inglese") },
+                                { id: "fr", label: qsTr("Francese") },
+                                { id: "de", label: qsTr("Tedesco") },
+                                { id: "es", label: qsTr("Spagnolo") },
+                                { id: "pt", label: qsTr("Portoghese") }
+                            ]
+                            onChosen: function(value) {
+                                Player.setSubtitleLanguage(value);
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            text: qsTr("Se la lingua scelta non è disponibile, Streamix usa la prima traccia sottotitoli. Nel player puoi sempre cambiare o spegnere i sottotitoli: la scelta manuale non viene sovrascritta durante la riproduzione.")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             wrapMode: Text.Wrap

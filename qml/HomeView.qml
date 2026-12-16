@@ -276,11 +276,13 @@ Item {
             ContinueWatchingRow {
                 width: parent.width
                 filter: "all"
+                visible: AppSettings.showContinueRow && count > 0
             }
 
             Item {
                 width: parent.width
-                height: Library.historyCount > 0 ? 20 : 0
+                height: AppSettings.showContinueRow
+                        && Library.historyCount > 0 ? 20 : 0
             }
 
             component PosterSection: Column {
@@ -292,11 +294,12 @@ Item {
                 property var rowModel: null
                 property string destination: ""
                 property string subtitle: ""
+                property bool rowVisible: true
 
                 width: content.width
                 spacing: 12
                 bottomPadding: 28
-                visible: rowModel !== null && rowModel.count > 0
+                visible: rowVisible && rowModel !== null && rowModel.count > 0
 
                 RowLayout {
                     width: parent.width - 36
@@ -574,10 +577,291 @@ Item {
                 }
             }
 
+
+            component LiveSection: Column {
+                id: liveSection
+
+                property string title: ""
+                property string icon: ""
+                property string sectionKey: ""
+                property var rowModel: null
+                property bool rowVisible: true
+                property bool removable: false
+
+                width: content.width
+                spacing: 12
+                bottomPadding: 28
+                visible: rowVisible && rowModel !== null && rowModel.count > 0
+
+                RowLayout {
+                    width: parent.width - 36
+                    x: 18
+                    spacing: 9
+
+                    Icon {
+                        name: liveSection.icon
+                        size: 19
+                        color: Theme.primary
+                    }
+
+                    Text {
+                        text: liveSection.title
+                        color: Theme.textPrimary
+                        font.pixelSize: 24
+                        font.weight: Font.Bold
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Item {
+                        implicitWidth: liveSeeAllRow.implicitWidth
+                        implicitHeight: liveSeeAllRow.implicitHeight
+
+                        Row {
+                            id: liveSeeAllRow
+                            spacing: 3
+
+                            Text {
+                                text: qsTr("Vedi tutti")
+                                color: Theme.primary
+                                font.pixelSize: 12
+                                font.weight: Font.Bold
+                            }
+
+                            Icon {
+                                name: "chevron-forward"
+                                size: 15
+                                color: Theme.primary
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.navigate("live")
+                        }
+                    }
+                }
+
+                ListView {
+                    width: parent.width
+                    height: 196
+                    orientation: ListView.Horizontal
+                    spacing: 12
+                    clip: true
+                    model: liveSection.rowModel
+                    boundsBehavior: Flickable.StopAtBounds
+                    leftMargin: 16
+                    rightMargin: 16
+                    ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: Rectangle {
+                        required property int index
+                        required property string title
+                        required property string subtitle
+                        required property string detailText
+                        required property string iconUrl
+                        required property int progressPercent
+                        required property bool isFavorite
+
+                        width: 262
+                        height: 184
+                        radius: Theme.radiusMd
+                        color: liveCardHover.containsMouse ? Theme.cardHover
+                                                           : Theme.card
+                        border.width: 1
+                        border.color: liveCardHover.containsMouse
+                                      ? Theme.borderActive : Theme.borderCard
+                        clip: true
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 1
+                                Layout.rightMargin: 1
+                                Layout.topMargin: 1
+                                Layout.preferredHeight: 104
+                                radius: Theme.radiusSm
+                                color: Theme.surface
+                                clip: true
+
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: 14
+                                    source: iconUrl
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 420
+                                    visible: status === Image.Ready
+                                }
+
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "tv-outline"
+                                    size: 32
+                                    color: Theme.textMuted
+                                    visible: iconUrl === ""
+                                }
+
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.margins: 7
+                                    width: liveBadgeText.implicitWidth + 14
+                                    height: 18
+                                    radius: Theme.radiusSm
+                                    color: Theme.liveRed
+
+                                    Text {
+                                        id: liveBadgeText
+                                        anchors.centerIn: parent
+                                        text: qsTr("LIVE")
+                                        color: "#ffffff"
+                                        font.pixelSize: 9
+                                        font.weight: Font.ExtraBold
+                                        font.letterSpacing: 0.5
+                                    }
+                                }
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
+                                Layout.topMargin: 8
+                                text: title
+                                color: Theme.textPrimary
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
+                                Layout.topMargin: 2
+                                text: subtitle !== "" ? subtitle : detailText
+                                color: Theme.textMuted
+                                font.pixelSize: 11
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                                visible: text !== ""
+                            }
+
+                            Item { Layout.fillHeight: true }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 10
+                                Layout.rightMargin: 10
+                                Layout.bottomMargin: 10
+                                Layout.preferredHeight: 4
+                                radius: 2
+                                color: Theme.surfaceElevated
+                                visible: progressPercent >= 0
+
+                                Rectangle {
+                                    width: parent.width
+                                           * Math.max(0, Math.min(100, progressPercent)) / 100
+                                    height: parent.height
+                                    radius: 2
+                                    color: Theme.liveRed
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: liveCardHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Library.openCard(liveSection.sectionKey,
+                                                        index)
+                        }
+
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 6
+                            width: 28
+                            height: 28
+                            radius: Theme.radiusMd
+                            color: Qt.rgba(0, 0, 0, 0.72)
+                            z: 2
+                            visible: !liveSection.removable
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: isFavorite ? "star" : "star-outline"
+                                size: 16
+                                color: isFavorite ? Theme.accentAmber
+                                                  : Theme.onVideo
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Library.toggleCardFavorite(
+                                               liveSection.sectionKey, index)
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.margins: 6
+                            width: 28
+                            height: 28
+                            radius: Theme.radiusMd
+                            color: Qt.rgba(0, 0, 0, 0.72)
+                            z: 2
+                            visible: liveSection.removable
+
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "close"
+                                size: 15
+                                color: Theme.onVideo
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Library.removeRecentLive(index)
+                            }
+                        }
+                    }
+                }
+            }
+
+            LiveSection {
+                title: qsTr("Preferiti live ora in onda")
+                icon: "star"
+                sectionKey: "favoriteLive"
+                rowVisible: AppSettings.showFavoriteLiveRow
+                rowModel: Library.favoriteLiveModel
+            }
+
+            LiveSection {
+                title: qsTr("Canali visti di recente")
+                icon: "time-outline"
+                sectionKey: "recentLive"
+                rowVisible: AppSettings.showRecentLiveRow
+                rowModel: Library.recentLiveModel
+                removable: true
+            }
+
             PosterSection {
                 title: qsTr("Novità")
                 icon: "sparkles"
                 sectionKey: "new"
+                rowVisible: AppSettings.showNewRow
                 rowModel: Library.newModel
                 subtitle: qsTr("Ultimi 30 giorni")
             }
@@ -586,6 +870,7 @@ Item {
                 title: qsTr("Film")
                 icon: "film-outline"
                 sectionKey: "film"
+                rowVisible: AppSettings.showFilmRow
                 rowModel: Library.filmModel
                 destination: "vod"
             }
@@ -594,6 +879,7 @@ Item {
                 title: qsTr("Serie TV")
                 icon: "albums-outline"
                 sectionKey: "series"
+                rowVisible: AppSettings.showSeriesRow
                 rowModel: Library.seriesModel
                 destination: "series"
             }

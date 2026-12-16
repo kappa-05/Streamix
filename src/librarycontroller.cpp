@@ -78,6 +78,8 @@ QVariant LibraryModel::data(const QModelIndex &index, int role) const
         return card.genre;
     case PlotRole:
         return card.plot;
+    case DetailTextRole:
+        return card.detailText;
     default:
         return {};
     }
@@ -96,7 +98,8 @@ QHash<int, QByteArray> LibraryModel::roleNames() const
             {ProgressPercentRole, "progressPercent"},
             {IsFavoriteRole, "isFavorite"},
             {GenreRole, "genre"},
-            {PlotRole, "plot"}};
+            {PlotRole, "plot"},
+            {DetailTextRole, "detailText"}};
 }
 
 void LibraryModel::setCards(QVector<LibraryCard> cards)
@@ -114,12 +117,14 @@ LibraryController::LibraryController(CatalogController *catalog, HistoryStore *h
     , m_catalog(catalog)
     , m_history(history)
     , m_favorites(favorites)
+    , m_recentLive(dataDir)
     , m_dataDir(dataDir.isEmpty()
                     ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
                     : dataDir)
 {
     m_favorites->setOnChanged([this]() { refresh(); });
     m_history->setOnChanged([this]() { refresh(); });
+    m_recentLive.setOnChanged([this]() { refresh(); });
 }
 
 void LibraryController::setAccount(const std::optional<Account> &account)
@@ -136,6 +141,7 @@ void LibraryController::setAccount(const std::optional<Account> &account)
         m_catalogSeenOnce = false;
         m_favorites->setAccountId(newId);
         m_history->setAccountId(newId);
+        m_recentLive.setAccountId(newId);
     }
     refresh();
 }
@@ -238,7 +244,8 @@ QString LibraryController::homeError() const
 bool LibraryController::homeHasContent() const
 {
     return m_catalog->vodTotal() > 0 || m_catalog->seriesTotal() > 0
-        || historyCount() > 0;
+        || historyCount() > 0 || favoriteLiveCount() > 0
+        || recentLiveCount() > 0;
 }
 
 void LibraryController::refresh()
@@ -257,6 +264,7 @@ void LibraryController::rebuild()
     updateNewContent();
     rebuildFavorites();
     rebuildHistory();
+    rebuildLiveRows();
     rebuildHome();
 }
 
@@ -518,6 +526,119 @@ void LibraryController::updateNewContent()
     }
 }
 
+
+QString LibraryController::liveCategoryName(const QString &categoryId) const
+{
+    for (const CatalogCategory &category : m_catalog->liveCategoryList()) {
+        if (category.id == categoryId)
+            return category.name;
+    }
+    return {};
+}
+
+void LibraryController::recordRecentLive(const CatalogItem &item)
+{
+    if (!m_account || item.name.trimmed().isEmpty())
+        return;
+    RecentLiveEntry entry;
+    entry.key = favoriteKey(item, QStringLiteral("live"));
+    entry.contentId = m_account->accountType == QStringLiteral("m3u")
+        ? FavoritesStore::m3uContentId(item.streamUrl)
+        : item.id;
+    if (entry.contentId.isEmpty())
+        return;
+    entry.title = item.name;
+    entry.categoryId = item.categoryId;
+    m_recentLive.record(entry);
+}
+
+void LibraryController::removeRecentLive(int index)
+{
+    if (index < 0 || index >= m_recentLiveModel.cards().size())
+        return;
+    m_recentLive.remove(m_recentLiveModel.cards().at(index).key);
+}
+
+void LibraryController::rebuildLiveRows()
+{
+    QVector<LibraryCard> favoriteCards;
+    QVector<CatalogItem> favoriteItems;
+    for (const FavoriteEntry &entry : m_favorites->entries()) {
+        if (entry.type != QStringLiteral("live"))
+            continue;
+        LibraryCard card;
+        card.type = QStringLiteral("live");
+        card.title = entry.title;
+        card.badgeText = QStringLiteral("LIVE");
+        card.progressPercent = -1;
+        card.key = entry.key;
+        card.isFavorite = true;
+        card.favorite = entry;
+        card.detailText = liveCategoryName(entry.categoryId);
+        if (const auto item = resolveItem(QStringLiteral("live"),
+                                          entry.contentId, entry.key)) {
+            card.item = item;
+            card.title = item->name;
+            card.iconUrl = item->iconUrl;
+            card.detailText = liveCategoryName(item->categoryId);
+            favoriteItems.append(*item);
+            if (m_epg) {
+                const EpgCurrentProgram program = m_epg->currentProgramFor(*item);
+                if (program.available) {
+                    card.subtitle = program.title;
+                    card.progressPercent = program.progressPercent;
+                    card.percent = program.progressPercent;
+                    if (!program.startText.isEmpty()
+                        && !program.endText.isEmpty())
+                        card.detailText = QStringLiteral("%1 - %2")
+                                              .arg(program.startText,
+                                                   program.endText);
+                }
+            }
+        }
+        favoriteCards.append(card);
+    }
+    m_favoriteLiveModel.setCards(favoriteCards);
+    if (m_epg && !favoriteItems.isEmpty())
+        m_epg->ensureCurrentPrograms(favoriteItems.mid(0, 24));
+
+    QVector<LibraryCard> recentCards;
+    for (const RecentLiveEntry &entry : m_recentLive.entries()) {
+        LibraryCard card;
+        card.type = QStringLiteral("live");
+        card.title = entry.title;
+        card.badgeText = QStringLiteral("LIVE");
+        card.progressPercent = -1;
+        card.key = entry.key;
+        card.detailText = liveCategoryName(entry.categoryId);
+        if (const auto item = resolveItem(QStringLiteral("live"),
+                                          entry.contentId, entry.key)) {
+            card.item = item;
+            card.title = item->name;
+            card.iconUrl = item->iconUrl;
+            card.isFavorite = isFavorite(*item, QStringLiteral("live"));
+            card.detailText = liveCategoryName(item->categoryId);
+            if (m_epg) {
+                const EpgCurrentProgram program = m_epg->currentProgramFor(*item);
+                if (program.available) {
+                    card.subtitle = program.title;
+                    card.progressPercent = program.progressPercent;
+                    card.percent = program.progressPercent;
+                }
+            }
+        } else if (m_account
+                   && m_account->accountType != QStringLiteral("m3u")) {
+            CatalogItem item;
+            item.id = entry.contentId;
+            item.name = entry.title;
+            item.categoryId = entry.categoryId;
+            card.item = item;
+        }
+        recentCards.append(card);
+    }
+    m_recentLiveModel.setCards(std::move(recentCards));
+}
+
 void LibraryController::rebuildHome()
 {
     const QVector<CatalogItem> &vod = m_catalog->items(QStringLiteral("vod"));
@@ -628,6 +749,10 @@ const LibraryModel *LibraryController::modelForSection(const QString &section) c
         return &m_filmModel;
     if (section == QStringLiteral("series"))
         return &m_seriesModel;
+    if (section == QStringLiteral("favoriteLive"))
+        return &m_favoriteLiveModel;
+    if (section == QStringLiteral("recentLive"))
+        return &m_recentLiveModel;
     return nullptr;
 }
 

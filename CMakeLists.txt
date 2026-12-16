@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Streamix
-    VERSION 1.2.1
+    VERSION 1.3.0
     DESCRIPTION "Streamix - app nativa Windows"
     LANGUAGES CXX
 )
@@ -28,6 +28,10 @@ configure_file(src/appversion.h.in
 
 qt_add_executable(Streamix
     src/main.cpp
+    src/appsettings.h
+    src/appsettings.cpp
+    src/recentlivestore.h
+    src/recentlivestore.cpp
     src/account.h
     src/credentialvault.h
     src/credentialvault.cpp
