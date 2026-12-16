@@ -28,9 +28,8 @@ Installer per-utente, senza permessi amministratore ·
 
 > [!IMPORTANT]
 > **Streamix è solo un lettore multimediale.** Non fornisce, non ospita e
-> non distribuisce canali, film, serie o playlist. Per usarlo serve una
-> playlist IPTV propria (credenziali Xtream Codes o link M3U) del tuo
-> fornitore.
+> non distribuisce canali, film, serie o playlist. Lo sviluppatore viene
+> esonerato da qualunque responsabilità sull'utilizzo di Streamix
 
 ---
 
