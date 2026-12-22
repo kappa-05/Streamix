@@ -2,6 +2,7 @@ import QtQuick
 import Streamix
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 Item {
     id: root
@@ -676,6 +677,750 @@ Item {
                             Layout.topMargin: 8
                             Layout.fillWidth: true
                             text: qsTr("Se la lingua scelta non è disponibile, Streamix usa la prima traccia sottotitoli. Nel player puoi sempre cambiare o spegnere i sottotitoli: la scelta manuale non viene sovrascritta durante la riproduzione.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: metadataSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: metadataSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 14
+                            spacing: 9
+
+                            Icon {
+                                name: "film-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Metadati")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 40
+                            label: qsTr("Arricchisci dettagli con TMDB")
+                            checked: Tmdb.enabled
+                            onToggled: function(value) {
+                                Tmdb.setEnabled(value);
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            text: qsTr("Con la tua chiave TMDB gratuita, Streamix completa trama, cast, regia, voto e locandine nei dettagli di film e serie quando il provider non li fornisce. I dati del provider restano quelli principali.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        Text {
+                            Layout.topMargin: 16
+                            text: qsTr("Chiave API TMDB")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceElevated
+                                border.width: 1
+                                border.color: Theme.border
+
+                                TextField {
+                                    id: tmdbKeyField
+                                    anchors.fill: parent
+                                    leftPadding: 12
+                                    rightPadding: 12
+                                    placeholderText: Tmdb.hasKey
+                                        ? qsTr("Chiave salvata ••••••••")
+                                        : qsTr("Incolla la tua chiave API TMDB")
+                                    placeholderTextColor: Theme.textMuted
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 13
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    background: null
+                                    echoMode: TextInput.Password
+                                    onAccepted: saveKeyButton.save()
+                                }
+                            }
+
+                            Rectangle {
+                                id: saveKeyButton
+                                Layout.preferredWidth: saveKeyLabel.implicitWidth + 28
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: tmdbKeyField.text.trim() !== ""
+                                       ? Theme.primary : Theme.glassButton
+                                border.width: 1
+                                border.color: tmdbKeyField.text.trim() !== ""
+                                              ? Theme.primary : Theme.border
+
+                                function save() {
+                                    if (Tmdb.saveKey(tmdbKeyField.text))
+                                        tmdbKeyField.text = "";
+                                }
+
+                                Text {
+                                    id: saveKeyLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Salva")
+                                    color: tmdbKeyField.text.trim() !== ""
+                                           ? Theme.textOnPrimary
+                                           : Theme.textSecondary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: saveKeyButton.save()
+                                }
+                            }
+
+                            Rectangle {
+                                visible: Tmdb.hasKey
+                                Layout.preferredWidth: removeKeyLabel.implicitWidth + 28
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.glassButton
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: removeKeyLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Rimuovi")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Tmdb.removeKey()
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 8
+                            Layout.fillWidth: true
+                            text: Tmdb.hasKey
+                                  ? qsTr("Chiave presente, protetta nella cassaforte di Windows e mai mostrata.")
+                                  : qsTr("Nessuna chiave salvata: senza chiave i dettagli restano quelli del provider.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        Text {
+                            Layout.topMargin: 16
+                            text: qsTr("Lingua metadati")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        ChoiceChips {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            selected: Tmdb.language
+                            options: [
+                                { id: "it", label: qsTr("Italiano") },
+                                { id: "en", label: qsTr("Inglese") }
+                            ]
+                            onChosen: function(value) {
+                                Tmdb.setLanguage(value);
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 14
+                            Layout.fillWidth: true
+                            text: qsTr("Privacy: solo quando apri un dettaglio, titolo e anno vengono inviati a TMDB per cercare la corrispondenza. La chiave resta sul tuo PC, protetta nella cassaforte di Windows, e non viene mai inviata ad altri servizi.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        Text {
+                            Layout.topMargin: 10
+                            Layout.fillWidth: true
+                            text: Tmdb.lastError
+                            visible: Tmdb.lastError !== ""
+                            color: Theme.accentRed
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 14
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.preferredWidth: getKeyLabel.implicitWidth + 28
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusMd
+                                color: Theme.glassButton
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: getKeyLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Ottieni chiave gratuita")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Qt.openUrlExternally(
+                                        "https://www.themoviedb.org/settings/api")
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: clearCacheLabel.implicitWidth + 28
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusMd
+                                color: Theme.glassButton
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: clearCacheLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Svuota cache metadati")
+                                        + (Tmdb.cacheCount > 0
+                                           ? " (" + Tmdb.cacheCount + ")" : "")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Tmdb.clearCache()
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 12
+                            Layout.fillWidth: true
+                            text: qsTr("Questo prodotto usa le API di TMDB ma non è approvato né certificato da TMDB.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 16
+                    implicitHeight: guideSection.implicitHeight + 36
+                    radius: Theme.radiusMd
+                    color: Theme.card
+                    border.width: 1
+                    border.color: Theme.border
+
+                    ColumnLayout {
+                        id: guideSection
+                        anchors.fill: parent
+                        anchors.margins: 18
+                        spacing: 0
+
+                        RowLayout {
+                            Layout.bottomMargin: 14
+                            spacing: 9
+
+                            Icon {
+                                name: "calendar-outline"
+                                size: 19
+                                color: Theme.primary
+                            }
+                            Text {
+                                text: qsTr("Guida TV")
+                                color: Theme.textPrimary
+                                font.pixelSize: 16
+                                font.weight: Font.Bold
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("Aggiungi sorgenti XMLTV (link o file .xml/.xml.gz) per avere la programmazione anche con playlist M3U o quando il provider non fornisce la guida. L'aggiornamento è automatico ogni giorno e manuale quando vuoi.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        ToggleRow {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 10
+                            Layout.preferredHeight: 40
+                            label: qsTr("Preferisci XMLTV alla guida del provider")
+                            checked: Xmltv.preferXmltv
+                            onToggled: function(value) {
+                                Xmltv.setPreferXmltv(value);
+                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTr("Spento: la guida del provider resta principale e XMLTV riempie i vuoti. Acceso: XMLTV è la prima scelta.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 14
+                            spacing: 10
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: qsTr("Correzione orario (minuti)")
+                                color: Theme.textPrimary
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: 110
+                                Layout.preferredHeight: 38
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceElevated
+                                border.width: 1
+                                border.color: Theme.border
+
+                                TextField {
+                                    id: offsetField
+                                    anchors.fill: parent
+                                    leftPadding: 12
+                                    rightPadding: 12
+                                    text: Xmltv.offsetMinutes
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 13
+                                    horizontalAlignment: TextInput.AlignHCenter
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    background: null
+                                    validator: IntValidator {
+                                        bottom: -720
+                                        top: 720
+                                    }
+                                    onEditingFinished: {
+                                        Xmltv.setOffsetMinutes(parseInt(text) || 0);
+                                        text = Xmltv.offsetMinutes;
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 6
+                            Layout.fillWidth: true
+                            text: qsTr("Da -720 a +720 minuti, applicata agli orari XMLTV se la guida risulta spostata.")
+                            color: Theme.textMuted
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        Repeater {
+                            model: Xmltv.sources
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                Layout.topMargin: 12
+                                implicitHeight: sourceColumn.implicitHeight + 24
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceElevated
+                                border.width: 1
+                                border.color: Theme.border
+
+                                ColumnLayout {
+                                    id: sourceColumn
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 0
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.name
+                                                color: Theme.textPrimary
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.typeLabel + " · " + modelData.locationLabel
+                                                color: Theme.textMuted
+                                                font.pixelSize: 11
+                                                elide: Text.ElideMiddle
+                                            }
+                                        }
+
+                                        ToggleRow {
+                                            Layout.preferredWidth: 64
+                                            checked: modelData.enabled
+                                            onToggled: function(value) {
+                                                Xmltv.setSourceEnabled(modelData.id, value);
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.topMargin: 8
+                                        Layout.fillWidth: true
+                                        text: modelData.updating
+                                              ? qsTr("Aggiornamento in corso…")
+                                              : (modelData.lastUpdatedText !== ""
+                                                 ? qsTr("Ultimo aggiornamento: ") + modelData.lastUpdatedText
+                                                   + " · " + modelData.channelCount + qsTr(" canali · ")
+                                                   + modelData.programCount + qsTr(" programmi")
+                                                 : qsTr("Mai aggiornata"))
+                                        color: Theme.textMuted
+                                        font.pixelSize: 11
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    Text {
+                                        Layout.topMargin: 6
+                                        Layout.fillWidth: true
+                                        visible: modelData.error !== ""
+                                        text: modelData.error
+                                        color: Theme.accentRed
+                                        font.pixelSize: 11
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    RowLayout {
+                                        Layout.topMargin: 10
+                                        spacing: 8
+
+                                        Rectangle {
+                                            Layout.preferredWidth: refreshLabel.implicitWidth + 24
+                                            Layout.preferredHeight: 34
+                                            radius: Theme.radiusMd
+                                            color: Theme.glassButton
+                                            border.width: 1
+                                            border.color: Theme.border
+
+                                            Text {
+                                                id: refreshLabel
+                                                anchors.centerIn: parent
+                                                text: modelData.updating ? qsTr("Aggiorno…") : qsTr("Aggiorna ora")
+                                                color: Theme.textPrimary
+                                                font.pixelSize: 12
+                                                font.weight: Font.Bold
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: Xmltv.refreshSource(modelData.id)
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.preferredWidth: deleteLabel.implicitWidth + 24
+                                            Layout.preferredHeight: 34
+                                            radius: Theme.radiusMd
+                                            color: Theme.glassButton
+                                            border.width: 1
+                                            border.color: Theme.border
+
+                                            Text {
+                                                id: deleteLabel
+                                                anchors.centerIn: parent
+                                                text: qsTr("Elimina")
+                                                color: Theme.accentRed
+                                                font.pixelSize: 12
+                                                font.weight: Font.Bold
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: Xmltv.removeSource(modelData.id)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 16
+                            text: qsTr("Nuova sorgente")
+                            color: Theme.textSecondary
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            Layout.preferredHeight: 40
+                            radius: Theme.radiusMd
+                            color: Theme.surfaceElevated
+                            border.width: 1
+                            border.color: Theme.border
+
+                            TextField {
+                                id: xmltvNameField
+                                anchors.fill: parent
+                                leftPadding: 12
+                                rightPadding: 12
+                                placeholderText: qsTr("Nome sorgente (facoltativo)")
+                                placeholderTextColor: Theme.textMuted
+                                color: Theme.textPrimary
+                                font.pixelSize: 13
+                                verticalAlignment: TextInput.AlignVCenter
+                                background: null
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceElevated
+                                border.width: 1
+                                border.color: Theme.border
+
+                                TextField {
+                                    id: xmltvUrlField
+                                    anchors.fill: parent
+                                    leftPadding: 12
+                                    rightPadding: 12
+                                    placeholderText: qsTr("Link XMLTV https://…")
+                                    placeholderTextColor: Theme.textMuted
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 13
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    background: null
+                                    echoMode: TextInput.Password
+                                    onAccepted: addUrlButton.add()
+                                }
+                            }
+
+                            Rectangle {
+                                id: addUrlButton
+                                Layout.preferredWidth: addUrlLabel.implicitWidth + 24
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.primary
+                                border.width: 1
+                                border.color: Theme.primary
+
+                                function add() {
+                                    if (Xmltv.addUrlSource(xmltvNameField.text, xmltvUrlField.text)) {
+                                        xmltvNameField.text = "";
+                                        xmltvUrlField.text = "";
+                                    }
+                                }
+
+                                Text {
+                                    id: addUrlLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Aggiungi link")
+                                    color: Theme.textOnPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: addUrlButton.add()
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceElevated
+                                border.width: 1
+                                border.color: Theme.border
+
+                                TextField {
+                                    id: xmltvFileField
+                                    anchors.fill: parent
+                                    leftPadding: 12
+                                    rightPadding: 12
+                                    placeholderText: qsTr("Percorso file .xml o .xml.gz")
+                                    placeholderTextColor: Theme.textMuted
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 13
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    background: null
+                                    onAccepted: addFileButton.add()
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: browseLabel.implicitWidth + 24
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.glassButton
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: browseLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Sfoglia…")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: xmltvFileDialog.open()
+                                }
+                            }
+
+                            Rectangle {
+                                id: addFileButton
+                                Layout.preferredWidth: addFileLabel.implicitWidth + 24
+                                Layout.preferredHeight: 40
+                                radius: Theme.radiusMd
+                                color: Theme.primary
+                                border.width: 1
+                                border.color: Theme.primary
+
+                                function add() {
+                                    if (Xmltv.addFileSource(xmltvNameField.text, xmltvFileField.text)) {
+                                        xmltvNameField.text = "";
+                                        xmltvFileField.text = "";
+                                    }
+                                }
+
+                                Text {
+                                    id: addFileLabel
+                                    anchors.centerIn: parent
+                                    text: qsTr("Aggiungi file")
+                                    color: Theme.textOnPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: addFileButton.add()
+                                }
+                            }
+                        }
+
+                        FileDialog {
+                            id: xmltvFileDialog
+                            title: qsTr("Scegli file XMLTV")
+                            nameFilters: [qsTr("Guide XMLTV (*.xml *.xml.gz *.gz)"), qsTr("Tutti i file (*)")]
+                            onAccepted: {
+                                xmltvFileField.text = selectedFile.toString();
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 10
+                            Layout.fillWidth: true
+                            visible: Xmltv.formError !== ""
+                            text: Xmltv.formError
+                            color: Theme.accentRed
+                            font.pixelSize: 11
+                            wrapMode: Text.Wrap
+                        }
+
+                        RowLayout {
+                            Layout.topMargin: 14
+                            spacing: 8
+
+                            Rectangle {
+                                visible: Xmltv.sources.length > 0
+                                Layout.preferredWidth: refreshAllLabel.implicitWidth + 24
+                                Layout.preferredHeight: 36
+                                radius: Theme.radiusMd
+                                color: Theme.glassButton
+                                border.width: 1
+                                border.color: Theme.border
+
+                                Text {
+                                    id: refreshAllLabel
+                                    anchors.centerIn: parent
+                                    text: Xmltv.anyUpdating ? qsTr("Aggiornamento in corso…") : qsTr("Aggiorna tutte")
+                                    color: Theme.textPrimary
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Xmltv.refreshAll()
+                                }
+                            }
+                        }
+
+                        Text {
+                            Layout.topMargin: 12
+                            Layout.fillWidth: true
+                            text: qsTr("Privacy: i link XMLTV possono contenere credenziali, per questo restano nascosti e protetti nella cassaforte di Windows; qui vedi solo nome e host. I programmi scaricati restano sul tuo PC.")
                             color: Theme.textMuted
                             font.pixelSize: 11
                             wrapMode: Text.Wrap

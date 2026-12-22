@@ -6,6 +6,7 @@
 #include <QString>
 #include <QUrl>
 
+class QFile;
 class QNetworkReply;
 
 struct UpdateReleaseInfo {
@@ -62,6 +63,9 @@ private:
     void setStatus(const QString &text);
     void finishCheck(bool manual, bool ok);
     void launchInstaller();
+    void beginDownload(bool installAfter);
+    void startDownloadRequest(const QUrl &url, int redirectsLeft);
+    void failDownload(const QString &error);
 
     QNetworkAccessManager m_network;
     QUrl m_endpoint;
@@ -77,5 +81,8 @@ private:
     QString m_statusText;
     QString m_errorText;
     QString m_downloadedPath;
+    QString m_partPath;
+    QString m_finalPath;
+    QFile *m_downloadFile = nullptr;
     QNetworkReply *m_reply = nullptr;
 };

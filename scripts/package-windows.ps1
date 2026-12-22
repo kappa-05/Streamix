@@ -70,7 +70,15 @@ $ExeSource = Join-Path $BuildBinDir "Streamix.exe"
 if (-not (Test-Path $ExeSource)) {
     Fail "Streamix.exe non trovato in '$BuildBinDir'."
 }
-Step "Build Release: $ExeSource"
+$exeVersion = (Get-Item $ExeSource).VersionInfo.FileVersion
+$exeVersionShort = ""
+if ($exeVersion -match '^(\d+\.\d+\.\d+)') {
+    $exeVersionShort = $Matches[1]
+}
+if ($exeVersionShort -ne $AppVersion) {
+    Fail "Streamix.exe in '$BuildBinDir' e' la versione '$exeVersion', ma CMakeLists.txt dichiara $AppVersion: e' una build vecchia. Ricompila in Release in Qt Creator e rilancia lo script."
+}
+Step "Build Release: $ExeSource (versione $exeVersionShort)"
 
 # Sicurezza: cancella solo dist\staging dentro il progetto, mai altro.
 $resolvedDist = [System.IO.Path]::GetFullPath($DistDir)
@@ -107,12 +115,6 @@ Step "Copio il modulo QML Streamix da: $moduleSource"
 New-Item -ItemType Directory -Force (Join-Path $StagingDir "qml") | Out-Null
 Copy-Item -Recurse $moduleSource (Join-Path $StagingDir "qml\Streamix")
 
-# L'installer e' per-utente (niente amministratore), quindi il pacchetto
-# VC++ di sistema non puo' essere installato dall'installer. Le DLL
-# redistribuibili del runtime vengono copiate accanto all'exe dalla
-# cartella Redist dei Build Tools: e' il "local deployment" previsto da
-# Microsoft. Vanno aggiornate ricompilando l'installer con Build Tools
-# aggiornati.
 Step "Copio il runtime MSVC accanto all'eseguibile..."
 $redistRoots = @(
     "${env:ProgramFiles(x86)}\Microsoft Visual Studio\18\BuildTools\VC\Redist\MSVC",
@@ -153,6 +155,10 @@ $mustExist = @(
     "Qt6Qml.dll",
     "Qt6Quick.dll",
     "platforms\qwindows.dll",
+    # QtQuick.Dialogs (scelta file XMLTV nelle Impostazioni, 1.4):
+    # windeployqt lo raccoglie scansionando gli import in qml\, ma se
+    # mancasse l'app installata si romperebbe aprendo le Impostazioni.
+    "qml\QtQuick\Dialogs\qmldir",
     "qml\Streamix\qmldir",
     "qml\Streamix\qml\Main.qml",
     "msvcp140.dll",

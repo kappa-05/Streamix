@@ -5,12 +5,14 @@ GridView {
     id: root
 
     property int columns: 5
+    property real cellTargetWidth: 0
     property bool live: false
 
     interactive: false
     clip: true
     model: 18
-    cellWidth: Math.floor(width / Math.max(1, columns))
+    cellWidth: cellTargetWidth > 0 ? cellTargetWidth
+                                    : width / Math.max(1, columns)
     cellHeight: live ? 100 : Math.floor((cellWidth - 12) * 1.5) + 92
 
     delegate: Item {
@@ -27,8 +29,6 @@ GridView {
             color: Theme.card
             border.width: 1
             border.color: Theme.borderCard
-            opacity: 0.55
-
             SequentialAnimation on opacity {
                 loops: Animation.Infinite
                 NumberAnimation { from: 0.35; to: 0.75; duration: 700 }

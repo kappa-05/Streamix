@@ -506,8 +506,13 @@ Item {
                                 MouseArea {
                                     Layout.preferredWidth: 28
                                     Layout.preferredHeight: 28
+                                    enabled: !Session.busy
+                                    opacity: Session.busy ? 0.6 : 1
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: Session.deleteSaved(modelData.id)
+                                    onClicked: {
+                                        if (!Session.busy)
+                                            Session.deleteSaved(modelData.id);
+                                    }
 
                                     Icon {
                                         anchors.centerIn: parent

@@ -6,6 +6,7 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <optional>
 
@@ -26,6 +27,14 @@ public:
                                                      QString *error);
 
     static QString sanitizeDetail(const QString &detail);
+    static QString sanitizeDetail(const QString &detail,
+                                  const QStringList &secrets);
+
+    static QString accountIdFor(const QString &host, const QString &username);
+    static QString legacyAccountIdFor(const QString &host,
+                                      const QString &username);
+    static bool isLegacyAccountId(const QString &id, const QString &host,
+                                  const QString &username);
 
     bool busy() const { return m_busy; }
 

@@ -3,6 +3,7 @@
 #include "account.h"
 #include "catalogcontroller.h"
 #include "historystore.h"
+#include "keepawake.h"
 #include "mpvapi.h"
 #include "playbacktypes.h"
 
@@ -232,6 +233,7 @@ private:
     void handleTerminalError(const QString &message);
     void checkWatchdog(double position, bool havePosition);
     void setBuffering(bool buffering);
+    void updateKeepAwake();
     QString mpvStringProperty(const char *name) const;
     bool mpvDoubleProperty(const char *name, double *value) const;
     bool mpvIntProperty(const char *name, long long *value) const;
@@ -240,6 +242,7 @@ private:
     static void wakeupCallback(void *ctx);
 
     HistoryStore *m_history = nullptr;
+    KeepAwake m_keepAwake;
     MpvApi m_api;
     mpv_handle *m_mpv = nullptr;
 
@@ -250,6 +253,7 @@ private:
     bool m_buffering = false;
     bool m_started = false;
     bool m_renderReady = false;
+    bool m_renderFailed = false;
     bool m_pendingLoad = false;
     QString m_errorMessage;
     double m_volume = 1.0;

@@ -13,15 +13,13 @@
 #include <QString>
 #include <QTimeZone>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantList>
 #include <QVector>
 
 #include <optional>
 
-// Credenziali solo in C++: a QML arrivano nomi canale, loghi e
-// programmi. Gli errori di fetch, come sulla web, si traducono in
-// guida non disponibile; il dettaglio sanificato resta disponibile
-// in errorMessage (mai mostrato con credenziali).
+class XmltvController;
 
 struct EpgProgram {
     QString id;
@@ -125,6 +123,7 @@ public:
                    quint64 revision);
 
     void setPlayingItem(const std::optional<CatalogItem> &item);
+    void setXmltvController(XmltvController *xmltv);
 
     QString currentSubtitleFor(const CatalogItem &item) const;
     EpgCurrentProgram currentProgramFor(const CatalogItem &item) const;
@@ -145,7 +144,15 @@ public:
     }
     QString scheduleChannelIcon() const
     {
-        return m_scheduleItem ? m_scheduleItem->iconUrl : QString();
+        if (!m_scheduleItem)
+            return {};
+        const QString clean = m_scheduleItem->iconUrl.trimmed();
+        const QUrl url(clean);
+        return (url.scheme() == QStringLiteral("https")
+                || url.scheme() == QStringLiteral("http"))
+                && !url.host().isEmpty()
+            ? clean
+            : QString();
     }
     int scheduleProgramCount() const { return m_schedule.listings.size(); }
     QObject *channelsModel() { return &m_channelModel; }
@@ -200,10 +207,13 @@ private:
     void fetchSchedule(const CatalogItem &item, bool isRetry, quint64 generation);
     void applySchedule(const CatalogItem &item, const EpgSchedule &schedule);
     void publishPreview(const EpgSchedule &schedule);
+    std::optional<EpgSchedule> xmltvScheduleFor(const CatalogItem &item) const;
+    void onXmltvChanged();
     QString cleanError(const QString &detail) const;
     void clearAll();
 
     QNetworkAccessManager m_network;
+    XmltvController *m_xmltv = nullptr;
     QTimer m_progressTimer;
     std::optional<Account> m_account;
     QVector<CatalogItem> m_items;

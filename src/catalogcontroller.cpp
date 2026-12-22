@@ -13,9 +13,13 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <cmath>
+#include <memory>
+
 namespace {
 
 constexpr int kCatalogTimeoutMs = 60000;
+constexpr qint64 kMaxCatalogBytes = 128LL * 1024 * 1024;
 
 const char *kCategoryActions[3] = {"get_live_categories", "get_vod_categories",
                                    "get_series_categories"};
@@ -27,7 +31,11 @@ QString fieldToString(const QJsonValue &value)
         return value.toString().trimmed();
     if (value.isDouble()) {
         const double number = value.toDouble();
-        if (number == static_cast<double>(static_cast<qint64>(number)))
+        if (!std::isfinite(number))
+            return {};
+        if (number >= -9223372036854775808.0
+            && number < 9223372036854775808.0
+            && number == std::trunc(number))
             return QString::number(static_cast<qint64>(number));
         return QString::number(number);
     }
@@ -43,14 +51,28 @@ QString ratingText(const QJsonObject &obj)
         rating = obj.value(QStringLiteral("rating_5based"));
     }
     if (rating.isDouble()) {
-        if (rating.toDouble() == 0)
+        const double value = rating.toDouble();
+        if (!std::isfinite(value) || value == 0)
             return {};
-        return QString::number(rating.toDouble(), 'f', 1);
+        return QString::number(qBound(0.0, value, 10.0), 'f', 1);
     }
     const QString text = rating.toString().trimmed();
     if (text.isEmpty() || text == QStringLiteral("0") || text == QStringLiteral("0.0"))
         return {};
     return text.left(3);
+}
+
+QString safeImageUrl(const QString &url)
+{
+    QString clean = url.trimmed();
+    if (clean.startsWith(QStringLiteral("//")))
+        clean = QStringLiteral("http:") + clean;
+    const QUrl parsed(clean);
+    const QString scheme = parsed.scheme().toLower();
+    if ((scheme != QStringLiteral("http") && scheme != QStringLiteral("https"))
+        || parsed.host().isEmpty())
+        return {};
+    return clean;
 }
 
 }
@@ -373,11 +395,13 @@ void CatalogController::clearAll()
 void CatalogController::startLoad()
 {
     const quint64 generation = ++m_generation;
-    m_pending = 0;
+    const bool m3u = m_account
+        && m_account->accountType == QStringLiteral("m3u");
+    m_pending = !m_account ? 0 : (m3u ? 1 : 6);
     for (int i = 0; i < 3; ++i)
         m_errors[i].clear();
     emit stateChanged();
-    if (m_account && m_account->accountType == QStringLiteral("m3u")) {
+    if (m3u) {
         startM3uLoad(generation);
         return;
     }
@@ -448,10 +472,26 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
-    ++m_pending;
+    if (isRetry)
+        ++m_pending;
+    const QString username = m_account->username;
+    const QString password = m_account->password;
     QNetworkReply *reply = m_network.get(request);
+    const auto tooLarge = std::make_shared<bool>(false);
+    const auto checkSize = [reply, tooLarge]() {
+        const QVariant length =
+            reply->header(QNetworkRequest::ContentLengthHeader);
+        if ((length.isValid() && length.toLongLong() > kMaxCatalogBytes)
+            || reply->bytesAvailable() > kMaxCatalogBytes) {
+            *tooLarge = true;
+            reply->abort();
+        }
+    };
+    connect(reply, &QNetworkReply::metaDataChanged, reply, checkSize);
+    connect(reply, &QNetworkReply::readyRead, reply, checkSize);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, type, categories, isRetry, generation]() {
+            [this, reply, type, categories, isRetry, generation, username,
+             password, tooLarge]() {
                 reply->deleteLater();
                 const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
                 const int httpStatus =
@@ -461,7 +501,9 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
                 QString error;
                 bool transientError = false;
 
-                if (reply->error() == QNetworkReply::TimeoutError) {
+                if (*tooLarge || body.size() > kMaxCatalogBytes) {
+                    error = QStringLiteral("Risposta del server troppo grande.");
+                } else if (reply->error() == QNetworkReply::TimeoutError) {
                     error = QStringLiteral("Timeout richiesta (60s). Il server non risponde.");
                     transientError = true;
                 } else if (httpStatus >= 400) {
@@ -470,18 +512,23 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
                     QString detail;
                     if (doc.isObject()) {
                         const QJsonObject obj = doc.object();
-                        title = obj.value(QStringLiteral("error")).toString().trimmed();
+                        title = XtreamClient::sanitizeDetail(
+                            obj.value(QStringLiteral("error")).toString(),
+                            {username, password});
                         if (title.isEmpty())
-                            title = obj.value(QStringLiteral("message")).toString().trimmed();
+                            title = XtreamClient::sanitizeDetail(
+                                obj.value(QStringLiteral("message")).toString(),
+                                {username, password});
                         detail = XtreamClient::sanitizeDetail(
-                            obj.value(QStringLiteral("detail")).toString());
+                            obj.value(QStringLiteral("detail")).toString(),
+                            {username, password});
                     }
                     if (title.isEmpty())
                         title = QStringLiteral("Errore HTTP %1").arg(httpStatus);
                     error = detail.isEmpty() ? title : title + QLatin1Char('\n') + detail;
                 } else if (reply->error() != QNetworkReply::NoError) {
-                    const QString detail =
-                        XtreamClient::sanitizeDetail(reply->errorString());
+                    const QString detail = XtreamClient::sanitizeDetail(
+                        reply->errorString(), {username, password});
                     error = QStringLiteral("Errore di connessione al server IPTV");
                     if (!detail.isEmpty())
                         error += QLatin1Char('\n') + detail;
@@ -490,15 +537,29 @@ void CatalogController::fetch(int type, bool categories, bool isRetry, quint64 g
                     const QJsonDocument doc = QJsonDocument::fromJson(body);
                     if (doc.isArray()) {
                         data = doc.array();
-                    } else if (doc.isObject()
-                               && doc.object().value(QStringLiteral("user_info")).isObject()
-                               && !doc.object()
-                                       .value(QStringLiteral("user_info"))
-                                       .toObject()
-                                       .value(QStringLiteral("auth"))
-                                       .toBool()) {
-                        error = QStringLiteral(
-                            "Credenziali non valide o accesso non autorizzato.");
+                    } else if (doc.isObject()) {
+                        const QJsonObject obj = doc.object();
+                        const QJsonValue auth = obj.value(QStringLiteral("user_info"))
+                                                    .toObject()
+                                                    .value(QStringLiteral("auth"));
+                        const bool isAuth = (auth.isDouble() && auth.toDouble() == 1)
+                            || auth.toString().trimmed() == QStringLiteral("1")
+                            || (auth.isBool() && auth.toBool());
+                        QString message = XtreamClient::sanitizeDetail(
+                            obj.value(QStringLiteral("error")).toString(),
+                            {username, password});
+                        if (message.isEmpty())
+                            message = XtreamClient::sanitizeDetail(
+                                obj.value(QStringLiteral("message")).toString(),
+                                {username, password});
+                        if (!message.isEmpty())
+                            error = message;
+                        else if (obj.value(QStringLiteral("user_info")).isObject()
+                                 && !isAuth)
+                            error = QStringLiteral(
+                                "Credenziali non valide o accesso non autorizzato.");
+                        else
+                            data = QJsonArray();
                     } else {
                         data = QJsonArray();
                     }
@@ -611,11 +672,14 @@ QVector<CatalogItem> CatalogController::parseItems(const QString &type, const QJ
             item.name = obj.value(QStringLiteral("title")).toString().trimmed();
         if (item.name.isEmpty())
             continue;
-        item.iconUrl = obj.value(QStringLiteral("stream_icon")).toString().trimmed();
+        item.iconUrl = safeImageUrl(
+            obj.value(QStringLiteral("stream_icon")).toString());
         if (item.iconUrl.isEmpty())
-            item.iconUrl = obj.value(QStringLiteral("cover")).toString().trimmed();
+            item.iconUrl = safeImageUrl(
+                obj.value(QStringLiteral("cover")).toString());
         item.categoryId = fieldToString(obj.value(QStringLiteral("category_id")));
         item.streamUrl = obj.value(QStringLiteral("direct_source")).toString().trimmed();
+        item.epgChannelId = obj.value(QStringLiteral("epg_channel_id")).toString().trimmed();
         item.ratingText = type == QStringLiteral("live") ? QString() : ratingText(obj);
         item.year = fieldToString(obj.value(QStringLiteral("year")));
         if (item.year.isEmpty())
@@ -632,11 +696,14 @@ QVector<CatalogItem> CatalogController::parseItems(const QString &type, const QJ
             item.badgeText = QStringLiteral("SERIE");
             item.subtitle = obj.value(QStringLiteral("genre")).toString().trimmed();
         } else if (type == QStringLiteral("vod")) {
-            item.containerExtension = obj.value(QStringLiteral("container_extension"))
-                                          .toString()
-                                          .trimmed()
-                                          .remove(QLatin1Char('.'))
-                                          .toLower();
+            QString extension = obj.value(QStringLiteral("container_extension"))
+                                    .toString()
+                                    .trimmed()
+                                    .toLower();
+            extension.removeIf([](const QChar ch) {
+                return !ch.isLetterOrNumber();
+            });
+            item.containerExtension = extension.left(10);
             item.badgeText = item.containerExtension.toUpper();
         }
         items.append(item);

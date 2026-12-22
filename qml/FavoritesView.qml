@@ -6,11 +6,11 @@ import QtQuick.Layouts
 Item {
     id: root
 
-    readonly property int columns: {
-        var w = root.width;
-        var base = w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3));
-        return Math.max(2, Math.round(base / Theme.gridScale));
-    }
+    readonly property real targetCellWidth: 240 * Theme.gridScale
+    readonly property real gridAvailWidth: Math.max(160, scroller.width)
+    readonly property int columns:
+        Math.max(1, Math.floor(gridAvailWidth / targetCellWidth))
+    readonly property real cellWidth: gridAvailWidth / columns
 
     ColumnLayout {
         anchors.fill: parent
@@ -108,8 +108,8 @@ Item {
                 WheelHandler {
                     acceptedModifiers: Qt.ControlModifier
                     onWheel: function(event) {
-                        if (event.angleDelta.y > 0) Theme.zoomIn();
-                        else if (event.angleDelta.y < 0) Theme.zoomOut();
+                        Theme.zoomByWheel(event.angleDelta.y,
+                                          event.pixelDelta.y);
                         event.accepted = true;
                     }
                 }
@@ -137,8 +137,7 @@ Item {
                             z: previewShown ? 5 : 0
 
                             readonly property bool isLive: type === "live"
-                            readonly property real cellWidth:
-                                Math.floor(scroller.width / root.columns)
+                            readonly property real cellWidth: root.cellWidth
 
                             width: cellWidth
                             height: isLive ? 100
@@ -472,11 +471,5 @@ Item {
                 }
             }
         }
-    }
-    ZoomControls {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 18
-        z: 6
     }
 }

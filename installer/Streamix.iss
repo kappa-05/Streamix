@@ -1,8 +1,13 @@
+; Installer per-utente di Streamix (Inno Setup): niente
+; amministratore, installazione in %LOCALAPPDATA%\Programs\Streamix.
+; AVVISO: i dati utente stanno in %LOCALAPPDATA%\Streamix\Streamix
 ; e NON vengono toccati ne' dall'aggiornamento ne' dalla
 ; disinstallazione: qui sotto non c'e' nessuna regola che li cancelli.
+; AVVISO licenze: LicenseFile mostra le note di terze parti
+; (licenses\THIRD-PARTY-NOTICES.txt) durante l'installazione.
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.4.0"
 #endif
 #ifndef StagingDir
   #define StagingDir "..\dist\staging"
@@ -42,8 +47,6 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
-; Note licenze mostrate durante l'installazione; gli stessi file
-; vengono installati nella cartella licenses dell'app.
 LicenseFile=..\licenses\THIRD-PARTY-NOTICES.txt
 
 [Languages]
@@ -61,7 +64,6 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Avvia Streamix"; Flags: nowait postinstall skipifsilent unchecked
-; Aggiornamento diretto dall'app (installer silenzioso): riapre Streamix.
 Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
 
 ; Nessuna sezione [UninstallDelete] sui dati utente, di proposito:

@@ -20,8 +20,12 @@ class MpvRenderer : public QQuickFramebufferObject::Renderer {
 public:
     ~MpvRenderer() override
     {
-        if (m_renderContext && m_api)
+        if (m_renderContext && m_api) {
+            m_api->renderContextSetUpdateCallback(m_renderContext, nullptr,
+                                                  nullptr);
             m_api->renderContextFree(m_renderContext);
+            m_renderContext = nullptr;
+        }
     }
 
     void synchronize(QQuickFramebufferObject *item) override
@@ -32,10 +36,22 @@ public:
         m_window = videoItem->window();
         if (!controller)
             return;
+        const MpvApi *previousApi = m_api;
         m_api = controller->mpvApi();
         mpv_handle *handle = controller->mpvHandle();
+        if (m_renderContext && handle != m_handle) {
+            const MpvApi *freeApi = previousApi ? previousApi : m_api;
+            if (freeApi) {
+                freeApi->renderContextSetUpdateCallback(m_renderContext,
+                                                        nullptr, nullptr);
+                freeApi->renderContextFree(m_renderContext);
+            }
+            m_renderContext = nullptr;
+            m_failureNotified = false;
+        }
         if (m_renderContext || !m_api || !handle)
             return;
+        m_handle = handle;
 
         mpv_opengl_init_params glParams{&getProcAddress, nullptr};
         const char *apiType = "opengl";
@@ -46,20 +62,19 @@ public:
         };
         if (m_api->renderContextCreate(&m_renderContext, handle, params) < 0) {
             m_renderContext = nullptr;
-            if (!m_notified) {
-                m_notified = true;
+            m_handle = nullptr;
+            if (!m_failureNotified) {
+                m_failureNotified = true;
                 QMetaObject::invokeMethod(controller,
                                           &PlayerController::setRenderContextFailed,
                                           Qt::QueuedConnection);
             }
             return;
         }
-        if (!m_notified) {
-            m_notified = true;
-            QMetaObject::invokeMethod(controller,
-                                      &PlayerController::setRenderContextReady,
-                                      Qt::QueuedConnection);
-        }
+        m_failureNotified = false;
+        QMetaObject::invokeMethod(controller,
+                                  &PlayerController::setRenderContextReady,
+                                  Qt::QueuedConnection);
         m_api->renderContextSetUpdateCallback(
             m_renderContext,
             [](void *ctx) {
@@ -112,8 +127,9 @@ private:
     MpvVideoItem *m_item = nullptr;
     QQuickWindow *m_window = nullptr;
     const MpvApi *m_api = nullptr;
+    mpv_handle *m_handle = nullptr;
     mpv_render_context *m_renderContext = nullptr;
-    bool m_notified = false;
+    bool m_failureNotified = false;
 };
 
 }

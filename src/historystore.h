@@ -56,5 +56,6 @@ private:
     QString m_accountId;
     QList<HistoryEntry> m_entries;
     std::function<void()> m_onChanged;
+    mutable bool m_corruptBackupPending = false;
     void notifyChanged() const { if (m_onChanged) m_onChanged(); }
 };

@@ -34,10 +34,38 @@ Item {
     })
 
     function setGridScale(value) {
+        if (!Number.isFinite(value))
+            value = 1.0;
         gridScale = Math.max(0.8, Math.min(1.4, Math.round(value * 10) / 10));
     }
     function zoomIn() { setGridScale(gridScale + 0.1); }
     function zoomOut() { setGridScale(gridScale - 0.1); }
+
+    property real wheelAccumulator: 0
+    Timer {
+        id: wheelResetTimer
+        interval: 400
+        onTriggered: theme.wheelAccumulator = 0
+    }
+    function zoomByWheel(angleDeltaY, pixelDeltaY) {
+        var delta = angleDeltaY !== 0 ? angleDeltaY : pixelDeltaY * 3;
+        if (delta === 0)
+            return;
+        if ((delta > 0) !== (wheelAccumulator > 0))
+            wheelAccumulator = 0;
+        wheelAccumulator += delta;
+        while (wheelAccumulator >= 120) {
+            zoomIn();
+            wheelAccumulator -= 120;
+        }
+        while (wheelAccumulator <= -120) {
+            zoomOut();
+            wheelAccumulator += 120;
+        }
+        wheelResetTimer.restart();
+    }
+
+    Component.onCompleted: setGridScale(gridScale)
 
     readonly property color background: dark ? "#000000" : "#f4f4f6"
     readonly property color backgroundSecondary: dark ? "#0a0a0c" : "#ececf0"
@@ -71,7 +99,8 @@ Item {
     readonly property color primary: accentColors[accent] !== undefined
                                      ? accentColors[accent] : accentColors.white
     readonly property color textOnPrimary:
-        accent === "white" ? (dark ? "#000000" : "#ffffff") : "#ffffff"
+        accent === "white" ? (dark ? "#000000" : "#ffffff")
+        : accent === "violet" ? "#000000" : "#111114"
     readonly property color primaryHover: Qt.lighter(primary, dark ? 1.18 : 1.12)
     readonly property color primaryMuted: Qt.rgba(primary.r, primary.g, primary.b, 0.16)
 
@@ -88,7 +117,6 @@ Item {
     readonly property color textFaint: dark ? "#6e6e73" : "#8a8a94"
     readonly property color textDisabled: dark ? "#505055" : "#a8a8b2"
 
-    // Sopra video/locandine il testo resta chiaro in entrambi i temi.
     readonly property color onVideo: "#f5f5f7"
     readonly property color onVideoSecondary: "#c9c9cf"
     readonly property color onVideoMuted: "#a1a1a6"

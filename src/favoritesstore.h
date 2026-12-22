@@ -35,6 +35,9 @@ public:
 
     QList<FavoriteEntry> entries() const { return m_entries; }
     bool contains(const QString &key) const;
+    // True se dopo la chiamata l'elemento è preferito. Se la scrittura
+    // su disco fallisce, lo stato in memoria viene ripristinato e il
+    // ritorno riflette lo stato reale (mai un successo dichiarato).
     bool toggle(const FavoriteEntry &entry);
     bool remove(const QString &key);
 
@@ -56,4 +59,5 @@ private:
     QString m_accountId;
     QList<FavoriteEntry> m_entries;
     std::function<void()> m_onChanged;
+    mutable bool m_corruptBackupPending = false;
 };

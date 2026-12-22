@@ -10,7 +10,9 @@
 #include "playercontroller.h"
 #include "searchcontroller.h"
 #include "sessioncontroller.h"
+#include "tmdbcontroller.h"
 #include "updatecontroller.h"
+#include "xmltvcontroller.h"
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -49,7 +51,9 @@ int main(int argc, char *argv[])
         catalog.setAccount(session.currentAccount(), session.parsedM3uForCurrent());
     });
 
+    XmltvController xmltv;
     EpgController epg;
+    epg.setXmltvController(&xmltv);
     epg.setSource(catalog.account(), catalog.liveItems(),
                   catalog.liveCategoryList(), catalog.liveRevision());
     QObject::connect(&catalog, &CatalogController::stateChanged, &epg,
@@ -85,7 +89,8 @@ int main(int argc, char *argv[])
 
     SearchController search(&catalog, &library);
 
-    DetailController detail(&history);
+    TmdbController tmdb;
+    DetailController detail(&history, &tmdb);
 
     // Player, esposto come "Player". Il click su un contenuto arriva
     // dai cataloghi con tipo e riga: account ed elemento (con l'URL
@@ -229,6 +234,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("Library"), &library);
     engine.rootContext()->setContextProperty(QStringLiteral("Search"), &search);
     engine.rootContext()->setContextProperty(QStringLiteral("Updates"), &updates);
+    engine.rootContext()->setContextProperty(QStringLiteral("Tmdb"), &tmdb);
+    engine.rootContext()->setContextProperty(QStringLiteral("Xmltv"), &xmltv);
     engine.rootContext()->setContextProperty(QStringLiteral("AppSettings"),
                                              &appSettings);
 

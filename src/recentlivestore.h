@@ -26,7 +26,8 @@ public:
     }
 
     QList<RecentLiveEntry> entries() const { return m_entries; }
-    void record(const RecentLiveEntry &entry);
+    // False se la scrittura su disco fallisce (stato ripristinato).
+    bool record(const RecentLiveEntry &entry);
     bool remove(const QString &key);
 
     static QList<RecentLiveEntry> normalized(QList<RecentLiveEntry> entries);
@@ -40,4 +41,5 @@ private:
     QString m_accountId;
     QList<RecentLiveEntry> m_entries;
     std::function<void()> m_onChanged;
+    mutable bool m_corruptBackupPending = false;
 };

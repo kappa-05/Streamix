@@ -12,7 +12,7 @@
 ![Qt](https://img.shields.io/badge/Qt%206-C%2B%2B%20%2F%20QML-41CD52?logo=qt&logoColor=white)
 ![Player](https://img.shields.io/badge/player-libmpv-8A2BE2)
 
-### ⬇️ [Scarica Streamix per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.3.0/Streamix-Setup-1.3.0.exe)
+### ⬇️ [Scarica Streamix per Windows](https://github.com/kappa-05/Streamix/releases/download/v1.4.0/Streamix-Setup-1.4.0.exe)
 
 Installer per-utente, senza permessi amministratore ·
 [Tutte le release](https://github.com/kappa-05/Streamix/releases)
@@ -28,8 +28,10 @@ Installer per-utente, senza permessi amministratore ·
 
 > [!IMPORTANT]
 > **Streamix è solo un lettore multimediale.** Non fornisce, non ospita e
-> non distribuisce canali, film, serie o playlist. Lo sviluppatore viene
-> esonerato da qualunque responsabilità sull'utilizzo di Streamix
+> non distribuisce canali, film, serie o playlist. Per usarlo serve una
+> playlist IPTV propria (credenziali Xtream Codes o link M3U) del tuo
+> fornitore. Lo sviluppatore viene esonerato da qualunque responsabilità
+> sull'utilizzo di Streamix.
 
 ---
 
@@ -74,8 +76,8 @@ Installer per-utente, senza permessi amministratore ·
 |---|---|
 | 📺 **Canali live, film e serie** | Cataloghi completi con categorie, locandine, valutazioni e dettagli con trama, cast e stagioni/episodi. |
 | 🔑 **Xtream Codes e M3U** | Accedi con credenziali Xtream o link M3U diretto; più playlist salvate e cambio rapido. |
-| 🗓️ **Guida TV (EPG)** | Programmazione reale fornita dal provider, con "ora in onda", barra di avanzamento e anteprima sui canali. Se il provider non fornisce dati, Streamix lo dice: niente palinsesti inventati. |
-| 🎬 **Player libmpv** | Riproduzione a tutto schermo nella stessa finestra, controlli in sovrimpressione, decodifica hardware, live TS/HLS, HEVC, AC3/EAC3. |
+| 🗓️ **Guida TV (EPG) e XMLTV** | Programmazione reale del provider con "ora in onda", avanzamento e anteprima sui canali. In **Impostazioni → Guida TV** puoi aggiungere sorgenti XMLTV tue (link o file `.xml`/`.xml.gz`, più sorgenti, aggiornamento giornaliero e manuale, correzione orario in minuti): danno la guida anche alle playlist M3U e riempiono i vuoti del provider, oppure diventano la prima scelta se accendi **Preferisci XMLTV**. Se mancano dati veri, Streamix lo dice: niente palinsesti inventati. |
+| 🎬 **Player libmpv** | Riproduzione a tutto schermo nella stessa finestra, controlli in sovrimpressione, decodifica hardware, live TS/HLS, HEVC, AC3/EAC3. Durante la riproduzione Windows non manda il PC in standby né spegne lo schermo; in pausa o a player chiuso lo standby torna normale. |
 | 🔀 **Zapping live** | Canale precedente/successivo con pulsanti o **PagSu/PagGiù**, circolare dentro la categoria. |
 | 🪟 **Mini-player** | Riduci il video in un angolo della finestra (**P**) e continua a sfogliare i cataloghi senza interrompere lo stream. |
 | 🎧 **Audio e sottotitoli** | Tracce audio e sottotitoli incorporati selezionabili dal player; tasto **C** per ciclare i sottotitoli. In **Impostazioni → Riproduzione** puoi scegliere sottotitoli accesi all'avvio e lingua preferita. |
@@ -86,10 +88,11 @@ Installer per-utente, senza permessi amministratore ·
 | 🏠 **Home personale** | In evidenza e righe a scelta in **Impostazioni → Home**: Continua a guardare, preferiti live ora in onda con programma EPG reale, canali visti di recente, Novità degli ultimi 30 giorni, Film e Serie. |
 | 🚀 **Avvio su misura** | In **Impostazioni → Avvio**: sezione iniziale (Home, ultima usata o una delle otto sezioni) e finestra all'avvio (ultima dimensione/posizione, massimizzata o schermo intero). **F11** alterna lo schermo intero ovunque, **Esc** ne esce. |
 | 🔄 **Aggiornamento in app** | All'avvio Streamix controlla se su GitHub c'è una versione più recente e la propone con un banner: **Aggiorna ora** scarica l'installer, ne verifica l'integrità e aggiorna sopra l'installazione esistente, conservando playlist, preferiti e cronologia. Mai senza la tua conferma; controllo manuale in **Impostazioni → Aggiornamenti**. |
-| 🔎 **Zoom griglia** | Card più grandi o più piccole in Live, Film, Serie, Preferiti e Cerca: **Ctrl+rotella**, pulsanti −/%/+ o slider in **Impostazioni → Aspetto**; la scelta resta salvata. |
+| 🔎 **Zoom griglia** | Card più grandi o più piccole in Home, Live, Film, Serie, Preferiti e Cerca: **Ctrl+rotella** o slider in **Impostazioni → Aspetto**; la scelta resta salvata. |
 | 🖱️ **Anteprima al passaggio del mouse** | Sostando su film/serie compaiono trama, anno, genere e voto reali dal catalogo, con **▶ riproduci** (film dalla posizione lasciata, serie dall'ultimo episodio/punto lasciato o dal primo episodio se mai vista), **★ preferiti** e **⋮ dettagli**. Dalla 1.2.1 l'anteprima resta stabile finché il cursore è sulla card o sui pulsanti. |
 | 🎨 **Temi e colori accento** | Tema **Scuro, Chiaro o Sistema** e accenti Bianco/Blu/Verde/Viola/Arancio/Rosso in **Impostazioni → Aspetto**, salvati sul PC. |
 | 📡 **Formato stream live** | In **Impostazioni → Riproduzione**: **Automatico** (parte in MPEG-TS e riprova in HLS se il canale non parte), **MPEG-TS (.ts)** o **HLS (.m3u8)**, salvato per playlist Xtream. |
+| 🎞️ **Metadati TMDB facoltativi** | Con la tua chiave TMDB gratuita (**Impostazioni → Metadati**, spento di default) i dettagli film/serie vengono completati con trama, cast, regia, voto TMDB e locandine quando il provider non li fornisce; i dati del provider restano principali e un badge segnala i metadati TMDB. |
 | 🩺 **Diagnostica player** | Risoluzione, codec, bitrate, buffer e frame persi reali da libmpv, con report copiabile senza URL né credenziali. |
 
 I titoli lunghi delle card vanno a capo su due righe invece di essere
@@ -113,8 +116,20 @@ recupero anti-stallo, guida scorciatoie integrata (**?**).
   su disco, mai inviati a un server Streamix, mai sincronizzati.
 - **Connessione diretta al provider.** L'app parla direttamente con il tuo
   fornitore IPTV, senza proxy né backend intermedi.
+- **Metadati TMDB solo su tua scelta.** Di default sono spenti. Se li
+  attivi con la tua chiave personale, solo aprendo un dettaglio film/serie
+  titolo e anno vengono inviati a TMDB per cercare la corrispondenza; la
+  chiave resta sul tuo PC, protetta nella cassaforte di Windows, e i
+  metadati scaricati sono in cache locale (svuotabile dalle Impostazioni).
+  Questo prodotto usa le API di TMDB ma non è approvato né certificato da
+  TMDB.
 - Copiando i dati su un altro PC o un altro utente Windows, le credenziali
   protette non sono leggibili e vanno reinserite: è voluto.
+- **Link XMLTV protetti.** Se aggiungi una sorgente XMLTV con un link
+  che contiene credenziali, il link resta nascosto in interfaccia (vedi
+  solo nome e host) e salvato protetto nella cassaforte di Windows
+  (DPAPI), come le credenziali IPTV. I programmi scaricati restano in
+  cache sul tuo PC.
 
 ## ⌨️ Scorciatoie principali
 
@@ -138,8 +153,8 @@ recupero anti-stallo, guida scorciatoie integrata (**?**).
 
 **Requisiti:** Windows 10 o 11 a 64 bit. Nessun permesso amministratore.
 
-1. Scarica `Streamix-Setup-1.3.0.exe` dalla
-   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.3.0) e
+1. Scarica `Streamix-Setup-1.4.0.exe` dalla
+   [release](https://github.com/kappa-05/Streamix/releases/tag/v1.4.0) e
    avvialo.
 2. L'installer installa solo per l'utente corrente in
    `%LOCALAPPDATA%\Programs\Streamix`, crea l'icona nel menu Start e, se la
@@ -228,8 +243,8 @@ e vengono mostrati anche dall'installer.
   Sorgenti: <https://download.qt.io/official_releases/qt/6.12/6.12.1/single/>
 - **libmpv / mpv e FFmpeg** — GPL-3.0 (build shinchiro con componenti GPL).
   Il codice sorgente corrispondente è nell'archivio
-  `Streamix-1.3.0-third-party-sources.zip` allegato alla
-  [release v1.3.0](https://github.com/kappa-05/Streamix/releases/tag/v1.3.0)
+  `Streamix-1.4.0-third-party-sources.zip` allegato alla
+  [release v1.4.0](https://github.com/kappa-05/Streamix/releases/tag/v1.4.0)
   (stessa libmpv delle versioni precedenti, archivio allegato anche a
   quelle release),
   con mpv e FFmpeg ai commit esatti, x264/x265, ricetta di build e testi di

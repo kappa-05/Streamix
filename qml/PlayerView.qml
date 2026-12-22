@@ -15,6 +15,14 @@ Item {
 
     property int visibilityBeforeFullscreen: Window.Windowed
     property bool controlsVisible: true
+    property point lastPointerPosition: Qt.point(-10000, -10000)
+    property bool pointerPositionKnown: false
+    readonly property bool controlsPinned: !Player.playing
+                                           || Player.errorMessage !== ""
+                                           || modalOpen
+                                           || Player.resumePromptVisible
+                                           || volumeSlider.pressed
+                                           || timeline.scrubbing
     property bool volumeHudVisible: false
     property bool tracksModalOpen: false
     property bool speedModalOpen: false
@@ -50,11 +58,21 @@ Item {
 
     function showControls() {
         controlsVisible = true;
-        if (Player.playing && Player.errorMessage === "" && !modalOpen
-                && !Player.resumePromptVisible)
-            hideTimer.restart();
-        else
+        if (controlsPinned)
             hideTimer.stop();
+        else
+            hideTimer.restart();
+    }
+
+    onControlsPinnedChanged: {
+        if (!Player.open || mini)
+            return;
+        if (controlsPinned) {
+            controlsVisible = true;
+            hideTimer.stop();
+        } else if (controlsVisible) {
+            hideTimer.restart();
+        }
     }
 
     function toggleFullscreen() {
@@ -144,8 +162,7 @@ Item {
         id: hideTimer
         interval: 2800
         onTriggered: {
-            if (Player.playing && Player.errorMessage === "" && !root.modalOpen
-                    && !Player.resumePromptVisible)
+            if (Player.open && !root.mini && !root.controlsPinned)
                 root.controlsVisible = false;
         }
     }
@@ -179,6 +196,7 @@ Item {
             }
             return;
         }
+        root.showControls();
         switch (event.key) {
         case Qt.Key_Space:
         case Qt.Key_K:
@@ -341,7 +359,18 @@ Item {
     }
 
     HoverHandler {
-        onPointChanged: root.showControls()
+        onPointChanged: {
+            if (!Player.open || root.mini)
+                return;
+            const position = point.position;
+            const dx = position.x - root.lastPointerPosition.x;
+            const dy = position.y - root.lastPointerPosition.y;
+            if (root.pointerPositionKnown && dx * dx + dy * dy < 100)
+                return;
+            root.lastPointerPosition = position;
+            root.pointerPositionKnown = true;
+            root.showControls();
+        }
     }
 
     Rectangle {
@@ -349,6 +378,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         height: 110
+        enabled: root.controlsVisible && !root.mini
         opacity: root.controlsVisible && !root.mini ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } }
@@ -823,6 +853,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         height: Player.isLive ? 110 : 148
+        enabled: root.controlsVisible && !root.mini
         opacity: root.controlsVisible && !root.mini ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } }

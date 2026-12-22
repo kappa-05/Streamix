@@ -33,12 +33,11 @@ Item {
                                         : catalogType === "vod" ? Catalog.vodError
                                                                 : Catalog.seriesError
 
-    readonly property int columns: {
-        var w = root.width + 250;
-        var base = isLive ? (w >= 1600 ? 4 : (w >= 1200 ? 3 : 2))
-                          : (w >= 1600 ? 6 : (w >= 1300 ? 5 : (w >= 1000 ? 4 : 3)));
-        return Math.max(2, Math.round(base / Theme.gridScale));
-    }
+    readonly property real targetCellWidth: (isLive ? 300 : 200) * Theme.gridScale
+    readonly property real gridAvailWidth: Math.max(160, grid.width)
+    readonly property int columns:
+        Math.max(1, Math.floor(gridAvailWidth / targetCellWidth))
+    readonly property real cellWidth: gridAvailWidth / columns
 
     property string categoryFilter: ""
 
@@ -330,6 +329,7 @@ Item {
                         anchors.fill: parent
                         anchors.margins: 12
                         columns: root.columns
+                        cellTargetWidth: root.cellWidth
                         live: root.isLive
                         visible: Catalog.loading && root.displayedCount === 0
                     }
@@ -410,15 +410,13 @@ Item {
                         WheelHandler {
                             acceptedModifiers: Qt.ControlModifier
                             onWheel: function(event) {
-                                if (event.angleDelta.y > 0)
-                                    Theme.zoomIn();
-                                else if (event.angleDelta.y < 0)
-                                    Theme.zoomOut();
+                                Theme.zoomByWheel(event.angleDelta.y,
+                                                  event.pixelDelta.y);
                                 event.accepted = true;
                             }
                         }
 
-                        cellWidth: Math.floor(width / root.columns)
+                        cellWidth: root.cellWidth
                         cellHeight: root.isLive ? 100
                                                 : Math.floor((cellWidth - 12) * 1.5) + 92
 
@@ -856,11 +854,5 @@ Item {
                 }
             }
         }
-    }
-    ZoomControls {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 18
-        z: 6
     }
 }

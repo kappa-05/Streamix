@@ -5,6 +5,8 @@
 #include <QSettings>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace {
 
@@ -13,9 +15,64 @@ constexpr int kDefaultHeight = 720;
 constexpr int kMinimumWidth = 960;
 constexpr int kMinimumHeight = 540;
 
+// AVVISO: QVariant::toBool() considera vera qualsiasi stringa non
+// vuota ("banana" inclusa): qui valgono solo valori riconosciuti,
+// il resto ricade sul default acceso delle righe Home.
 bool readRow(const QString &key)
 {
-    return QSettings().value(key, true).toBool();
+    const QVariant value = QSettings().value(key);
+    if (!value.isValid())
+        return true;
+    if (value.typeId() == QMetaType::Bool)
+        return value.toBool();
+    if (value.typeId() == QMetaType::QString) {
+        const QString text = value.toString().trimmed().toLower();
+        if (text == QStringLiteral("true") || text == QStringLiteral("1")
+            || text == QStringLiteral("yes") || text == QStringLiteral("on"))
+            return true;
+        if (text == QStringLiteral("false") || text == QStringLiteral("0")
+            || text == QStringLiteral("no") || text == QStringLiteral("off"))
+            return false;
+        return true;
+    }
+    bool ok = false;
+    const double number = value.toDouble(&ok);
+    if (ok && std::isfinite(number)) {
+        if (number == 0.0)
+            return false;
+        if (number == 1.0)
+            return true;
+    }
+    return true;
+}
+
+QString readString(const QString &key, const QString &fallback)
+{
+    const QVariant value = QSettings().value(key);
+    return value.typeId() == QMetaType::QString ? value.toString() : fallback;
+}
+
+int readInt(const QSettings &settings, const QString &key)
+{
+    const QVariant value = settings.value(key);
+    if (!value.isValid() || value.typeId() == QMetaType::Bool)
+        return 0;
+    if (value.typeId() == QMetaType::QString) {
+        bool ok = false;
+        const qint64 number = value.toString().trimmed().toLongLong(&ok);
+        if (!ok)
+            return 0;
+        return static_cast<int>(std::clamp<qint64>(
+            number, std::numeric_limits<int>::min(),
+            std::numeric_limits<int>::max()));
+    }
+    bool ok = false;
+    const double number = value.toDouble(&ok);
+    if (!ok || !std::isfinite(number))
+        return 0;
+    return static_cast<int>(std::clamp(
+        number, static_cast<double>(std::numeric_limits<int>::min()),
+        static_cast<double>(std::numeric_limits<int>::max())));
 }
 
 }
@@ -23,18 +80,12 @@ bool readRow(const QString &key)
 AppSettings::AppSettings(QObject *parent)
     : QObject(parent)
 {
-    QSettings settings;
     m_startupSection = normalizeStartupSection(
-        settings.value(QStringLiteral("startup/section"),
-                       QStringLiteral("home"))
-            .toString());
+        readString(QStringLiteral("startup/section"), QStringLiteral("home")));
     m_windowMode = normalizeWindowMode(
-        settings.value(QStringLiteral("startup/windowMode"),
-                       QStringLiteral("last"))
-            .toString());
-    m_lastTab = settings.value(QStringLiteral("startup/lastTab"),
-                               QStringLiteral("home"))
-                    .toString();
+        readString(QStringLiteral("startup/windowMode"), QStringLiteral("last")));
+    m_lastTab = readString(QStringLiteral("startup/lastTab"),
+                           QStringLiteral("home"));
     if (!isValidTab(m_lastTab))
         m_lastTab = QStringLiteral("home");
     m_showContinueRow = readRow(QStringLiteral("home/showContinue"));
@@ -149,10 +200,10 @@ QRect AppSettings::validateGeometry(const QRect &geometry,
 QVariantMap AppSettings::restoredGeometry() const
 {
     QSettings settings;
-    const QRect saved(settings.value(QStringLiteral("startup/windowX"), 0).toInt(),
-                      settings.value(QStringLiteral("startup/windowY"), 0).toInt(),
-                      settings.value(QStringLiteral("startup/windowWidth"), 0).toInt(),
-                      settings.value(QStringLiteral("startup/windowHeight"), 0).toInt());
+    const QRect saved(readInt(settings, QStringLiteral("startup/windowX")),
+                      readInt(settings, QStringLiteral("startup/windowY")),
+                      readInt(settings, QStringLiteral("startup/windowWidth")),
+                      readInt(settings, QStringLiteral("startup/windowHeight")));
     QVector<QRect> screens;
     for (QScreen *screen : QGuiApplication::screens())
         screens.append(screen->availableGeometry());

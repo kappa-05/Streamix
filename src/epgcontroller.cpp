@@ -2,6 +2,7 @@
 #include "appversion.h"
 
 #include "xtreamclient.h"
+#include "xmltvcontroller.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,10 +15,37 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace {
 
 constexpr qint64 kCacheTtlMs = 10 * 60 * 1000;
+constexpr qint64 kMaxResponseBytes = 64LL * 1024 * 1024;
+
+QString safeImageUrl(const QString &value)
+{
+    const QString clean = value.trimmed();
+    const QUrl url(clean);
+    if ((url.scheme() == QStringLiteral("https")
+         || url.scheme() == QStringLiteral("http"))
+        && !url.host().isEmpty() && !clean.contains(QLatin1Char(' '))
+        && !clean.contains(QLatin1Char('\\')))
+        return clean;
+    return {};
+}
+
+QString sanitizeProviderText(const QString &value)
+{
+    QString clean = value.trimmed();
+    static const QRegularExpression urlCredentials(
+        QStringLiteral("://[^/\\s:@]+:[^/\\s@]+@"));
+    clean.replace(urlCredentials, QStringLiteral("://\u2026@"));
+    static const QRegularExpression sensitive(
+        QStringLiteral("\\b(password|username|api_key|token)=[^&\\s]+"),
+        QRegularExpression::CaseInsensitiveOption);
+    clean.replace(sensitive, QStringLiteral("\\1=\u2026"));
+    return clean;
+}
 
 QString fieldToString(const QJsonValue &value)
 {
@@ -25,7 +53,10 @@ QString fieldToString(const QJsonValue &value)
         return value.toString().trimmed();
     if (value.isDouble()) {
         const double number = value.toDouble();
-        if (number == static_cast<double>(static_cast<qint64>(number)))
+        if (!std::isfinite(number))
+            return {};
+        if (number >= -9007199254740991.0 && number <= 9007199254740991.0
+            && number == static_cast<double>(static_cast<qint64>(number)))
             return QString::number(static_cast<qint64>(number));
         return QString::number(number);
     }
@@ -57,7 +88,7 @@ QVariant EpgChannelModel::data(const QModelIndex &index, int role) const
     case NameRole:
         return item.name;
     case IconUrlRole:
-        return item.iconUrl;
+        return safeImageUrl(item.iconUrl);
     case CurrentTitleRole:
         return currentTitles.value(item.id);
     case SelectedRole:
@@ -110,9 +141,9 @@ QVariant EpgProgramModel::data(const QModelIndex &index, int role) const
     const EpgProgram &program = m_programs.at(index.row());
     switch (role) {
     case TitleRole:
-        return program.title;
+        return XtreamClient::sanitizeDetail(program.title);
     case DescriptionRole:
-        return program.description;
+        return sanitizeProviderText(program.description);
     case StartTextRole:
         return program.startText;
     case EndTextRole:
@@ -237,18 +268,56 @@ void EpgController::setPlayingItem(const std::optional<CatalogItem> &item)
     m_playingItem = item;
 }
 
+void EpgController::setXmltvController(XmltvController *xmltv)
+{
+    if (m_xmltv == xmltv)
+        return;
+    if (m_xmltv)
+        disconnect(m_xmltv, &XmltvController::dataChanged, this,
+                   &EpgController::onXmltvChanged);
+    m_xmltv = xmltv;
+    if (m_xmltv)
+        connect(m_xmltv, &XmltvController::dataChanged, this,
+                &EpgController::onXmltvChanged);
+}
+
+std::optional<EpgSchedule> EpgController::xmltvScheduleFor(
+    const CatalogItem &item) const
+{
+    if (!m_xmltv || !m_xmltv->hasEnabledSources())
+        return std::nullopt;
+    return m_xmltv->scheduleFor(item, nowSec());
+}
+
+void EpgController::onXmltvChanged()
+{
+
+    m_cache.clear();
+    m_channelModel.currentTitles.clear();
+    m_channelModel.refreshAll();
+    if (m_scheduleItem)
+        showScheduleFor(*m_scheduleItem);
+    emit stateChanged();
+}
+
 QString EpgController::currentSubtitleFor(const CatalogItem &item) const
 {
     const auto it = m_cache.constFind(cacheKey(item));
-    if (it == m_cache.constEnd())
+    const bool cacheUsable = it != m_cache.constEnd()
+        && !it->schedule.listings.isEmpty();
+    std::optional<EpgSchedule> fallback;
+    if (!cacheUsable)
+        fallback = xmltvScheduleFor(item);
+    if (!cacheUsable && !fallback)
         return {};
-    EpgSchedule schedule = it->schedule;
+    EpgSchedule schedule = cacheUsable ? it->schedule : *fallback;
     refreshProgress(schedule, nowSec());
     if (schedule.currentIndex < 0)
         return {};
     const EpgProgram &current = schedule.listings.at(schedule.currentIndex);
     return QStringLiteral("%1 (%2 - %3)")
-        .arg(current.title, current.startText, current.endText);
+        .arg(XtreamClient::sanitizeDetail(current.title), current.startText,
+             current.endText);
 }
 
 EpgCurrentProgram EpgController::currentProgramFor(
@@ -256,15 +325,20 @@ EpgCurrentProgram EpgController::currentProgramFor(
 {
     EpgCurrentProgram result;
     const auto it = m_cache.constFind(cacheKey(item));
-    if (it == m_cache.constEnd())
+    const bool cacheUsable = it != m_cache.constEnd()
+        && !it->schedule.listings.isEmpty();
+    std::optional<EpgSchedule> fallback;
+    if (!cacheUsable)
+        fallback = xmltvScheduleFor(item);
+    if (!cacheUsable && !fallback)
         return result;
-    EpgSchedule schedule = it->schedule;
+    EpgSchedule schedule = cacheUsable ? it->schedule : *fallback;
     refreshProgress(schedule, nowSec());
     if (schedule.currentIndex < 0)
         return result;
     const EpgProgram &current = schedule.listings.at(schedule.currentIndex);
     result.available = true;
-    result.title = current.title;
+    result.title = XtreamClient::sanitizeDetail(current.title);
     result.startText = current.startText;
     result.endText = current.endText;
     result.progressPercent = current.progressPercent;
@@ -273,13 +347,30 @@ EpgCurrentProgram EpgController::currentProgramFor(
 
 void EpgController::ensureCurrentPrograms(const QVector<CatalogItem> &items)
 {
-    if (!m_account || m_account->accountType == QStringLiteral("m3u"))
+    if (!m_account)
         return;
+    const bool xmltvPrimary = m_xmltv && m_xmltv->preferXmltv();
+    QSet<QString> xmltvServed;
+    if (m_account->accountType == QStringLiteral("m3u") || xmltvPrimary) {
+        for (const CatalogItem &item : items) {
+            if (const auto schedule = xmltvScheduleFor(item)) {
+                xmltvServed.insert(cacheKey(item));
+                m_cache.insert(cacheKey(item),
+                               {*schedule,
+                                m_nowSecOverride >= 0
+                                    ? m_nowSecOverride * 1000
+                                    : QDateTime::currentMSecsSinceEpoch()});
+                publishPreview(*schedule);
+            }
+        }
+        if (m_account->accountType == QStringLiteral("m3u"))
+            return;
+    }
     const qint64 nowMs = m_nowSecOverride >= 0
         ? m_nowSecOverride * 1000
         : QDateTime::currentMSecsSinceEpoch();
     for (const CatalogItem &item : items) {
-        if (item.id.isEmpty())
+        if (item.id.isEmpty() || xmltvServed.contains(cacheKey(item)))
             continue;
         const QString key = cacheKey(item);
         const auto it = m_cache.constFind(key);
@@ -396,7 +487,8 @@ void EpgController::showScheduleFor(const CatalogItem &item)
     const qint64 nowMs = m_nowSecOverride >= 0
         ? m_nowSecOverride * 1000
         : QDateTime::currentMSecsSinceEpoch();
-    if (it != m_cache.constEnd() && nowMs - it->timestampMs < kCacheTtlMs) {
+    if (it != m_cache.constEnd() && !it->schedule.listings.isEmpty()
+        && nowMs - it->timestampMs < kCacheTtlMs) {
         m_loading = false;
         m_loadingKey.clear();
         applySchedule(item, it->schedule);
@@ -405,27 +497,47 @@ void EpgController::showScheduleFor(const CatalogItem &item)
     m_schedule = {};
     m_schedule.streamId = item.id;
     m_schedule.channelName = item.name;
-    m_schedule.channelLogo = item.iconUrl;
+    m_schedule.channelLogo = safeImageUrl(item.iconUrl);
     m_programModel.clear();
     loadSchedule(item);
 }
 
 void EpgController::loadSchedule(const CatalogItem &item)
 {
-    if (!m_account || m_account->accountType == QStringLiteral("m3u")) {
-        EpgSchedule empty;
-        empty.streamId = item.id;
-        empty.channelName = item.name;
-        empty.channelLogo = item.iconUrl;
+    const std::optional<EpgSchedule> xmltv = xmltvScheduleFor(item);
+    const bool xmltvPrimary = m_xmltv && m_xmltv->preferXmltv();
+    if (xmltv && xmltvPrimary) {
         m_cache.insert(cacheKey(item),
-                       {empty, m_nowSecOverride >= 0
-                                   ? m_nowSecOverride * 1000
-                                   : QDateTime::currentMSecsSinceEpoch()});
+                       {*xmltv, m_nowSecOverride >= 0
+                                    ? m_nowSecOverride * 1000
+                                    : QDateTime::currentMSecsSinceEpoch()});
         m_loading = false;
         m_loadingKey.clear();
-        applySchedule(item, empty);
+        applySchedule(item, *xmltv);
         return;
     }
+    if (!m_account || m_account->accountType == QStringLiteral("m3u")) {
+        EpgSchedule schedule;
+        schedule.streamId = item.id;
+        schedule.channelName = item.name;
+        schedule.channelLogo = safeImageUrl(item.iconUrl);
+        if (xmltv)
+            schedule = *xmltv;
+        if (!schedule.listings.isEmpty()) {
+            m_cache.insert(cacheKey(item),
+                           {schedule, m_nowSecOverride >= 0
+                                          ? m_nowSecOverride * 1000
+                                          : QDateTime::currentMSecsSinceEpoch()});
+        } else {
+            m_cache.remove(cacheKey(item));
+        }
+        m_loading = false;
+        m_loadingKey.clear();
+        applySchedule(item, schedule);
+        return;
+    }
+    if (xmltv)
+        applySchedule(item, *xmltv);
     m_loading = true;
     m_loadingKey = cacheKey(item);
     fetchSchedule(item, false, m_generation);
@@ -453,23 +565,38 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply *reply = m_network.get(request);
+    auto buffer = std::make_shared<QByteArray>();
+    auto tooBig = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::readyRead, this,
+            [reply, buffer, tooBig]() {
+                buffer->append(reply->readAll());
+                if (buffer->size() > kMaxResponseBytes) {
+                    *tooBig = true;
+                    reply->abort();
+                }
+            });
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, item, isRetry, generation]() {
+            [this, reply, buffer, tooBig, item, isRetry, generation]() {
                 reply->deleteLater();
                 if (generation != m_generation)
                     return;
-                const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
+                if (reply->isOpen())
+                    buffer->append(reply->readAll());
+                const QByteArray body = *buffer;
                 const int httpStatus =
                     reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
                 EpgSchedule schedule;
                 schedule.streamId = item.id;
                 schedule.channelName = item.name;
-                schedule.channelLogo = item.iconUrl;
+                schedule.channelLogo = safeImageUrl(item.iconUrl);
                 QString error;
                 bool transientError = false;
 
-                if (reply->error() == QNetworkReply::TimeoutError) {
+                if (*tooBig || body.size() > kMaxResponseBytes) {
+                    error = QStringLiteral(
+                        "Risposta EPG troppo grande dal server IPTV.");
+                } else if (reply->error() == QNetworkReply::TimeoutError) {
                     error = QStringLiteral("Timeout richiesta (8s). Il server non risponde.");
                     transientError = true;
                 } else if (httpStatus >= 400) {
@@ -478,9 +605,11 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                     QString detail;
                     if (doc.isObject()) {
                         const QJsonObject obj = doc.object();
-                        title = obj.value(QStringLiteral("error")).toString().trimmed();
+                        title = cleanError(
+                            obj.value(QStringLiteral("error")).toString());
                         if (title.isEmpty())
-                            title = obj.value(QStringLiteral("message")).toString().trimmed();
+                            title = cleanError(obj.value(
+                                QStringLiteral("message")).toString());
                         detail = cleanError(
                             obj.value(QStringLiteral("detail")).toString());
                     }
@@ -513,6 +642,12 @@ void EpgController::fetchSchedule(const CatalogItem &item, bool isRetry,
                     return;
                 }
 
+                if (schedule.listings.isEmpty()) {
+                    if (const auto xmltv = xmltvScheduleFor(item)) {
+                        schedule = *xmltv;
+                        error.clear();
+                    }
+                }
                 m_fetchingKeys.remove(cacheKey(item));
                 m_cache.insert(cacheKey(item),
                                {schedule, m_nowSecOverride >= 0
@@ -551,7 +686,7 @@ void EpgController::publishPreview(const EpgSchedule &schedule)
     int progress = -1;
     if (copy.currentIndex >= 0) {
         const EpgProgram &current = copy.listings.at(copy.currentIndex);
-        title = current.title;
+        title = XtreamClient::sanitizeDetail(current.title);
         startText = current.startText;
         progress = current.progressPercent;
     }
@@ -568,7 +703,7 @@ void EpgController::publishPreview(const EpgSchedule &schedule)
 QString EpgController::cleanError(const QString &detail) const
 {
     QString clean = detail;
-    // Mai credenziali nel dettaglio: via password e parametri sensibili.
+
     if (m_account && !m_account->password.isEmpty())
         clean.replace(m_account->password, QStringLiteral("…"));
     static const QRegularExpression sensitive(
@@ -656,13 +791,19 @@ qint64 EpgController::parseTimestamp(const QJsonValue &value,
                                      const QTimeZone &timeZone)
 {
     qint64 timestamp = 0;
+    const auto clampTimestamp = [](double number) {
+        if (!std::isfinite(number) || number <= 0)
+            return qint64(0);
+        return static_cast<qint64>(
+            std::clamp(number, 0.0, 253402300799999.0));
+    };
     if (value.isDouble()) {
-        timestamp = static_cast<qint64>(value.toDouble());
+        timestamp = clampTimestamp(value.toDouble());
     } else if (value.isString()) {
         bool ok = false;
         const double number = value.toString().trimmed().toDouble(&ok);
         if (ok)
-            timestamp = static_cast<qint64>(number);
+            timestamp = clampTimestamp(number);
     }
     if (timestamp > 100000000000LL)
         timestamp /= 1000;
@@ -735,8 +876,8 @@ EpgSchedule EpgController::parseListings(const QString &streamId,
 {
     EpgSchedule schedule;
     schedule.streamId = streamId;
-    schedule.channelName = channelName;
-    schedule.channelLogo = channelLogo;
+    schedule.channelName = sanitizeProviderText(channelName);
+    schedule.channelLogo = safeImageUrl(channelLogo);
     schedule.listings.reserve(listings.size());
     int index = 0;
     for (const QJsonValue &value : listings) {
@@ -749,12 +890,10 @@ EpgSchedule EpgController::parseListings(const QString &streamId,
         program.id = fieldToString(obj.value(QStringLiteral("id")));
         if (program.id.isEmpty())
             program.id = QStringLiteral("epg_%1_%2").arg(streamId).arg(index);
-        QString title = obj.value(QStringLiteral("title")).toString();
-        if (title.trimmed().isEmpty())
-            title = QStringLiteral("Programma");
-        program.title = decodeMaybeBase64(title);
-        program.description = decodeMaybeBase64(
-            obj.value(QStringLiteral("description")).toString());
+        const QString title = obj.value(QStringLiteral("title")).toString();
+        program.title = XtreamClient::sanitizeDetail(decodeMaybeBase64(title));
+        program.description = sanitizeProviderText(decodeMaybeBase64(
+            obj.value(QStringLiteral("description")).toString()));
         program.startTimestamp = parseTimestamp(
             obj.value(QStringLiteral("start_timestamp")),
             obj.value(QStringLiteral("start")).toString(), timeZone);
@@ -768,6 +907,12 @@ EpgSchedule EpgController::parseListings(const QString &streamId,
         program.endText = formatTime(program.stopTimestamp, timeZone);
         schedule.listings.append(program);
     }
+    std::sort(schedule.listings.begin(), schedule.listings.end(),
+              [](const EpgProgram &a, const EpgProgram &b) {
+                  if (a.startTimestamp != b.startTimestamp)
+                      return a.startTimestamp < b.startTimestamp;
+                  return a.stopTimestamp < b.stopTimestamp;
+              });
     refreshProgress(schedule, nowSec);
     return schedule;
 }

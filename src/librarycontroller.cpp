@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -24,11 +25,35 @@ constexpr int kHomeHistoryMax = 12;
 constexpr int kNewRetentionDays = 30;
 constexpr int kNewMaxItems = 1000;
 
+// AVVISO: un file locale non parsabile non va mai sovrascritto in
+// silenzio: viene rinominato .corrupt-<data> e conservato.
+bool backupCorruptFile(const QString &path)
+{
+    if (!QFileInfo::exists(path))
+        return true;
+    const QString stamp = QDateTime::currentDateTime().toString(
+        QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    QString dest = path + QStringLiteral(".corrupt-") + stamp;
+    for (int i = 1; QFileInfo::exists(dest); ++i)
+        dest = path + QStringLiteral(".corrupt-") + stamp
+            + QLatin1Char('-') + QString::number(i);
+    return QFile::rename(path, dest);
+}
+
+qint64 safeTimestampMs(double value, qint64 now)
+{
+    if (!std::isfinite(value) || value <= 0.0)
+        return 0;
+    if (value >= static_cast<double>(now))
+        return now;
+    return static_cast<qint64>(value);
+}
+
 QString formatRemaining(double seconds)
 {
     if (seconds <= 0 || !std::isfinite(seconds))
         return {};
-    const int total = static_cast<int>(seconds);
+    const int total = static_cast<int>(std::min(seconds, 3599999.0));
     const int h = total / 3600;
     const int m = (total % 3600) / 60;
     if (h > 0)
@@ -139,6 +164,8 @@ void LibraryController::setAccount(const std::optional<Account> &account)
         m_seenSeries.clear();
         m_newEntries.clear();
         m_catalogSeenOnce = false;
+        m_newContentCorruptPath.clear();
+        m_newContentErrorNotified = false;
         m_favorites->setAccountId(newId);
         m_history->setAccountId(newId);
         m_recentLive.setAccountId(newId);
@@ -174,7 +201,11 @@ bool LibraryController::toggleFavorite(const CatalogItem &item, const QString &t
     entry.badgeText = item.badgeText;
     entry.subtitle = item.subtitle;
     entry.containerExtension = item.containerExtension;
+    const bool wasFavorite = m_favorites->contains(entry.key);
     const bool nowFavorite = m_favorites->toggle(entry);
+    if (wasFavorite == nowFavorite)
+        emit noticeRequested(QStringLiteral(
+            "Non è stato possibile salvare i preferiti su questo PC."));
     refresh();
     return nowFavorite;
 }
@@ -223,8 +254,10 @@ qint64 LibraryController::parseProviderAddedMs(const QString &added)
         return 0;
     bool ok = false;
     const qint64 numeric = raw.toLongLong(&ok);
-    if (ok && numeric > 0)
-        return numeric < 1000000000000LL ? numeric * 1000 : numeric;
+    if (ok && numeric > 0) {
+        const qint64 ms = numeric < 1000000000000LL ? numeric * 1000 : numeric;
+        return std::min(ms, QDateTime::currentMSecsSinceEpoch());
+    }
     const QDateTime parsed = QDateTime::fromString(raw, Qt::ISODate);
     return parsed.isValid() ? parsed.toMSecsSinceEpoch() : 0;
 }
@@ -420,27 +453,52 @@ void LibraryController::updateNewContent()
     };
 
     if (!m_newInitialized) {
-        QFile file(newContentPath());
-        if (file.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-            if (doc.isObject()) {
-                const QJsonObject root = doc.object();
-                for (const QJsonValue &v : root.value(QStringLiteral("seenVod")).toArray())
-                    m_seenVod.insert(v.toString());
-                for (const QJsonValue &v : root.value(QStringLiteral("seenSeries")).toArray())
-                    m_seenSeries.insert(v.toString());
+        const QString path = newContentPath();
+        QFile file(path);
+        if (file.exists() && !file.open(QIODevice::ReadOnly)) {
+            if (!backupCorruptFile(path))
+                m_newContentCorruptPath = path;
+        } else if (file.isOpen()) {
+            const QByteArray bytes = file.readAll();
+            file.close();
+            const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+            const QJsonObject root = doc.isObject() ? doc.object() : QJsonObject();
+            const bool valid = doc.isObject()
+                && root.value(QStringLiteral("seenVod")).isArray()
+                && root.value(QStringLiteral("seenSeries")).isArray()
+                && root.value(QStringLiteral("items")).isArray();
+            if (valid) {
+                for (const QJsonValue &v : root.value(QStringLiteral("seenVod")).toArray()) {
+                    if (!v.toString().isEmpty())
+                        m_seenVod.insert(v.toString());
+                }
+                for (const QJsonValue &v : root.value(QStringLiteral("seenSeries")).toArray()) {
+                    if (!v.toString().isEmpty())
+                        m_seenSeries.insert(v.toString());
+                }
+                QSet<QString> seenItems;
                 for (const QJsonValue &v : root.value(QStringLiteral("items")).toArray()) {
+                    if (!v.isObject())
+                        continue;
                     const QJsonObject obj = v.toObject();
                     NewEntry entry;
                     entry.type = obj.value(QStringLiteral("type")).toString();
                     entry.contentId = obj.value(QStringLiteral("contentId")).toString();
                     entry.title = obj.value(QStringLiteral("title")).toString();
-                    entry.detectedAt =
-                        static_cast<qint64>(obj.value(QStringLiteral("detectedAt")).toDouble());
-                    if (!entry.contentId.isEmpty() && entry.detectedAt >= cutoff)
+                    entry.detectedAt = safeTimestampMs(
+                        obj.value(QStringLiteral("detectedAt")).toDouble(), now);
+                    const QString itemKey = entry.type + QLatin1Char(':')
+                        + entry.contentId;
+                    if (!entry.contentId.isEmpty() && entry.detectedAt >= cutoff
+                        && !seenItems.contains(itemKey)) {
+                        seenItems.insert(itemKey);
                         m_newEntries.append(entry);
+                    }
                 }
                 m_newInitialized = true;
+            } else if (!bytes.trimmed().isEmpty()) {
+                if (!backupCorruptFile(path))
+                    m_newContentCorruptPath = path;
             }
         }
         if (!m_newInitialized) {
@@ -497,7 +555,14 @@ void LibraryController::updateNewContent()
     m_newEntries = kept;
 
     const QString path = newContentPath();
-    if (!path.isEmpty() && QDir().mkpath(QFileInfo(path).absolutePath())) {
+    bool persistOk = !path.isEmpty();
+    if (persistOk && m_newContentCorruptPath == path) {
+        if (backupCorruptFile(path))
+            m_newContentCorruptPath.clear();
+        else
+            persistOk = false;
+    }
+    if (persistOk && QDir().mkpath(QFileInfo(path).absolutePath())) {
         QJsonArray seenVod;
         for (const QString &id : m_seenVod)
             seenVod.append(id);
@@ -519,10 +584,21 @@ void LibraryController::updateNewContent()
         root.insert(QStringLiteral("seenSeries"), seenSeries);
         root.insert(QStringLiteral("items"), items);
         QSaveFile file(path);
-        if (file.open(QIODevice::WriteOnly)) {
-            file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
-            file.commit();
+        const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
+        if (!file.open(QIODevice::WriteOnly)
+            || file.write(bytes) != bytes.size() || !file.commit()) {
+            file.cancelWriting();
+            persistOk = false;
         }
+    } else {
+        persistOk = false;
+    }
+    if (!persistOk && !path.isEmpty() && !m_newContentErrorNotified) {
+        m_newContentErrorNotified = true;
+        emit noticeRequested(QStringLiteral(
+            "Non è stato possibile salvare i dati locali su questo PC."));
+    } else if (persistOk) {
+        m_newContentErrorNotified = false;
     }
 }
 
@@ -549,14 +625,22 @@ void LibraryController::recordRecentLive(const CatalogItem &item)
         return;
     entry.title = item.name;
     entry.categoryId = item.categoryId;
-    m_recentLive.record(entry);
+    if (!m_recentLive.record(entry))
+        emit noticeRequested(QStringLiteral(
+            "Non è stato possibile salvare i canali recenti su questo PC."));
 }
 
 void LibraryController::removeRecentLive(int index)
 {
     if (index < 0 || index >= m_recentLiveModel.cards().size())
         return;
-    m_recentLive.remove(m_recentLiveModel.cards().at(index).key);
+    const QString key = m_recentLiveModel.cards().at(index).key;
+    bool existed = false;
+    for (const RecentLiveEntry &entry : m_recentLive.entries())
+        existed = existed || entry.key == key;
+    if (existed && !m_recentLive.remove(key))
+        emit noticeRequested(QStringLiteral(
+            "Non è stato possibile aggiornare i canali recenti su questo PC."));
 }
 
 void LibraryController::rebuildLiveRows()
@@ -842,7 +926,10 @@ void LibraryController::toggleCardFavorite(const QString &section, int index)
     if (card.item) {
         toggleFavorite(*card.item, card.type);
     } else if (card.favorite) {
-        m_favorites->remove(card.favorite->key);
+        if (m_favorites->contains(card.favorite->key)
+            && !m_favorites->remove(card.favorite->key))
+            emit noticeRequested(QStringLiteral(
+                "Non è stato possibile salvare i preferiti su questo PC."));
         refresh();
     }
 }
@@ -944,7 +1031,9 @@ void LibraryController::removeHistory(const QString &filter, int index)
     if (index < 0 || index >= model->cards().size())
         return;
     if (const auto &entry = model->cards().at(index).history) {
-        m_history->remove(entry->key);
+        if (m_history->find(entry->key) && !m_history->remove(entry->key))
+            emit noticeRequested(QStringLiteral(
+                "Non è stato possibile aggiornare la cronologia su questo PC."));
         refresh();
     }
 }

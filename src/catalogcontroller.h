@@ -34,10 +34,7 @@ struct CatalogItem {
     QString plot;
     QString added;
     QString containerExtension;
-    // Solo C++, mai esposti a QML (l'URL può contenere credenziali):
-    // stream diretto M3U (direct_source web) e tvg-id per la futura
-    // Guida TV. Per Xtream restano vuoti: l'URL si costruisce nel
-    // blocco player.
+    // Avviso: mai esporre a QML (può contenere credenziali).
     QString streamUrl;
     QString epgChannelId;
 };
@@ -108,8 +105,7 @@ public:
     int displayedCount() const { return m_filtered.size(); }
     QString categoryFilter() const { return m_categoryFilter; }
 
-    // Elemento alla riga visualizzata (filtrata), solo C++: contiene
-    // streamUrl, che non deve mai arrivare a QML.
+    // Avviso: solo C++, mai a QML.
     std::optional<CatalogItem> itemAt(int displayedIndex) const;
     const QVector<CatalogItem> &items() const { return m_items; }
     void setEpgPreview(const QString &itemId, const QString &title,

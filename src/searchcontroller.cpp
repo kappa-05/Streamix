@@ -13,6 +13,7 @@ int levenshteinBounded(const QString &a, const QString &b, int maxDistance)
 {
     if (std::abs(a.size() - b.size()) > maxDistance)
         return maxDistance + 1;
+    QVarLengthArray<int, 64> previousPrevious(b.size() + 1);
     QVarLengthArray<int, 64> previous(b.size() + 1);
     QVarLengthArray<int, 64> current(b.size() + 1);
     for (int j = 0; j <= b.size(); ++j)
@@ -24,10 +25,15 @@ int levenshteinBounded(const QString &a, const QString &b, int maxDistance)
             current[j] = std::min({current[j - 1] + 1, previous[j] + 1,
                                    previous[j - 1]
                                        + (a.at(i - 1) == b.at(j - 1) ? 0 : 1)});
+            if (i > 1 && j > 1 && a.at(i - 1) == b.at(j - 2)
+                && a.at(i - 2) == b.at(j - 1)) {
+                current[j] = std::min(current[j], previousPrevious[j - 2] + 1);
+            }
             rowMin = std::min(rowMin, current[j]);
         }
         if (rowMin > maxDistance)
             return maxDistance + 1;
+        std::swap(previousPrevious, previous);
         std::swap(previous, current);
     }
     return previous[b.size()];
@@ -265,16 +271,57 @@ QString SearchController::normalize(const QString &value)
     }
     const QString decomposed = value.normalized(QString::NormalizationForm_D);
     QString out;
-    out.reserve(decomposed.size());
+    out.reserve(decomposed.size() + 4);
     bool lastWasSpace = true;
-    for (const QChar ch : decomposed) {
-        const ushort code = ch.unicode();
-        if (code >= 0x0300 && code <= 0x036F)
+    const auto appendText = [&out, &lastWasSpace](const QString &text) {
+        out.append(text);
+        lastWasSpace = false;
+    };
+    for (int i = 0; i < decomposed.size();) {
+        char32_t code = decomposed.at(i).unicode();
+        int width = 1;
+        if (QChar::isHighSurrogate(decomposed.at(i).unicode())
+            && i + 1 < decomposed.size()
+            && QChar::isLowSurrogate(decomposed.at(i + 1).unicode())) {
+            code = QChar::surrogateToUcs4(decomposed.at(i).unicode(),
+                                          decomposed.at(i + 1).unicode());
+            width = 2;
+        }
+        i += width;
+        if ((code >= 0x0300 && code <= 0x036F)
+            || QChar::category(code) == QChar::Mark_NonSpacing
+            || QChar::category(code) == QChar::Mark_SpacingCombining
+            || QChar::category(code) == QChar::Mark_Enclosing)
             continue;
-        const QChar lower = ch.toLower();
-        if ((lower >= QLatin1Char('a') && lower <= QLatin1Char('z'))
-            || (lower >= QLatin1Char('0') && lower <= QLatin1Char('9'))) {
-            out.append(lower);
+        const char32_t lower = QChar::toLower(code);
+        switch (lower) {
+        case 0x00DF:
+            appendText(QStringLiteral("ss"));
+            continue;
+        case 0x00E6:
+            appendText(QStringLiteral("ae"));
+            continue;
+        case 0x0153:
+            appendText(QStringLiteral("oe"));
+            continue;
+        case 0x00F8:
+            appendText(QStringLiteral("o"));
+            continue;
+        case 0x0111:
+        case 0x00F0:
+            appendText(QStringLiteral("d"));
+            continue;
+        case 0x0142:
+            appendText(QStringLiteral("l"));
+            continue;
+        case 0x00FE:
+            appendText(QStringLiteral("th"));
+            continue;
+        default:
+            break;
+        }
+        if (QChar::isLetterOrNumber(lower)) {
+            out.append(QString::fromUcs4(&lower, 1));
             lastWasSpace = false;
         } else if (!lastWasSpace) {
             out.append(QLatin1Char(' '));
@@ -288,20 +335,8 @@ int SearchController::levenshtein(const QString &a, const QString &b)
 {
     if (std::abs(a.size() - b.size()) > 2)
         return 3;
-    QVector<int> previous(b.size() + 1);
-    for (int j = 0; j <= b.size(); ++j)
-        previous[j] = j;
-    for (int i = 1; i <= a.size(); ++i) {
-        QVector<int> current(b.size() + 1);
-        current[0] = i;
-        for (int j = 1; j <= b.size(); ++j) {
-            current[j] = std::min({current[j - 1] + 1, previous[j] + 1,
-                                   previous[j - 1]
-                                       + (a.at(i - 1) == b.at(j - 1) ? 0 : 1)});
-        }
-        previous = current;
-    }
-    return previous[b.size()];
+    const int distance = levenshteinBounded(a, b, 2);
+    return distance > 2 ? 3 : distance;
 }
 
 void SearchController::startIndexBuild()
@@ -407,6 +442,7 @@ SearchController::IndexData SearchController::buildIndex(
                                       normalize(item.id),
                                       normalizeCached(item.year),
                                       normalizeCached(item.genre),
+                                      normalize(item.subtitle),
                                       normalize(item.plot),
                                       normalizeCached(
                                           categoryNames.value(item.categoryId))};
@@ -485,10 +521,7 @@ void SearchController::runSearch()
         bool anyFuzzy = false;
         for (const QString &queryToken : queryTokens) {
             QVector<int> candidates;
-            const auto exact = m_inverted.constFind(queryToken);
-            if (exact != m_inverted.constEnd()) {
-                candidates = exact.value().documents;
-            } else if (queryToken.size() >= 2) {
+            {
                 auto it = std::lower_bound(m_vocabulary.constBegin(),
                                            m_vocabulary.constEnd(), queryToken);
                 for (; it != m_vocabulary.constEnd()
@@ -498,17 +531,23 @@ void SearchController::runSearch()
                 candidates.erase(std::unique(candidates.begin(), candidates.end()),
                                  candidates.end());
             }
-            if (candidates.isEmpty() && queryToken.size() >= 4) {
+            if (candidates.isEmpty() && queryToken.size() >= 3) {
                 anyFuzzy = true;
                 const int maxDistance = queryToken.size() >= 8 ? 2 : 1;
                 int queryCounts[36] = {};
+                bool queryAscii = true;
                 for (const QChar ch : queryToken) {
                     const ushort code = ch.unicode();
-                    queryCounts[code >= 'a' ? code - 'a' : 26 + code - '0']++;
+                    if (code >= 'a' && code <= 'z')
+                        queryCounts[code - 'a']++;
+                    else if (code >= '0' && code <= '9')
+                        queryCounts[26 + code - '0']++;
+                    else
+                        queryAscii = false;
                 }
                 for (int length = queryToken.size() - maxDistance;
                      length <= queryToken.size() + maxDistance; ++length) {
-                    if (length < 4)
+                    if (length < 3)
                         continue;
                     for (const QString &token :
                          m_vocabularyByLength.value(length)) {
@@ -516,14 +555,19 @@ void SearchController::runSearch()
                         std::copy(std::begin(queryCounts),
                                   std::end(queryCounts), std::begin(counts));
                         int excess = 0;
-                        for (const QChar ch : token) {
-                            const ushort code = ch.unicode();
-                            const int slot = code >= 'a' ? code - 'a'
-                                                         : 26 + code - '0';
-                            if (counts[slot] > 0)
-                                counts[slot]--;
-                            else if (++excess > maxDistance)
-                                break;
+                        if (queryAscii) {
+                            for (const QChar ch : token) {
+                                const ushort code = ch.unicode();
+                                int slot = -1;
+                                if (code >= 'a' && code <= 'z')
+                                    slot = code - 'a';
+                                else if (code >= '0' && code <= '9')
+                                    slot = 26 + code - '0';
+                                if (slot >= 0 && counts[slot] > 0)
+                                    counts[slot]--;
+                                else if (++excess > maxDistance)
+                                    break;
+                            }
                         }
                         if (excess <= maxDistance
                             && levenshteinBounded(queryToken, token, maxDistance)

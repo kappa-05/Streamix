@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Streamix
-    VERSION 1.3.0
+    VERSION 1.4.0
     DESCRIPTION "Streamix - app nativa Windows"
     LANGUAGES CXX
 )
@@ -60,8 +60,14 @@ qt_add_executable(Streamix
     src/searchcontroller.cpp
     src/updatecontroller.h
     src/updatecontroller.cpp
+    src/tmdbcontroller.h
+    src/tmdbcontroller.cpp
+    src/xmltvcontroller.h
+    src/xmltvcontroller.cpp
     src/mpvapi.h
     src/mpvapi.cpp
+    src/keepawake.h
+    src/keepawake.cpp
     src/playercontroller.h
     src/playercontroller.cpp
     src/mpvvideoitem.h
@@ -96,7 +102,6 @@ qt_add_qml_module(Streamix
         qml/DiagnosticsModal.qml
         qml/HoverPreview.qml
         qml/SkeletonGrid.qml
-        qml/ZoomControls.qml
     RESOURCES
         assets/logo.png
         assets/fonts/Ionicons.ttf

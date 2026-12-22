@@ -18,6 +18,14 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
+        WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: function(event) {
+                Theme.zoomByWheel(event.angleDelta.y, event.pixelDelta.y);
+                event.accepted = true;
+            }
+        }
+
         Column {
             id: content
             width: scroller.width
@@ -645,7 +653,7 @@ Item {
 
                 ListView {
                     width: parent.width
-                    height: 196
+                    height: 196 * Theme.gridScale
                     orientation: ListView.Horizontal
                     spacing: 12
                     clip: true
@@ -664,8 +672,8 @@ Item {
                         required property int progressPercent
                         required property bool isFavorite
 
-                        width: 262
-                        height: 184
+                        width: 262 * Theme.gridScale
+                        height: 184 * Theme.gridScale
                         radius: Theme.radiusMd
                         color: liveCardHover.containsMouse ? Theme.cardHover
                                                            : Theme.card
@@ -683,7 +691,7 @@ Item {
                                 Layout.leftMargin: 1
                                 Layout.rightMargin: 1
                                 Layout.topMargin: 1
-                                Layout.preferredHeight: 104
+                                Layout.preferredHeight: 104 * Theme.gridScale
                                 radius: Theme.radiusSm
                                 color: Theme.surface
                                 clip: true
@@ -888,7 +896,8 @@ Item {
                 x: 16
                 width: parent.width - 32
                 height: 430
-                columns: Math.max(2, Math.round(6 / Theme.gridScale))
+                columns: Math.max(1, Math.floor(width / (154 * Theme.gridScale)))
+                cellTargetWidth: width / columns
                 visible: Library.homeLoading
             }
 
@@ -984,4 +993,5 @@ Item {
             }
         }
     }
+
 }

@@ -6,12 +6,17 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QUrl>
 #include <QUrlQuery>
+
+#include <cmath>
+#include <memory>
 
 namespace {
 
 constexpr int kTimeoutMs = 15000;
+constexpr qint64 kMaxLoginBytes = 64LL * 1024 * 1024;
 
 QString variantToString(const QJsonValue &value)
 {
@@ -19,7 +24,11 @@ QString variantToString(const QJsonValue &value)
         return value.toString();
     if (value.isDouble()) {
         const double number = value.toDouble();
-        if (number == static_cast<double>(static_cast<qint64>(number)))
+        if (!std::isfinite(number))
+            return {};
+        if (number >= -9223372036854775808.0
+            && number < 9223372036854775808.0
+            && number == std::trunc(number))
             return QString::number(static_cast<qint64>(number));
         return QString::number(number);
     }
@@ -39,25 +48,59 @@ QString XtreamClient::normalizeHost(const QString &host)
     if (clean.isEmpty())
         return {};
 
-    if (!clean.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
-        && !clean.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
+    static const QRegularExpression scheme(
+        QStringLiteral("^[a-z][a-z0-9+.-]*://"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (scheme.match(clean).hasMatch()) {
+        if (!clean.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)
+            && !clean.startsWith(QStringLiteral("https://"),
+                                  Qt::CaseInsensitive))
+            return {};
+    } else if (clean.startsWith(QStringLiteral("//"))) {
+        clean = QStringLiteral("http:") + clean;
+    } else {
         clean = QStringLiteral("http://") + clean;
     }
 
     const QUrl url(clean);
-    if (!url.isValid() || url.host().isEmpty()) {
-        while (clean.endsWith(QLatin1Char('/')))
-            clean.chop(1);
-        return clean;
+    if (!url.isValid() || url.host().isEmpty())
+        return {};
+
+    const QString authority = clean.mid(clean.indexOf(QStringLiteral("://")) + 3)
+                                  .section(QLatin1Char('/'), 0, 0)
+                                  .section(QLatin1Char('?'), 0, 0)
+                                  .section(QLatin1Char('#'), 0, 0);
+    const QString hostPort = authority.section(QLatin1Char('@'), -1);
+    QString portText;
+    if (hostPort.startsWith(QLatin1Char('['))) {
+        const int close = hostPort.indexOf(QLatin1Char(']'));
+        if (close >= 0 && close + 1 < hostPort.size()
+            && hostPort.at(close + 1) == QLatin1Char(':'))
+            portText = hostPort.mid(close + 2);
+    } else if (hostPort.contains(QLatin1Char(':'))) {
+        portText = hostPort.section(QLatin1Char(':'), -1);
+    }
+    if (!portText.isEmpty()) {
+        bool ok = false;
+        const int port = portText.toInt(&ok);
+        if (!ok || port < 1 || port > 65535)
+            return {};
+    } else if (hostPort.endsWith(QLatin1Char(':'))) {
+        return {};
     }
 
     QString path = url.path();
     static const QRegularExpression suffix(
         QStringLiteral("/(player_api\\.php|get\\.php|xmltv\\.php|c|portal|stalker|client_area)$"),
         QRegularExpression::CaseInsensitiveOption);
-    path.remove(suffix);
-    while (path.endsWith(QLatin1Char('/')))
-        path.chop(1);
+    for (;;) {
+        while (path.endsWith(QLatin1Char('/')))
+            path.chop(1);
+        const QString before = path;
+        path.remove(suffix);
+        if (path == before)
+            break;
+    }
 
     QString hostPart = url.host();
     if (hostPart.contains(QLatin1Char(':')))
@@ -70,16 +113,65 @@ QString XtreamClient::normalizeHost(const QString &host)
 
 QString XtreamClient::sanitizeDetail(const QString &detail)
 {
+    return sanitizeDetail(detail, {});
+}
+
+QString XtreamClient::sanitizeDetail(const QString &detail,
+                                     const QStringList &secrets)
+{
     QString clean = detail.trimmed();
     if (clean.isEmpty())
         return {};
-    // Mai mostrare credenziali: maschera user:password negli URL.
+    for (const QString &secret : secrets) {
+        if (secret.isEmpty())
+            continue;
+        clean.replace(secret, QStringLiteral("…"));
+        const QString encoded =
+            QString::fromLatin1(QUrl::toPercentEncoding(secret));
+        if (encoded != secret)
+            clean.replace(encoded, QStringLiteral("…"), Qt::CaseInsensitive);
+    }
     static const QRegularExpression credentials(
-        QStringLiteral("://[^/\\s:@]+:[^/\\s@]+@"));
+        QStringLiteral("://[^\\s/]*@"));
     clean.replace(credentials, QStringLiteral("://…@"));
+    static const QRegularExpression keyValue(
+        QStringLiteral(
+            "(\\b(?:username|user_name|user|password|passwd|pwd|pass|token|"
+            "access_token|api[_-]?key|auth|secret|session)\\b\\s*[:=]\\s*)"
+            "(?:\"[^\"]*\"|'[^']*'|[^\\s&\"'<>},;]+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    clean.replace(keyValue, QStringLiteral("…"));
+    static const QRegularExpression jsonKeyValue(
+        QStringLiteral(
+            "(\"(?:username|user_name|user|password|passwd|pwd|pass|token|"
+            "access_token|api[_-]?key|auth|secret|session)\"\\s*:\\s*\")[^\"]*\""),
+        QRegularExpression::CaseInsensitiveOption);
+    clean.replace(jsonKeyValue, QStringLiteral("\\1…\""));
     if (clean.size() > 300)
         clean = clean.left(300).trimmed() + QStringLiteral("…");
     return clean;
+}
+
+QString XtreamClient::accountIdFor(const QString &host,
+                                   const QString &username)
+{
+    const QString normalized = normalizeHost(host);
+    const QString base = normalized.isEmpty() ? host.trimmed() : normalized;
+    return QStringLiteral("xtream:") + base + QLatin1Char('#')
+        + QString::fromLatin1(QUrl::toPercentEncoding(username));
+}
+
+QString XtreamClient::legacyAccountIdFor(const QString &host,
+                                         const QString &username)
+{
+    return username + QLatin1Char('@') + QUrl(normalizeHost(host)).host();
+}
+
+bool XtreamClient::isLegacyAccountId(const QString &id, const QString &host,
+                                     const QString &username)
+{
+    return !id.isEmpty() && id == legacyAccountIdFor(host, username)
+        && id != accountIdFor(host, username);
 }
 
 std::optional<Account> XtreamClient::parseLoginResponse(const QJsonObject &data,
@@ -92,21 +184,30 @@ std::optional<Account> XtreamClient::parseLoginResponse(const QJsonObject &data,
     if (userInfo.isEmpty())
         userInfo = data.value(QStringLiteral("userInfo")).toObject();
     if (userInfo.isEmpty()) {
-        const QString message = data.value(QStringLiteral("message")).toString();
+        const QString message = sanitizeDetail(
+            data.value(QStringLiteral("message")).toString(),
+            {username, password});
+        const QString fallback = sanitizeDetail(
+            data.value(QStringLiteral("error")).toString(),
+            {username, password});
         if (error)
-            *error = message.isEmpty() ? QStringLiteral("Dati utente non trovati.") : message;
+            *error = !message.isEmpty() ? message
+                     : !fallback.isEmpty() ? fallback
+                                           : QStringLiteral("Dati utente non trovati.");
         return std::nullopt;
     }
 
     const QJsonValue auth = userInfo.value(QStringLiteral("auth"));
     const QString status = userInfo.value(QStringLiteral("status")).toString();
+    const QString lowered = status.trimmed().toLower();
+    const bool blocked = lowered == QStringLiteral("expired")
+        || lowered == QStringLiteral("banned")
+        || lowered == QStringLiteral("disabled");
     const bool isAuth = (auth.isDouble() && auth.toDouble() == 1)
-        || auth.toString() == QStringLiteral("1")
-        || auth.toBool()
-        || status.compare(QStringLiteral("active"), Qt::CaseInsensitive) == 0;
-    if (!isAuth) {
+        || auth.toString().trimmed() == QStringLiteral("1")
+        || (auth.isBool() && auth.toBool());
+    if (!isAuth || blocked) {
         if (error) {
-            const QString lowered = status.toLower();
             if (lowered == QStringLiteral("expired"))
                 *error = QStringLiteral("Account IPTV scaduto.");
             else if (lowered == QStringLiteral("banned")
@@ -119,9 +220,14 @@ std::optional<Account> XtreamClient::parseLoginResponse(const QJsonObject &data,
     }
 
     Account account;
-    account.id = username + QLatin1Char('@') + QUrl(host).host();
-    const QString message = userInfo.value(QStringLiteral("message")).toString();
-    account.name = message.isEmpty() ? username : message;
+    account.id = accountIdFor(host, username);
+    const QString message = sanitizeDetail(
+        userInfo.value(QStringLiteral("message")).toString(),
+        {username, password});
+    account.name = message.isEmpty()
+            || message == QStringLiteral("…")
+        ? username
+        : message;
     account.accountType = QStringLiteral("xtream");
     account.host = host;
     account.username = username;
@@ -130,7 +236,7 @@ std::optional<Account> XtreamClient::parseLoginResponse(const QJsonObject &data,
     account.isTrial = userInfo.value(QStringLiteral("is_trial")).toVariant();
     account.activeCons = userInfo.value(QStringLiteral("active_cons")).toVariant();
     account.maxCons = userInfo.value(QStringLiteral("max_connections")).toVariant();
-    account.status = status;
+    account.status = sanitizeDetail(status, {username, password});
     account.createdAt = QDateTime::currentMSecsSinceEpoch();
     return account;
 }
@@ -174,15 +280,31 @@ void XtreamClient::attempt(const QString &host, const QString &username,
                          QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply *reply = m_network.get(request);
+    const auto tooLarge = std::make_shared<bool>(false);
+    const auto checkSize = [reply, tooLarge]() {
+        const QVariant length =
+            reply->header(QNetworkRequest::ContentLengthHeader);
+        if ((length.isValid() && length.toLongLong() > kMaxLoginBytes)
+            || reply->bytesAvailable() > kMaxLoginBytes) {
+            *tooLarge = true;
+            reply->abort();
+        }
+    };
+    connect(reply, &QNetworkReply::metaDataChanged, reply, checkSize);
+    connect(reply, &QNetworkReply::readyRead, reply, checkSize);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, host, username, password, isFallback, primaryError]() {
+            [this, reply, host, username, password, isFallback, primaryError,
+             tooLarge]() {
         reply->deleteLater();
         const QByteArray body = reply->isOpen() ? reply->readAll() : QByteArray();
         const int httpStatus =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
         AttemptResult result;
-        if (reply->error() == QNetworkReply::TimeoutError) {
+        if (*tooLarge || body.size() > kMaxLoginBytes) {
+            result.error =
+                QStringLiteral("Risposta del server troppo grande.");
+        } else if (reply->error() == QNetworkReply::TimeoutError) {
             result.error = QStringLiteral("Timeout richiesta (15s). Il server non risponde.");
         } else if (httpStatus >= 400) {
             const QJsonDocument doc = QJsonDocument::fromJson(body);
@@ -190,19 +312,23 @@ void XtreamClient::attempt(const QString &host, const QString &username,
             QString detail;
             if (doc.isObject()) {
                 const QJsonObject obj = doc.object();
-                title = obj.value(QStringLiteral("error")).toString().trimmed();
+                title = sanitizeDetail(
+                    obj.value(QStringLiteral("error")).toString(),
+                    {username, password});
                 if (title.isEmpty())
-                    title = obj.value(QStringLiteral("message")).toString().trimmed();
-                detail = sanitizeDetail(obj.value(QStringLiteral("detail")).toString());
+                    title = sanitizeDetail(
+                        obj.value(QStringLiteral("message")).toString(),
+                        {username, password});
+                detail = sanitizeDetail(
+                    obj.value(QStringLiteral("detail")).toString(),
+                    {username, password});
             }
             if (title.isEmpty())
                 title = QStringLiteral("Errore HTTP %1").arg(httpStatus);
             result.error = detail.isEmpty() ? title : title + QLatin1Char('\n') + detail;
         } else if (reply->error() != QNetworkReply::NoError) {
-            // Errore di rete (host irraggiungibile, TLS, ecc.): titolo
-            // generico come il fallback della modale web, dettaglio
-            // tecnico sanificato sotto. Mai l'URL con le credenziali.
-            const QString detail = sanitizeDetail(reply->errorString());
+            const QString detail =
+                sanitizeDetail(reply->errorString(), {username, password});
             result.error = QStringLiteral("Errore di connessione al server IPTV");
             if (!detail.isEmpty())
                 result.error += QLatin1Char('\n') + detail;
@@ -234,12 +360,10 @@ void XtreamClient::attempt(const QString &host, const QString &username,
             return;
         }
 
-        if (!isFallback) {
+        if (!isFallback && !*tooLarge) {
             QString altHost;
             if (host.startsWith(QStringLiteral("http://")))
                 altHost = QStringLiteral("https://") + host.mid(7);
-            else if (host.startsWith(QStringLiteral("https://")))
-                altHost = QStringLiteral("http://") + host.mid(8);
 
             if (!altHost.isEmpty()) {
                 attempt(altHost, username, password, true, result.error);

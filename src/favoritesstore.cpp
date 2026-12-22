@@ -11,7 +11,34 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include <cmath>
+
 namespace {
+
+// AVVISO: un file locale non parsabile non va mai sovrascritto in
+// silenzio: viene rinominato .corrupt-<data> e conservato.
+bool backupCorruptFile(const QString &path)
+{
+    if (!QFileInfo::exists(path))
+        return true;
+    const QString stamp = QDateTime::currentDateTime().toString(
+        QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    QString dest = path + QStringLiteral(".corrupt-") + stamp;
+    for (int i = 1; QFileInfo::exists(dest); ++i)
+        dest = path + QStringLiteral(".corrupt-") + stamp
+            + QLatin1Char('-') + QString::number(i);
+    return QFile::rename(path, dest);
+}
+
+qint64 safeTimestampMs(double value)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!std::isfinite(value) || value <= 0.0)
+        return 0;
+    if (value >= static_cast<double>(now))
+        return now;
+    return static_cast<qint64>(value);
+}
 
 QJsonObject entryToJson(const FavoriteEntry &entry)
 {
@@ -41,7 +68,7 @@ FavoriteEntry entryFromJson(const QJsonObject &obj)
     entry.badgeText = obj.value(QStringLiteral("badgeText")).toString();
     entry.subtitle = obj.value(QStringLiteral("subtitle")).toString();
     entry.containerExtension = obj.value(QStringLiteral("containerExtension")).toString();
-    entry.addedAt = static_cast<qint64>(obj.value(QStringLiteral("addedAt")).toDouble());
+    entry.addedAt = safeTimestampMs(obj.value(QStringLiteral("addedAt")).toDouble());
     return entry;
 }
 
@@ -86,6 +113,7 @@ void FavoritesStore::setAccountId(const QString &accountId)
         return;
     m_accountId = accountId;
     m_entries.clear();
+    m_corruptBackupPending = false;
     load();
     notifyChanged();
 }
@@ -96,11 +124,22 @@ void FavoritesStore::load()
     if (path.isEmpty())
         return;
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    if (!file.exists())
         return;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject())
+    if (!file.open(QIODevice::ReadOnly)) {
+        m_corruptBackupPending = !backupCorruptFile(path);
         return;
+    }
+    const QByteArray bytes = file.readAll();
+    file.close();
+    if (bytes.trimmed().isEmpty())
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject()
+        || !doc.object().value(QStringLiteral("entries")).isArray()) {
+        m_corruptBackupPending = !backupCorruptFile(path);
+        return;
+    }
     const QJsonArray array = doc.object().value(QStringLiteral("entries")).toArray();
     for (const QJsonValue &value : array) {
         if (!value.isObject())
@@ -116,6 +155,11 @@ bool FavoritesStore::persist() const
     const QString path = filePath();
     if (path.isEmpty())
         return false;
+    if (m_corruptBackupPending) {
+        if (!backupCorruptFile(path))
+            return false;
+        m_corruptBackupPending = false;
+    }
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
         return false;
     QJsonArray array;
@@ -127,7 +171,11 @@ bool FavoritesStore::persist() const
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (file.write(bytes) != bytes.size()) {
+        file.cancelWriting();
+        return false;
+    }
     return file.commit();
 }
 
@@ -145,14 +193,20 @@ bool FavoritesStore::toggle(const FavoriteEntry &entry)
     if (m_accountId.isEmpty() || entry.key.isEmpty())
         return false;
     if (contains(entry.key)) {
-        remove(entry.key);
-        return false;
+        // Rimozione fallita = resta preferito: il ritorno lo dice.
+        return !remove(entry.key);
     }
     FavoriteEntry stored = entry;
-    if (stored.addedAt <= 0)
-        stored.addedAt = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (stored.addedAt <= 0 || stored.addedAt > now)
+        stored.addedAt = now;
+    const QList<FavoriteEntry> previous = m_entries;
     m_entries.prepend(stored);
-    persist();
+    if (!persist()) {
+        m_entries = previous;
+        notifyChanged();
+        return false;
+    }
     notifyChanged();
     return true;
 }
@@ -166,8 +220,13 @@ bool FavoritesStore::remove(const QString &key)
     }
     if (kept.size() == m_entries.size())
         return false;
+    const QList<FavoriteEntry> previous = m_entries;
     m_entries = kept;
-    const bool ok = persist();
+    if (!persist()) {
+        m_entries = previous;
+        notifyChanged();
+        return false;
+    }
     notifyChanged();
-    return ok;
+    return true;
 }

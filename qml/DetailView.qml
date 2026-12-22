@@ -78,6 +78,23 @@ Item {
                         }
                     }
 
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        height: 128
+                        gradient: Gradient {
+                            GradientStop {
+                                position: 0
+                                color: Qt.rgba(0, 0, 0, 0.48)
+                            }
+                            GradientStop {
+                                position: 1
+                                color: Qt.rgba(0, 0, 0, 0)
+                            }
+                        }
+                    }
+
                     Item {
                         anchors.top: parent.top
                         anchors.left: parent.left
@@ -87,20 +104,29 @@ Item {
                         Rectangle {
                             id: backButton
 
-                            width: 34
-                            height: 34
+                            width: 40
+                            height: 40
                             radius: Theme.radiusMd
                             anchors.left: parent.left
                             anchors.leftMargin: 28
                             anchors.verticalCenter: parent.verticalCenter
-                            color: backMouse.containsMouse ? Theme.glassButtonHover
-                                                           : Theme.glassButton
+                            color: backMouse.containsMouse
+                                ? Qt.rgba(10 / 255, 10 / 255, 12 / 255, 0.85)
+                                : Qt.rgba(10 / 255, 10 / 255, 12 / 255, 0.62)
+                            border.width: 1
+                            border.color: backMouse.containsMouse
+                                ? Qt.rgba(1, 1, 1, 0.65)
+                                : Qt.rgba(1, 1, 1, 0.40)
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                            Behavior on border.color {
+                                ColorAnimation { duration: 120 }
+                            }
 
                             Icon {
                                 anchors.centerIn: parent
                                 name: "arrow-back"
-                                size: 18
-                                color: Theme.textPrimary
+                                size: 20
+                                color: "#ffffff"
                             }
 
                             MouseArea {
@@ -251,6 +277,38 @@ Item {
                                 }
                             }
 
+                            Row {
+                                visible: Detail.tmdbUsed
+                                spacing: 8
+
+                                Rectangle {
+                                    width: tmdbBadgeLabel.implicitWidth + 18
+                                    height: 24
+                                    radius: Theme.radiusSm
+                                    color: Theme.glass
+                                    border.width: 1
+                                    border.color: Theme.borderHighlight
+
+                                    Text {
+                                        id: tmdbBadgeLabel
+                                        anchors.centerIn: parent
+                                        text: "Metadati TMDB"
+                                        color: Theme.textSecondary
+                                        font.pixelSize: 11
+                                        font.weight: Font.Bold
+                                    }
+                                }
+
+                                Text {
+                                    visible: Detail.tmdbRatingText !== ""
+                                    text: "★ " + Detail.tmdbRatingText + " TMDB"
+                                    color: Theme.textSecondary
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
+
                             Text {
                                 width: parent.width
                                 text: Detail.plot !== "" ? Detail.plot
@@ -332,7 +390,11 @@ Item {
                                     width: restartRow.implicitWidth + 36
                                     radius: Theme.radiusMd
                                     color: restartMouse.containsMouse
-                                        ? Theme.glassButtonHover : Theme.glassButton
+                                        ? (Theme.dark ? Qt.rgba(22/255, 22/255, 24/255, 0.92)
+                                                      : Qt.rgba(1, 1, 1, 0.97))
+                                        : Theme.glass
+                                    border.width: 1
+                                    border.color: Theme.borderHighlight
 
                                     Row {
                                         id: restartRow
@@ -371,7 +433,9 @@ Item {
                                     width: favRow.implicitWidth + 36
                                     radius: Theme.radiusMd
                                     color: favMouse.containsMouse
-                                        ? Theme.glassButtonHover : Theme.glassButton
+                                        ? (Theme.dark ? Qt.rgba(22/255, 22/255, 24/255, 0.92)
+                                                      : Qt.rgba(1, 1, 1, 0.97))
+                                        : Theme.glass
                                     border.width: 1
                                     border.color: Theme.borderHighlight
 
@@ -418,7 +482,9 @@ Item {
                                 width: seriesFavRow.implicitWidth + 36
                                 radius: Theme.radiusMd
                                 color: seriesFavMouse.containsMouse
-                                    ? Theme.glassButtonHover : Theme.glassButton
+                                    ? (Theme.dark ? Qt.rgba(22/255, 22/255, 24/255, 0.92)
+                                                  : Qt.rgba(1, 1, 1, 0.97))
+                                    : Theme.glass
                                 border.width: 1
                                 border.color: Theme.borderHighlight
 

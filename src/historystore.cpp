@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -17,6 +18,38 @@
 namespace {
 
 constexpr int kMaxEntries = 50;
+
+// AVVISO: un file locale non parsabile non va mai sovrascritto in
+// silenzio: viene rinominato .corrupt-<data> e conservato.
+bool backupCorruptFile(const QString &path)
+{
+    if (!QFileInfo::exists(path))
+        return true;
+    const QString stamp = QDateTime::currentDateTime().toString(
+        QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+    QString dest = path + QStringLiteral(".corrupt-") + stamp;
+    for (int i = 1; QFileInfo::exists(dest); ++i)
+        dest = path + QStringLiteral(".corrupt-") + stamp
+            + QLatin1Char('-') + QString::number(i);
+    return QFile::rename(path, dest);
+}
+
+qint64 safeTimestampMs(double value)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!std::isfinite(value) || value <= 0.0)
+        return 0;
+    if (value >= static_cast<double>(now))
+        return now;
+    return static_cast<qint64>(value);
+}
+
+double safeSeconds(double value)
+{
+    if (!std::isfinite(value) || value <= 0.0)
+        return 0.0;
+    return value;
+}
 
 QJsonObject entryToJson(const HistoryEntry &entry)
 {
@@ -51,10 +84,15 @@ HistoryEntry entryFromJson(const QJsonObject &obj)
     entry.contentId = obj.value(QStringLiteral("contentId")).toString();
     entry.seriesId = obj.value(QStringLiteral("seriesId")).toString();
     entry.containerExtension = obj.value(QStringLiteral("containerExtension")).toString();
-    entry.position = obj.value(QStringLiteral("position")).toDouble();
-    entry.duration = obj.value(QStringLiteral("duration")).toDouble();
-    entry.percent = obj.value(QStringLiteral("percent")).toInt();
-    entry.updatedAt = static_cast<qint64>(obj.value(QStringLiteral("updatedAt")).toDouble());
+    entry.duration = safeSeconds(obj.value(QStringLiteral("duration")).toDouble());
+    entry.position = safeSeconds(obj.value(QStringLiteral("position")).toDouble());
+    if (entry.duration > 0.0)
+        entry.position = std::min(entry.position, entry.duration);
+    else
+        entry.position = 0.0;
+    // La percentuale si ricalcola: quella nel file può essere assurda.
+    entry.percent = HistoryStore::percentOf(entry.position, entry.duration);
+    entry.updatedAt = safeTimestampMs(obj.value(QStringLiteral("updatedAt")).toDouble());
     return entry;
 }
 
@@ -75,9 +113,13 @@ bool HistoryStore::shouldSave(double position, double duration)
 
 int HistoryStore::percentOf(double position, double duration)
 {
-    if (duration <= 0.0 || !std::isfinite(position) || !std::isfinite(duration))
+    if (duration <= 0.0 || position <= 0.0 || !std::isfinite(position)
+        || !std::isfinite(duration))
         return 0;
-    return std::clamp(static_cast<int>(std::floor(position / duration * 100.0)), 0, 100);
+    if (position >= duration)
+        return 100;
+    const double ratio = std::clamp(position / duration, 0.0, 1.0);
+    return std::clamp(static_cast<int>(std::floor(ratio * 100.0)), 0, 100);
 }
 
 bool HistoryStore::isFinished(double position, double duration)
@@ -93,7 +135,9 @@ bool HistoryStore::isResumeValid(double position, double duration)
 
 double HistoryStore::resumeSeekTarget(double position, double duration)
 {
-    if (duration <= 0.0)
+    if (!std::isfinite(position))
+        return 0.0;
+    if (!std::isfinite(duration) || duration <= 0.0)
         return std::max(0.0, position);
     return std::clamp(position, 0.0, std::max(0.0, duration - 2.0));
 }
@@ -129,6 +173,7 @@ void HistoryStore::setAccountId(const QString &accountId)
         return;
     m_accountId = accountId;
     m_entries.clear();
+    m_corruptBackupPending = false;
     load();
     notifyChanged();
 }
@@ -139,18 +184,39 @@ void HistoryStore::load()
     if (path.isEmpty())
         return;
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
+    if (!file.exists())
         return;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject())
+    if (!file.open(QIODevice::ReadOnly)) {
+        m_corruptBackupPending = !backupCorruptFile(path);
         return;
+    }
+    const QByteArray bytes = file.readAll();
+    file.close();
+    if (bytes.trimmed().isEmpty())
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    if (!doc.isObject()
+        || !doc.object().value(QStringLiteral("entries")).isArray()) {
+        m_corruptBackupPending = !backupCorruptFile(path);
+        return;
+    }
+    QSet<QString> seenKeys;
     const QJsonArray array = doc.object().value(QStringLiteral("entries")).toArray();
     for (const QJsonValue &value : array) {
         if (!value.isObject())
             continue;
         HistoryEntry entry = entryFromJson(value.toObject());
-        if (!entry.key.isEmpty() && m_entries.size() < kMaxEntries)
-            m_entries.append(entry);
+        if (entry.key.isEmpty() || seenKeys.contains(entry.key))
+            continue;
+        // Voci inutilizzabili per la ripresa (posizione/durata assurde
+        // o contenuto già finito) non tornano in "Continua a guardare".
+        if (entry.position <= 0.0 || entry.duration <= 0.0
+            || isFinished(entry.position, entry.duration))
+            continue;
+        seenKeys.insert(entry.key);
+        m_entries.append(entry);
+        if (m_entries.size() >= kMaxEntries)
+            break;
     }
 }
 
@@ -159,6 +225,11 @@ bool HistoryStore::persist() const
     const QString path = filePath();
     if (path.isEmpty())
         return false;
+    if (m_corruptBackupPending) {
+        if (!backupCorruptFile(path))
+            return false;
+        m_corruptBackupPending = false;
+    }
     if (!QDir().mkpath(QFileInfo(path).absolutePath()))
         return false;
     QJsonArray array;
@@ -170,7 +241,11 @@ bool HistoryStore::persist() const
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return false;
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (file.write(bytes) != bytes.size()) {
+        file.cancelWriting();
+        return false;
+    }
     return file.commit();
 }
 
@@ -190,7 +265,7 @@ bool HistoryStore::record(const HistoryEntry &entry)
     if (!shouldSave(entry.position, entry.duration))
         return false;
     if (isFinished(entry.position, entry.duration))
-        return remove(entry.key);
+        return !find(entry.key) || remove(entry.key);
 
     HistoryEntry stored = entry;
     stored.position = std::floor(entry.position);
@@ -204,10 +279,15 @@ bool HistoryStore::record(const HistoryEntry &entry)
         if (existing.key != entry.key && kept.size() < kMaxEntries)
             kept.append(existing);
     }
+    const QList<HistoryEntry> previous = m_entries;
     m_entries = kept;
-    const bool ok = persist();
+    if (!persist()) {
+        m_entries = previous;
+        notifyChanged();
+        return false;
+    }
     notifyChanged();
-    return ok;
+    return true;
 }
 
 bool HistoryStore::remove(const QString &key)
@@ -219,8 +299,13 @@ bool HistoryStore::remove(const QString &key)
     }
     if (kept.size() == m_entries.size())
         return false;
+    const QList<HistoryEntry> previous = m_entries;
     m_entries = kept;
-    const bool ok = persist();
+    if (!persist()) {
+        m_entries = previous;
+        notifyChanged();
+        return false;
+    }
     notifyChanged();
-    return ok;
+    return true;
 }

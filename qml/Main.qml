@@ -391,7 +391,11 @@ ApplicationWindow {
     Shortcut {
         sequence: "F11"
         enabled: !window.textFieldFocused
-        onActivated: window.toggleWindowFullscreen()
+        onActivated: {
+            window.toggleWindowFullscreen();
+            if (Player.open && !Player.miniPlayer)
+                playerView.showControls();
+        }
     }
 
     Shortcut {

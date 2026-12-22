@@ -17,8 +17,16 @@ namespace CredentialVault {
 
 bool isPlatformVault();
 
+// AVVISO: se plainText NON è vuoto e il blob restituito è vuoto, la
+// protezione è FALLITA (es. DPAPI non disponibile): il chiamante deve
+// trattarlo come errore e NON salvare il blob vuoto, altrimenti il
+// segreto andrebbe perso in silenzio. Blob vuoto è legittimo solo per
+// plainText vuoto.
 QByteArray protect(const QString &plainText);
 
+// AVVISO: blob vuoto = std::nullopt (non leggibile), mai successo con
+// stringa vuota: un segreto vuoto va rappresentato dal chiamante come
+// campo assente/vuoto, non come blob vuoto da decifrare.
 std::optional<QString> unprotect(const QByteArray &blob);
 
 }

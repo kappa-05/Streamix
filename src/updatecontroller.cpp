@@ -15,6 +15,52 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUuid>
+
+namespace {
+
+bool isAllowedUpdateUrl(const QUrl &url)
+{
+    if (!url.isValid() || url.scheme() != QStringLiteral("https")
+        || !url.userInfo().isEmpty()
+        || (url.port() != -1 && url.port() != 443))
+        return false;
+    const QString host = url.host().toLower();
+    return host == QStringLiteral("github.com")
+        || host == QStringLiteral("api.github.com")
+        || host == QStringLiteral("release-assets.githubusercontent.com")
+        || host == QStringLiteral("objects.githubusercontent.com");
+}
+
+QString normalizedSha256(QString value)
+{
+    value = value.trimmed();
+    if (value.startsWith(QStringLiteral("sha256:"), Qt::CaseInsensitive))
+        value.remove(0, 7);
+    value = value.toLower();
+    if (value.size() != 64)
+        return QString();
+    for (const QChar c : value) {
+        if (!c.isDigit() && (c < QLatin1Char('a') || c > QLatin1Char('f')))
+            return QString();
+    }
+    return value;
+}
+
+bool isStrictVersionComponent(const QString &part)
+{
+    if (part.isEmpty() || part.size() > 6)
+        return false;
+    if (part.size() > 1 && part.startsWith(QLatin1Char('0')))
+        return false;
+    for (const QChar c : part) {
+        if (!c.isDigit())
+            return false;
+    }
+    return true;
+}
+
+}
 
 UpdateController::UpdateController(QObject *parent)
     : QObject(parent)
@@ -40,11 +86,9 @@ int UpdateController::compareVersions(const QString &a, const QString &b)
             version.truncate(dash);
         QList<int> result;
         for (const QString &part : version.split(QLatin1Char('.'))) {
-            bool ok = false;
-            const int value = part.toInt(&ok);
-            if (!ok || value < 0)
+            if (!isStrictVersionComponent(part))
                 return QList<int>();
-            result.append(value);
+            result.append(part.toInt());
         }
         return result;
     };
@@ -76,13 +120,11 @@ bool UpdateController::parseRelease(const QByteArray &json, UpdateReleaseInfo *i
     QString tag = root.value(QStringLiteral("tag_name")).toString().trimmed();
     if (tag.startsWith(QLatin1Char('v')) || tag.startsWith(QLatin1Char('V')))
         tag.remove(0, 1);
-    if (tag.isEmpty() || compareVersions(tag, tag) != 0
-        || tag.split(QLatin1Char('.')).size() < 2)
+    const QStringList tagParts = tag.split(QLatin1Char('.'));
+    if (tagParts.size() < 2 || tagParts.size() > 3)
         return false;
-    for (const QString &part : tag.split(QLatin1Char('.'))) {
-        bool ok = false;
-        part.toInt(&ok);
-        if (!ok)
+    for (const QString &part : tagParts) {
+        if (!isStrictVersionComponent(part))
             return false;
     }
     const QString expectedName =
@@ -92,16 +134,23 @@ bool UpdateController::parseRelease(const QByteArray &json, UpdateReleaseInfo *i
         if (asset.value(QStringLiteral("name")).toString() != expectedName)
             continue;
         const QUrl url(asset.value(QStringLiteral("browser_download_url")).toString());
-        if (!url.isValid() || (url.scheme() != QStringLiteral("https")
-                               && url.scheme() != QStringLiteral("http")))
+        if (!isAllowedUpdateUrl(url))
+            return false;
+        const QJsonValue sizeValue = asset.value(QStringLiteral("size"));
+        if (!sizeValue.isDouble())
+            return false;
+        const double sizeDouble = sizeValue.toDouble();
+        const qint64 size = sizeValue.toVariant().toLongLong();
+        if (size <= 0 || sizeDouble != double(size))
+            return false;
+        const QString sha256 =
+            normalizedSha256(asset.value(QStringLiteral("digest")).toString());
+        if (sha256.isEmpty())
             return false;
         info->version = tag;
         info->downloadUrl = url;
-        info->size = asset.value(QStringLiteral("size")).toVariant().toLongLong();
-        QString digest = asset.value(QStringLiteral("digest")).toString().trimmed();
-        if (digest.startsWith(QStringLiteral("sha256:"), Qt::CaseInsensitive))
-            digest.remove(0, 7);
-        info->sha256 = digest.toLower();
+        info->size = size;
+        info->sha256 = sha256;
         return true;
     }
     return false;
@@ -110,30 +159,35 @@ bool UpdateController::parseRelease(const QByteArray &json, UpdateReleaseInfo *i
 bool UpdateController::verifyFile(const QString &path, qint64 expectedSize,
                                   const QString &expectedSha256, QString *error)
 {
+    const QString sha256 = normalizedSha256(expectedSha256);
+    if (expectedSize <= 0 || sha256.isEmpty()) {
+        if (error)
+            *error = QStringLiteral(
+                "Verifica di integrità non riuscita: aggiornamento annullato.");
+        return false;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error)
             *error = QStringLiteral("Impossibile leggere il file scaricato.");
         return false;
     }
-    if (expectedSize > 0 && file.size() != expectedSize) {
+    if (file.size() <= 0 || file.size() != expectedSize) {
         if (error)
             *error = QStringLiteral("Download incompleto: dimensione non corretta.");
         return false;
     }
-    if (!expectedSha256.isEmpty()) {
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        if (!hash.addData(&file)) {
-            if (error)
-                *error = QStringLiteral("Impossibile verificare il file scaricato.");
-            return false;
-        }
-        if (QString::fromLatin1(hash.result().toHex()) != expectedSha256.toLower()) {
-            if (error)
-                *error = QStringLiteral(
-                    "Verifica di integrità non riuscita: aggiornamento annullato.");
-            return false;
-        }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file)) {
+        if (error)
+            *error = QStringLiteral("Impossibile verificare il file scaricato.");
+        return false;
+    }
+    if (QString::fromLatin1(hash.result().toHex()) != sha256) {
+        if (error)
+            *error = QStringLiteral(
+                "Verifica di integrità non riuscita: aggiornamento annullato.");
+        return false;
     }
     return true;
 }
@@ -189,8 +243,10 @@ void UpdateController::checkForUpdates(bool manual)
                     settings.value(QStringLiteral("updates/dismissedVersion")).toString();
                 const QDateTime dismissedAt = settings
                     .value(QStringLiteral("updates/dismissedAt")).toDateTime();
-                suppressed = dismissedVersion == info.version && dismissedAt.isValid()
-                    && dismissedAt.secsTo(QDateTime::currentDateTime()) < 24 * 3600;
+                const qint64 dismissedAge = dismissedAt.isValid()
+                    ? dismissedAt.secsTo(QDateTime::currentDateTime()) : -1;
+                suppressed = dismissedVersion == info.version
+                    && dismissedAge >= 0 && dismissedAge < 24 * 3600;
             }
             m_bannerVisible = !suppressed;
         } else {
@@ -214,14 +270,30 @@ void UpdateController::dismissBanner()
 
 void UpdateController::startUpdate()
 {
-    m_installAfterDownload = true;
-    downloadUpdate();
+    beginDownload(true);
 }
 
 void UpdateController::downloadUpdate()
 {
+    beginDownload(false);
+}
+
+void UpdateController::beginDownload(bool installAfter)
+{
     if (!m_updateAvailable || m_downloading || m_checking)
         return;
+    if (!isAllowedUpdateUrl(m_release.downloadUrl)
+        || m_release.size <= 0 || normalizedSha256(m_release.sha256).isEmpty()) {
+        m_installAfterDownload = false;
+        m_errorText = QStringLiteral(
+            "Aggiornamento non scaricabile in sicurezza: manca la verifica "
+            "di integrità. Scaricalo dalla pagina delle release su GitHub.");
+        m_statusText = m_errorText;
+        m_bannerVisible = true;
+        emit stateChanged();
+        return;
+    }
+    m_installAfterDownload = installAfter;
     m_downloading = true;
     m_downloadPercent = 0;
     m_errorText.clear();
@@ -231,30 +303,51 @@ void UpdateController::downloadUpdate()
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
     QDir().mkpath(dir);
-    const QString finalPath =
-        QDir(dir).filePath(QStringLiteral("Streamix-Setup-%1.exe").arg(m_latestVersion));
-    const QString partPath = finalPath + QStringLiteral(".part");
-    QFile::remove(partPath);
-    auto *file = new QFile(partPath, this);
-    if (!file->open(QIODevice::WriteOnly)) {
-        m_downloading = false;
-        m_installAfterDownload = false;
-        m_errorText = QStringLiteral("Impossibile salvare il download sul disco.");
-        m_statusText = m_errorText;
-        file->deleteLater();
-        emit stateChanged();
+    const QString unique = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_finalPath = QDir(dir).filePath(
+        QStringLiteral("Streamix-Setup-%1-%2.exe").arg(m_latestVersion, unique));
+    m_partPath = m_finalPath + QStringLiteral(".part");
+    m_downloadFile = new QFile(m_partPath, this);
+    if (!m_downloadFile->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        failDownload(QStringLiteral("Impossibile salvare il download sul disco."));
         return;
     }
+    startDownloadRequest(m_release.downloadUrl, 5);
+}
 
-    QNetworkRequest request(m_release.downloadUrl);
+void UpdateController::failDownload(const QString &error)
+{
+    if (m_downloadFile) {
+        m_downloadFile->close();
+        m_downloadFile->deleteLater();
+        m_downloadFile = nullptr;
+    }
+    if (!m_partPath.isEmpty())
+        QFile::remove(m_partPath);
+    m_downloading = false;
+    m_installAfterDownload = false;
+    m_errorText = error;
+    m_statusText = error;
+    emit stateChanged();
+}
+
+void UpdateController::startDownloadRequest(const QUrl &url, int redirectsLeft)
+{
+    QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral(STREAMIX_USER_AGENT));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setTransferTimeout(120000);
     m_reply = m_network.get(request);
-    connect(m_reply, &QNetworkReply::readyRead, this, [this, file]() {
-        file->write(m_reply->readAll());
+    connect(m_reply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_reply)
+            return;
+        const int status = m_reply
+            ->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray chunk = m_reply->readAll();
+        if (m_downloadFile && status >= 200 && status < 300)
+            m_downloadFile->write(chunk);
     });
     connect(m_reply, &QNetworkReply::downloadProgress, this,
             [this](qint64 received, qint64 total) {
@@ -265,42 +358,54 @@ void UpdateController::downloadUpdate()
                     emit stateChanged();
                 }
             });
-    connect(m_reply, &QNetworkReply::finished, this, [this, file, partPath, finalPath]() {
+    connect(m_reply, &QNetworkReply::finished, this, [this, redirectsLeft]() {
         QNetworkReply *reply = m_reply;
         m_reply = nullptr;
-        file->write(reply->readAll());
-        file->close();
-        const bool networkOk = reply->error() == QNetworkReply::NoError;
+        const int status = reply
+            ->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QUrl redirect = reply
+            ->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+        if (status >= 300 && status < 400 && !redirect.isEmpty()) {
+            const QUrl target = reply->url().resolved(redirect);
+            reply->deleteLater();
+            if (redirectsLeft <= 0 || !isAllowedUpdateUrl(target)) {
+                failDownload(QStringLiteral(
+                    "Download non riuscito. Controlla la connessione e riprova."));
+                return;
+            }
+            startDownloadRequest(target, redirectsLeft - 1);
+            return;
+        }
+        if (m_downloadFile)
+            m_downloadFile->write(reply->readAll());
+        const bool networkOk = reply->error() == QNetworkReply::NoError
+            && status >= 200 && status < 300;
         reply->deleteLater();
+        if (!networkOk) {
+            failDownload(QStringLiteral(
+                "Download non riuscito. Controlla la connessione e riprova."));
+            return;
+        }
+        if (m_downloadFile) {
+            m_downloadFile->close();
+            m_downloadFile->deleteLater();
+            m_downloadFile = nullptr;
+        }
         m_downloading = false;
         QString error;
-        if (!networkOk) {
-            error = QStringLiteral("Download non riuscito. Controlla la connessione e riprova.");
-        } else if (!verifyFile(partPath, m_release.size, m_release.sha256, &error)) {
-            // error già valorizzato
-        }
-        if (!error.isEmpty()) {
-            QFile::remove(partPath);
-            m_installAfterDownload = false;
-            m_errorText = error;
-            m_statusText = error;
-            file->deleteLater();
-            emit stateChanged();
+        if (!verifyFile(m_partPath, m_release.size, m_release.sha256, &error)) {
+            failDownload(error);
             return;
         }
-        QFile::remove(finalPath);
-        if (!QFile::rename(partPath, finalPath)) {
-            m_installAfterDownload = false;
-            m_errorText = QStringLiteral("Impossibile completare il download sul disco.");
-            m_statusText = m_errorText;
-            file->deleteLater();
-            emit stateChanged();
+        QFile::remove(m_finalPath);
+        if (!QFile::rename(m_partPath, m_finalPath)) {
+            failDownload(QStringLiteral(
+                "Impossibile completare il download sul disco."));
             return;
         }
-        m_downloadedPath = finalPath;
+        m_downloadedPath = m_finalPath;
         m_downloadPercent = 100;
         m_statusText = QStringLiteral("Download completato e verificato.");
-        file->deleteLater();
         emit stateChanged();
         if (m_installAfterDownload) {
             m_installAfterDownload = false;

@@ -4,6 +4,7 @@
 #include "catalogcontroller.h"
 #include "historystore.h"
 #include "playbacktypes.h"
+#include "tmdbcontroller.h"
 
 #include <QAbstractListModel>
 #include <QJsonObject>
@@ -14,14 +15,6 @@
 #include <QVector>
 
 #include <optional>
-
-// Dettaglio film/serie (Blocco 4b), esposto a QML come "Detail".
-// Come ContentDetailsScreen della web app: dati da get_vod_info /
-// get_series_info Xtream con fallback ai dati di catalogo se la
-// chiamata fallisce o mancano campi; per M3U nessuna chiamata, dati
-// dalla playlist. A QML arrivano solo metadati sicuri e modelli
-// stagioni/episodi (mai URL stream o credenziali): la riproduzione si
-// richiede per indice e il contesto viaggia in C++ verso il player.
 
 struct DetailInfo {
     QString title;
@@ -98,12 +91,15 @@ class DetailController : public QObject {
     Q_PROPERTY(QString selectedSeason READ selectedSeason NOTIFY stateChanged)
     Q_PROPERTY(int episodeCount READ episodeCount NOTIFY stateChanged)
     Q_PROPERTY(bool isFavorite READ isFavorite NOTIFY stateChanged)
+    Q_PROPERTY(bool tmdbUsed READ tmdbUsed NOTIFY stateChanged)
+    Q_PROPERTY(QString tmdbRatingText READ tmdbRatingText NOTIFY stateChanged)
     Q_PROPERTY(bool quickPlayLoading READ quickPlayLoading NOTIFY stateChanged)
     Q_PROPERTY(QObject *seasonsModel READ seasonsModel CONSTANT)
     Q_PROPERTY(QObject *episodesModel READ episodesModel CONSTANT)
 
 public:
-    explicit DetailController(HistoryStore *history, QObject *parent = nullptr);
+    explicit DetailController(HistoryStore *history, TmdbController *tmdb = nullptr,
+                              QObject *parent = nullptr);
 
     bool open() const { return m_open; }
     bool loading() const { return m_loading; }
@@ -125,6 +121,11 @@ public:
     int episodeCount() const { return m_currentEpisodes.size(); }
     bool isFavorite() const { return m_isFavorite; }
     bool quickPlayLoading() const { return m_quickPlayLoading; }
+    bool tmdbUsed() const { return m_tmdbInfo.has_value(); }
+    QString tmdbRatingText() const
+    {
+        return m_tmdbInfo ? m_tmdbInfo->ratingText : QString();
+    }
     void setFavorite(bool favorite);
     std::optional<Account> account() const { return m_account; }
     CatalogItem item() const { return m_item; }
@@ -177,9 +178,11 @@ private:
                           const std::optional<HistoryEntry> &historyEntry,
                           bool isRetry, quint64 generation);
     void finishQuickPlay();
+    void applyMergedInfo();
     void applySeasons();
 
     HistoryStore *m_history = nullptr;
+    TmdbController *m_tmdb = nullptr;
     QNetworkAccessManager m_network;
 
     bool m_open = false;
@@ -189,6 +192,8 @@ private:
     std::optional<Account> m_account;
     CatalogItem m_item;
     DetailInfo m_info;
+    DetailInfo m_providerInfo;
+    std::optional<TmdbMetadata> m_tmdbInfo;
     QVector<SeasonInfo> m_seasons;
     QMap<QString, QVector<EpisodeInfo>> m_episodesBySeason;
     QVector<EpisodeInfo> m_currentEpisodes;

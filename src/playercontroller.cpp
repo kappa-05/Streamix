@@ -8,11 +8,13 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QHash>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QUrl>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -25,7 +27,7 @@ constexpr int kStartupTimeoutMs = 20000;
 
 QString formatBitrate(double bitsPerSecond)
 {
-    if (!(bitsPerSecond > 0))
+    if (!(bitsPerSecond > 0) || !std::isfinite(bitsPerSecond))
         return QStringLiteral("Non disponibile");
     if (bitsPerSecond >= 1000000)
         return QStringLiteral("%1 Mbps")
@@ -33,20 +35,80 @@ QString formatBitrate(double bitsPerSecond)
     return QStringLiteral("%1 kbps").arg(bitsPerSecond / 1000.0, 0, 'f', 0);
 }
 
+QString renderErrorMessage()
+{
+    return QStringLiteral(
+        "Impossibile inizializzare il rendering video.\n"
+        "Verifica i driver della scheda video e riprova.");
+}
+
 QString missingLibraryMessage()
 {
     return QStringLiteral(
         "Componente video libmpv non trovato.\n"
-        "Verifica che libmpv-2.dll sia nella cartella third_party\\mpv "
-        "del progetto, poi premi Riprova.");
+        "Verifica che libmpv-2.dll sia accanto a Streamix.exe "
+        "(in sviluppo viene copiata lì da third_party\\mpv in "
+        "compilazione), poi premi Riprova.");
 }
 
 QString cleanExtension(const QString &extension)
 {
-    QString clean = extension.trimmed().toLower();
-    while (clean.startsWith(QLatin1Char('.')))
-        clean.remove(0, 1);
+    QString clean;
+    for (const QChar ch : extension.trimmed().toLower()) {
+        if ((ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+            || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')))
+            clean.append(ch);
+        if (clean.size() >= 16)
+            break;
+    }
     return clean.isEmpty() ? QStringLiteral("mp4") : clean;
+}
+
+QString encodePathSegment(const QString &segment)
+{
+    return QString::fromLatin1(QUrl::toPercentEncoding(segment));
+}
+
+bool isSupportedStreamUrl(const QString &url)
+{
+    const QString clean = url.trimmed();
+    for (const QChar ch : clean) {
+        if (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            return false;
+    }
+    const QString lower = clean.toLower();
+    qsizetype authorityStart = -1;
+    if (lower.startsWith(QStringLiteral("http://")))
+        authorityStart = 7;
+    else if (lower.startsWith(QStringLiteral("https://")))
+        authorityStart = 8;
+    else
+        return false;
+    const QString rest = clean.mid(authorityStart);
+    const qsizetype authorityEnd = rest.indexOf(QRegularExpression(
+        QStringLiteral("[/\\?#]")));
+    const QString authority =
+        authorityEnd < 0 ? rest : rest.left(authorityEnd);
+    return !authority.isEmpty() && !authority.contains(QLatin1Char(' '));
+}
+
+QString supportedStreamUrl(const QString &url)
+{
+    const QString clean = url.trimmed();
+    return isSupportedStreamUrl(clean) ? clean : QString();
+}
+
+QString xtreamBaseUrl(const QString &host)
+{
+    QString base = host.trimmed();
+    while (base.endsWith(QLatin1Char('/')))
+        base.chop(1);
+    return isSupportedStreamUrl(base + QLatin1Char('/')) ? base : QString();
+}
+
+double clampFinite(double value, double low, double high, double fallback)
+{
+    return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
 }
 
 QString nodeString(const mpv_node &node)
@@ -63,8 +125,11 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
     , m_history(history)
 {
     QSettings settings;
-    m_volume = std::clamp(settings.value(QStringLiteral("player/volume"), 1.0).toDouble(),
-                          0.0, 1.0);
+    bool volumeOk = false;
+    const double storedVolume =
+        settings.value(QStringLiteral("player/volume"), 1.0)
+            .toDouble(&volumeOk);
+    m_volume = volumeOk ? clampFinite(storedVolume, 0.0, 1.0, 1.0) : 1.0;
     m_muted = settings.value(QStringLiteral("player/muted"), false).toBool();
     m_subtitlesOnByDefault =
         settings.value(QStringLiteral("player/subtitlesOnByDefault"), false)
@@ -75,6 +140,8 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
             .toString());
     m_context.type = QStringLiteral("live");
 
+    connect(this, &PlayerController::stateChanged, this,
+            &PlayerController::updateKeepAwake);
     m_pollTimer.setInterval(kPollIntervalMs);
     connect(&m_pollTimer, &QTimer::timeout, this, &PlayerController::pollPlayback);
     m_retryTimer.setSingleShot(true);
@@ -114,6 +181,7 @@ PlayerController::PlayerController(HistoryStore *history, QObject *parent)
 
 PlayerController::~PlayerController()
 {
+    m_keepAwake.setActive(false);
     m_pollTimer.stop();
     m_retryTimer.stop();
     m_startupTimer.stop();
@@ -153,15 +221,17 @@ QString PlayerController::buildLiveUrl(const Account &account,
                                        const QString &format, bool useFallback)
 {
     if (!item.streamUrl.trimmed().isEmpty())
-        return item.streamUrl.trimmed();
+        return supportedStreamUrl(item.streamUrl);
     if (account.accountType == QStringLiteral("m3u"))
         return {};
-    if (account.host.isEmpty() || account.username.isEmpty() || item.id.isEmpty())
+    const QString base = xtreamBaseUrl(account.host);
+    if (base.isEmpty() || account.username.isEmpty() || item.id.isEmpty())
         return {};
     const bool hls = useFallback
         || normalizeLiveStreamFormat(format) == QStringLiteral("hls");
-    return account.host + QStringLiteral("/live/") + account.username
-        + QLatin1Char('/') + account.password + QLatin1Char('/') + item.id
+    return base + QStringLiteral("/live/") + encodePathSegment(account.username)
+        + QLatin1Char('/') + encodePathSegment(account.password)
+        + QLatin1Char('/') + encodePathSegment(item.id)
         + (hls ? QStringLiteral(".m3u8") : QStringLiteral(".ts"));
 }
 
@@ -311,12 +381,14 @@ bool PlayerController::shouldResetReconnect(int attempt, qint64 stableMs)
 QString PlayerController::buildMovieUrl(const Account &account, const CatalogItem &item)
 {
     if (!item.streamUrl.trimmed().isEmpty())
-        return item.streamUrl.trimmed();
-    if (account.accountType == QStringLiteral("m3u") || account.host.isEmpty()
+        return supportedStreamUrl(item.streamUrl);
+    const QString base = xtreamBaseUrl(account.host);
+    if (account.accountType == QStringLiteral("m3u") || base.isEmpty()
         || account.username.isEmpty() || item.id.isEmpty())
         return {};
-    return account.host + QStringLiteral("/movie/") + account.username
-        + QLatin1Char('/') + account.password + QLatin1Char('/') + item.id
+    return base + QStringLiteral("/movie/") + encodePathSegment(account.username)
+        + QLatin1Char('/') + encodePathSegment(account.password)
+        + QLatin1Char('/') + encodePathSegment(item.id)
         + QLatin1Char('.') + cleanExtension(item.containerExtension);
 }
 
@@ -324,29 +396,34 @@ QString PlayerController::buildEpisodeUrl(const Account &account,
                                           const EpisodeInfo &episode)
 {
     if (!episode.streamUrl.trimmed().isEmpty())
-        return episode.streamUrl.trimmed();
-    if (account.accountType == QStringLiteral("m3u") || account.host.isEmpty()
+        return supportedStreamUrl(episode.streamUrl);
+    const QString base = xtreamBaseUrl(account.host);
+    if (account.accountType == QStringLiteral("m3u") || base.isEmpty()
         || account.username.isEmpty() || episode.id.isEmpty())
         return {};
-    return account.host + QStringLiteral("/series/") + account.username
-        + QLatin1Char('/') + account.password + QLatin1Char('/') + episode.id
-        + QLatin1Char('.') + cleanExtension(episode.containerExtension);
+    return base + QStringLiteral("/series/")
+        + encodePathSegment(account.username) + QLatin1Char('/')
+        + encodePathSegment(account.password) + QLatin1Char('/')
+        + encodePathSegment(episode.id) + QLatin1Char('.')
+        + cleanExtension(episode.containerExtension);
 }
 
 QString PlayerController::buildPlaybackUrl(const PlaybackContext &context)
 {
     if (!context.streamUrl.trimmed().isEmpty())
-        return context.streamUrl.trimmed();
+        return supportedStreamUrl(context.streamUrl);
     const Account &account = context.account;
-    if (account.accountType == QStringLiteral("m3u") || account.host.isEmpty()
+    const QString base = xtreamBaseUrl(account.host);
+    if (account.accountType == QStringLiteral("m3u") || base.isEmpty()
         || account.username.isEmpty() || context.contentId.isEmpty())
         return {};
     const QString section = context.type == QStringLiteral("series")
         ? QStringLiteral("/series/")
         : QStringLiteral("/movie/");
-    return account.host + section + account.username + QLatin1Char('/')
-        + account.password + QLatin1Char('/') + context.contentId + QLatin1Char('.')
-        + cleanExtension(context.containerExtension);
+    return base + section + encodePathSegment(account.username)
+        + QLatin1Char('/') + encodePathSegment(account.password)
+        + QLatin1Char('/') + encodePathSegment(context.contentId)
+        + QLatin1Char('.') + cleanExtension(context.containerExtension);
 }
 
 void PlayerController::openLive(const Account &account, const CatalogItem &item,
@@ -401,7 +478,7 @@ QVector<CatalogItem> PlayerController::resolveZapList(
         return {};
     const QString category =
         currentCategoryId.isEmpty() ? found->categoryId : currentCategoryId;
-    if (!category.isEmpty()) {
+    if (!category.isEmpty() && category == found->categoryId) {
         QVector<CatalogItem> inCategory;
         for (const CatalogItem &channel : allChannels) {
             if (channel.categoryId == category)
@@ -511,7 +588,10 @@ void PlayerController::resetPlaybackState()
     m_bufferingTimeMs = 0;
     m_bufferingTimerRunning = false;
     m_startupMs = -1;
-    m_diagnosticsErrors.clear();
+    if (!m_diagnosticsErrors.isEmpty()) {
+        m_diagnosticsErrors.clear();
+        emit diagnosticsChanged();
+    }
     emit positionChanged();
     emit tracksChanged();
 }
@@ -551,7 +631,7 @@ void PlayerController::openContext(const PlaybackContext &context,
     }
 
     if (!isLive()) {
-        if (explicitSeek && *explicitSeek > 0)
+        if (explicitSeek && std::isfinite(*explicitSeek) && *explicitSeek > 0)
             m_pendingSeek = *explicitSeek;
         else if (!explicitSeek && m_history && !context.historyKey.isEmpty()) {
             if (const auto entry = m_history->find(context.historyKey)) {
@@ -567,7 +647,8 @@ void PlayerController::openContext(const PlaybackContext &context,
             m_api.command(m_mpv, args);
         }
         setError(QStringLiteral("Impossibile riprodurre %1.\n"
-                                "Dati dello stream mancanti nella playlist.")
+                                "Dati dello stream mancanti o non supportati "
+                                "nella playlist.")
                      .arg(contentNoun()));
         emit stateChanged();
         return;
@@ -650,6 +731,12 @@ void PlayerController::setBuffering(bool buffering)
     }
 }
 
+void PlayerController::updateKeepAwake()
+{
+    m_keepAwake.setActive(KeepAwake::shouldKeepAwake(
+        m_open, m_started, m_paused, !m_errorMessage.isEmpty()));
+}
+
 void PlayerController::startPlayback()
 {
     m_errorMessage.clear();
@@ -673,9 +760,18 @@ void PlayerController::startPlayback()
 
 void PlayerController::setRenderContextReady()
 {
+    const bool wasFailed = m_renderFailed;
+    m_renderFailed = false;
     m_renderReady = true;
-    if (m_pendingLoad && m_open) {
+    if (!m_open)
+        return;
+    if (m_pendingLoad) {
         m_pendingLoad = false;
+        loadNow();
+        emit stateChanged();
+    } else if (wasFailed && !m_currentUrl.isEmpty()
+               && m_errorMessage == renderErrorMessage()) {
+        m_errorMessage.clear();
         loadNow();
         emit stateChanged();
     }
@@ -683,18 +779,28 @@ void PlayerController::setRenderContextReady()
 
 void PlayerController::setRenderContextFailed()
 {
+    m_renderFailed = true;
+    m_renderReady = false;
     if (!m_open)
         return;
     m_pendingLoad = false;
     setBuffering(false);
-    setError(QStringLiteral(
-        "Impossibile inizializzare il rendering video.\n"
-        "Verifica i driver della scheda video e riprova."));
+    setError(renderErrorMessage());
     emit stateChanged();
 }
 
 void PlayerController::loadNow()
 {
+    if (!isSupportedStreamUrl(m_currentUrl)) {
+        m_pendingLoad = false;
+        setBuffering(false);
+        setError(QStringLiteral("Impossibile riprodurre %1.\n"
+                                "Dati dello stream mancanti o non supportati "
+                                "nella playlist.")
+                     .arg(contentNoun()));
+        emit stateChanged();
+        return;
+    }
     m_subtitleDefaultApplied = false;
     m_stableSinceMs = -1;
     setBuffering(true);
@@ -812,19 +918,20 @@ void PlayerController::processEvents()
                         : QStringLiteral("Impossibile riprodurre %1.\n")
                                   .arg(contentNoun())
                               + detail);
-            } else if (end->reason == MPV_END_FILE_REASON_EOF && m_started) {
+            } else if (end->reason == MPV_END_FILE_REASON_EOF) {
                 setBuffering(false);
-                if (isLive()) {
-                    handleTerminalError(
-                        QStringLiteral("Lo stream si è interrotto."));
-                } else if (m_duration > 0
-                           && m_position < m_duration * 0.90) {
-                    saveProgress();
+                m_startupTimer.stop();
+                if (isLive() || !m_started || !(m_duration > 0)
+                    || m_position < m_duration * 0.90) {
+                    if (!isLive())
+                        saveProgress();
                     handleTerminalError(
                         QStringLiteral("Lo stream si è interrotto."));
                 } else {
-                    if (m_duration > 0)
+                    if (m_position != m_duration) {
                         m_position = m_duration;
+                        emit positionChanged();
+                    }
                     saveProgress();
                     const int next = nextEpisodeIndex(m_context.seasonEpisodes,
                                                       m_context.episodeIndex);
@@ -871,9 +978,11 @@ void PlayerController::processEvents()
                                  && m_errorMessage.isEmpty()));
             } else if (name == QStringLiteral("volume")
                        && prop->format == MPV_FORMAT_DOUBLE) {
-                const double reported =
-                    std::clamp(*static_cast<const double *>(prop->data) / 100.0,
-                               0.0, 1.0);
+                const double rawVolume =
+                    *static_cast<const double *>(prop->data) / 100.0;
+                const double reported = std::isnan(rawVolume)
+                    ? m_volume
+                    : std::clamp(rawVolume, 0.0, 1.0);
                 if (reported != m_volume) {
                     m_volume = reported;
                     emit volumeChanged();
@@ -924,9 +1033,11 @@ void PlayerController::pollPlayback()
             m_api.getProperty(m_mpv, "demuxer-cache-time", MPV_FORMAT_DOUBLE,
                               &cacheTime)
             >= 0;
-        if (havePos && haveCache && cacheTime >= timePos) {
+        if (havePos && haveCache && std::isfinite(timePos)
+            && std::isfinite(cacheTime) && cacheTime >= timePos) {
             m_liveEdge = cacheTime;
-            const int behind = static_cast<int>(std::llround(cacheTime - timePos));
+            const int behind = static_cast<int>(std::llround(
+                std::clamp(cacheTime - timePos, 0.0, 604800.0)));
             if (behind != m_behindSeconds) {
                 m_behindSeconds = behind;
                 emit stateChanged();
@@ -989,9 +1100,8 @@ void PlayerController::updateAutoNext()
         }
         return;
     }
-    const int remaining =
-        std::max(0, static_cast<int>(std::ceil(m_duration - m_position)));
-    if (remaining > 10) {
+    const double remainingSeconds = m_duration - m_position;
+    if (!(remainingSeconds <= 10.0)) {
         m_autoNextCancelled = false;
         m_autoNextTriggered = false;
         if (m_autoNextRemaining >= 0) {
@@ -1000,6 +1110,8 @@ void PlayerController::updateAutoNext()
         }
         return;
     }
+    const int remaining =
+        std::max(0, static_cast<int>(std::ceil(remainingSeconds)));
     if (m_autoNextCancelled || m_paused || m_autoNextTriggered)
         return;
     const EpisodeInfo &nextEpisode = m_context.seasonEpisodes.at(next);
@@ -1107,7 +1219,7 @@ void PlayerController::parseTrackList(const mpv_node &node,
                          && value.format == MPV_FORMAT_FLAG)
                     selected = value.u.flag != 0;
             }
-            if (id < 0 || (type != QStringLiteral("audio")
+            if (id < 0 || id > INT_MAX || (type != QStringLiteral("audio")
                            && type != QStringLiteral("sub")))
                 continue;
             QVariantMap entry;
@@ -1154,6 +1266,8 @@ void PlayerController::seekTo(double seconds)
     double target = std::max(0.0, seconds);
     if (m_duration > 0)
         target = std::min(target, m_duration);
+    else
+        target = std::min(target, 604800.0);
     const QByteArray arg = QByteArray::number(target, 'f', 3);
     const char *args[] = {"seek", arg.constData(), "absolute+exact", nullptr};
     if (m_api.command(m_mpv, args) >= 0) {
@@ -1172,7 +1286,7 @@ void PlayerController::seekRelative(double deltaSeconds)
 
 void PlayerController::seekToPercent(double percent)
 {
-    if (isLive() || m_duration <= 0)
+    if (isLive() || m_duration <= 0 || std::isnan(percent))
         return;
     seekTo(m_duration * std::clamp(percent, 0.0, 100.0) / 100.0);
 }
@@ -1184,6 +1298,8 @@ void PlayerController::acceptResume()
     const double target = HistoryStore::resumeSeekTarget(*m_resumePromptTime, m_duration);
     m_resumePromptTime.reset();
     emit stateChanged();
+    if (!std::isfinite(target) || target <= 0)
+        return;
     if (m_started)
         seekTo(target);
     else
@@ -1317,6 +1433,8 @@ void PlayerController::cycleSubtitles()
 
 void PlayerController::setPlaybackSpeed(double speed)
 {
+    if (std::isnan(speed))
+        return;
     m_playbackSpeed = std::clamp(speed, 0.5, 2.0);
     if (m_mpv) {
         double value = m_playbackSpeed;
@@ -1350,6 +1468,8 @@ QString PlayerController::cycleVideoFit()
 
 void PlayerController::setVolume(double volume)
 {
+    if (std::isnan(volume))
+        return;
     m_volume = std::clamp(volume, 0.0, 1.0);
     if (m_volume > 0)
         m_muted = false;
@@ -1392,7 +1512,7 @@ void PlayerController::returnToLive()
     if (!m_mpv || !m_open || !isLive())
         return;
     pollPlayback();
-    if (m_liveEdge) {
+    if (m_liveEdge && std::isfinite(*m_liveEdge)) {
         const QByteArray target =
             QByteArray::number(std::max(0.0, *m_liveEdge - 1.0), 'f', 3);
         const char *args[] = {"seek", target.constData(), "absolute+exact", nullptr};
@@ -1450,6 +1570,7 @@ void PlayerController::close()
     m_currentCategoryId.clear();
     m_pendingLoad = false;
     resetPlaybackState();
+    updateKeepAwake();
     m_currentUrl.clear();
     m_context = PlaybackContext{};
     m_context.type = QStringLiteral("live");
@@ -1463,6 +1584,7 @@ void PlayerController::close()
 void PlayerController::setError(const QString &message)
 {
     m_errorMessage = message;
+    updateKeepAwake();
     m_startupTimer.stop();
     m_pollTimer.stop();
     m_miniPlayer = false;
@@ -1476,6 +1598,7 @@ void PlayerController::setError(const QString &message)
         m_diagnosticsErrors.append(clean);
         while (m_diagnosticsErrors.size() > 10)
             m_diagnosticsErrors.removeFirst();
+        emit diagnosticsChanged();
     }
 }
 
@@ -1539,6 +1662,7 @@ void PlayerController::handleTerminalError(const QString &message)
         m_diagnosticsErrors.append(clean);
         while (m_diagnosticsErrors.size() > 10)
             m_diagnosticsErrors.removeFirst();
+        emit diagnosticsChanged();
     }
     if (scheduleLiveFallback())
         return;
@@ -1561,8 +1685,17 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
 {
     if (!state)
         return 0;
-    if (switching)
+    if (!std::isfinite(position)) {
+        state->stallStartedAt = -1;
+        state->stallCounted = false;
         return 0;
+    }
+    if (switching) {
+        state->stallStartedAt = -1;
+        state->stallCounted = false;
+        state->lastPosition = position;
+        return 0;
+    }
     if (paused || ended) {
         state->stallStartedAt = -1;
         state->stallCounted = false;
@@ -1587,6 +1720,7 @@ int PlayerController::evaluateWatchdog(WatchdogState *state, qint64 nowMs,
     }
     if (buffering) {
         state->stallStartedAt = -1;
+        state->stallCounted = false;
         return 0;
     }
     if (state->stallStartedAt < 0) {
@@ -1826,7 +1960,9 @@ void PlayerController::refreshDiagnostics()
            QStringLiteral("%1x").arg(m_playbackSpeed, 0, 'g', 3));
     addRow(QStringLiteral("Volume"),
            m_muted ? QStringLiteral("Muto")
-                   : QStringLiteral("%1%").arg(qRound(m_volume * 100)));
+                   : QStringLiteral("%1%")
+                         .arg(qRound(clampFinite(m_volume, 0.0, 1.0, 1.0)
+                                     * 100)));
 
     m_diagnosticsRows = rows;
     emit diagnosticsChanged();

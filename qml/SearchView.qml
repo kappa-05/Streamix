@@ -9,10 +9,11 @@ Item {
     property string query: ""
     signal queryEdited(string query)
 
-    readonly property int columns: {
-        var base = width >= 1400 ? 6 : width >= 1000 ? 5 : width >= 650 ? 4 : 2;
-        return Math.max(2, Math.round(base / Theme.gridScale));
-    }
+    readonly property real targetCellWidth: 230 * Theme.gridScale
+    readonly property real gridAvailWidth: Math.max(160, grid.width)
+    readonly property int columns:
+        Math.max(1, Math.floor(gridAvailWidth / targetCellWidth))
+    readonly property real cellWidth: gridAvailWidth / columns
 
     ColumnLayout {
         anchors.fill: parent
@@ -237,6 +238,7 @@ Item {
                 anchors.fill: parent
                 anchors.topMargin: 90
                 columns: root.columns
+                cellTargetWidth: root.cellWidth
                 visible: Search.hasQuery && Search.resultCount === 0
                          && Search.loading
             }
@@ -333,13 +335,13 @@ Item {
                     WheelHandler {
                         acceptedModifiers: Qt.ControlModifier
                         onWheel: function(event) {
-                            if (event.angleDelta.y > 0) Theme.zoomIn();
-                            else if (event.angleDelta.y < 0) Theme.zoomOut();
+                            Theme.zoomByWheel(event.angleDelta.y,
+                                              event.pixelDelta.y);
                             event.accepted = true;
                         }
                     }
 
-                    cellWidth: Math.floor(width / root.columns)
+                    cellWidth: root.cellWidth
                     cellHeight: Math.floor((cellWidth - 10) * 1.25) + 90
 
                     delegate: Item {
@@ -572,11 +574,5 @@ Item {
                 }
             }
         }
-    }
-    ZoomControls {
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.margins: 18
-        z: 6
     }
 }

@@ -73,6 +73,16 @@ signals:
     void accountChanged();
 
 private:
+    // Identità di una playlist eliminata mentre un login era in corso:
+    // se quel login riesce dopo, non deve "resuscitarla".
+    struct DeletedDuringLogin {
+        QString id;
+        QString accountType;
+        QString username;
+        QString host;
+        QString m3uUrl;
+    };
+
     void setBusy(bool busy);
     void setError(const QString &message);
     void onLoginSucceeded(const Account &account);
@@ -87,4 +97,6 @@ private:
     QString m_parsedM3uAccountId;
     bool m_busy = false;
     QString m_errorMessage;
+    QList<DeletedDuringLogin> m_deletedDuringLogin;
+    bool m_cancelPendingLogin = false;
 };

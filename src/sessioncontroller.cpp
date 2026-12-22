@@ -134,6 +134,8 @@ void SessionController::loginXtream(const QString &host, const QString &username
         return;
     }
     setError(QString());
+    m_deletedDuringLogin.clear();
+    m_cancelPendingLogin = false;
     setBusy(true);
     m_client.login(host, username, password);
 }
@@ -147,6 +149,8 @@ void SessionController::loginM3u(const QString &name, const QString &url)
         return;
     }
     setError(QString());
+    m_deletedDuringLogin.clear();
+    m_cancelPendingLogin = false;
     setBusy(true);
     m_m3uClient.load(url, name);
 }
@@ -167,6 +171,8 @@ void SessionController::connectSaved(const QString &id)
     }
 
     setError(QString());
+    m_deletedDuringLogin.clear();
+    m_cancelPendingLogin = false;
     setBusy(true);
     if (account->accountType == QStringLiteral("m3u"))
         m_m3uClient.load(account->m3uUrl, account->name);
@@ -176,8 +182,24 @@ void SessionController::connectSaved(const QString &id)
 
 void SessionController::deleteSaved(const QString &id)
 {
+    const auto saved = m_store.accountById(id);
+    if (!saved)
+        return;
     const bool wasCurrent = m_current && m_current->id == id;
-    m_store.deleteAccount(id);
+    if (!m_store.deleteAccount(id)) {
+        setError(QStringLiteral(
+            "Non è stato possibile eliminare la playlist salvata su questo PC. "
+            "Riprova."));
+        emit stateChanged();
+        return;
+    }
+    if (m_busy) {
+        // AVVISO: se il login in corso è di questa playlist, al suo
+        // successo non deve ricrearla (vedi onLoginSucceeded).
+        m_deletedDuringLogin.append({saved->id, saved->accountType,
+                                     saved->username, saved->host,
+                                     saved->m3uUrl});
+    }
     if (wasCurrent) {
         m_current.reset();
         m_parsedM3u.reset();
@@ -189,12 +211,21 @@ void SessionController::deleteSaved(const QString &id)
 
 void SessionController::logout()
 {
-    if (m_current)
-        m_store.deleteAccount(m_current->id);
+    if (m_busy)
+        m_cancelPendingLogin = true;
+    QString error;
+    if (m_current && !m_store.deleteAccount(m_current->id)) {
+        // La playlist resta salvata, ma almeno non deve ricollegarsi
+        // da sola al prossimo avvio.
+        m_store.clearActiveAccount();
+        error = QStringLiteral(
+            "Disconnessione riuscita, ma non è stato possibile rimuovere "
+            "la playlist salvata da questo PC.");
+    }
     m_current.reset();
     m_parsedM3u.reset();
     m_parsedM3uAccountId.clear();
-    setError(QString());
+    setError(error);
     emit accountChanged();
     emit stateChanged();
 }
@@ -209,14 +240,46 @@ void SessionController::onM3uLoginSucceeded(const Account &account,
 
 void SessionController::onLoginSucceeded(const Account &account)
 {
+    bool deletedDuringLogin = m_cancelPendingLogin;
+    const auto hostWithoutScheme = [](const QString &host) {
+        const qsizetype schemeEnd = host.indexOf(QStringLiteral("://"));
+        return schemeEnd >= 0 ? host.mid(schemeEnd + 3) : host;
+    };
+    for (const DeletedDuringLogin &deleted : m_deletedDuringLogin) {
+        if (deleted.id == account.id
+            || (deleted.accountType == account.accountType
+                && !deleted.m3uUrl.isEmpty()
+                && deleted.m3uUrl == account.m3uUrl)
+            || (deleted.accountType == account.accountType
+                && deleted.accountType != QStringLiteral("m3u")
+                && deleted.username == account.username
+                && hostWithoutScheme(deleted.host)
+                       == hostWithoutScheme(account.host)))
+            deletedDuringLogin = true;
+    }
+    m_deletedDuringLogin.clear();
+    m_cancelPendingLogin = false;
+    if (deletedDuringLogin) {
+        m_parsedM3u.reset();
+        m_parsedM3uAccountId.clear();
+        setBusy(false);
+        setError(QStringLiteral(
+            "Playlist eliminata durante l'accesso: accesso annullato."));
+        emit stateChanged();
+        return;
+    }
     if (account.accountType != QStringLiteral("m3u")) {
         m_parsedM3u.reset();
         m_parsedM3uAccountId.clear();
     }
-    m_store.saveAccount(account);
+    const bool saved = m_store.saveAccount(account);
     m_current = account;
     setBusy(false);
-    setError(QString());
+    setError(saved ? QString()
+                   : QStringLiteral(
+                         "Accesso riuscito, ma non è stato possibile salvare "
+                         "la playlist su questo PC. Al prossimo avvio potrebbe "
+                         "essere necessario inserirla di nuovo."));
     emit stateChanged();
     emit accountChanged();
     emit loginSucceeded();
@@ -224,6 +287,8 @@ void SessionController::onLoginSucceeded(const Account &account)
 
 void SessionController::onLoginFailed(const QString &message)
 {
+    m_deletedDuringLogin.clear();
+    m_cancelPendingLogin = false;
     setBusy(false);
     setError(message);
 }

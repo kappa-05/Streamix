@@ -223,6 +223,8 @@ private:
     bool m_heroShowMoreInfo = false;
 
     bool m_newInitialized = false;
+    QString m_newContentCorruptPath;
+    bool m_newContentErrorNotified = false;
     QSet<QString> m_seenVod;
     QSet<QString> m_seenSeries;
     QVector<NewEntry> m_newEntries;
