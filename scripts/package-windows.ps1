@@ -76,7 +76,7 @@ if ($exeVersion -match '^(\d+\.\d+\.\d+)') {
     $exeVersionShort = $Matches[1]
 }
 if ($exeVersionShort -ne $AppVersion) {
-    Fail "Streamix.exe in '$BuildBinDir' e' la versione '$exeVersion', ma CMakeLists.txt dichiara $AppVersion: e' una build vecchia. Ricompila in Release in Qt Creator e rilancia lo script."
+    Fail "Streamix.exe in '$BuildBinDir' e' la versione '$exeVersion', ma CMakeLists.txt dichiara ${AppVersion}: e' una build vecchia. Ricompila in Release in Qt Creator e rilancia lo script."
 }
 Step "Build Release: $ExeSource (versione $exeVersionShort)"
 
